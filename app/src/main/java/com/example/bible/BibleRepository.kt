@@ -22,10 +22,9 @@ sealed interface BibleChapterResult {
 }
 
 /**
- * Repositorio bíblico para Reina-Valera 1960 (RVR1960).
- * Combina consultas en vivo a la API gratuita de Bolls (bolls.life)
- * con caché local persistente en almacenamiento interno y capítulos base integrados
- * para lectura y búsqueda sin conexión.
+ * Repositorio bíblico para Reina-Valera 1960 (RV1960).
+ * Descarga capítulos completos desde la API pública de Bolls (https://bolls.life/get-text/RV1960/...)
+ * y guarda automáticamente cada capítulo en caché local para lectura sin conexión.
  */
 class BibleRepository(private val context: Context) {
 
@@ -41,7 +40,7 @@ class BibleRepository(private val context: Context) {
 
   suspend fun getChapter(bookId: Int, chapter: Int): BibleChapterResult =
     withContext(Dispatchers.IO) {
-      val cachedFile = File(cacheDir, "rvr1960_${bookId}_${chapter}.json")
+      val cachedFile = File(cacheDir, "rv1960_${bookId}_${chapter}.json")
       if (cachedFile.exists()) {
         runCatching { parseChapterJson(cachedFile.readText()) }
           .getOrNull()
@@ -49,27 +48,16 @@ class BibleRepository(private val context: Context) {
           ?.let { return@withContext BibleChapterResult.Success(verses = it) }
       }
 
-      // Intentar obtener capítulo en línea desde Bolls Bible API (RVR1960)
+      // Descargar capítulo completo desde Bolls Bible API (slug oficial: RV1960)
       val remoteResult =
-        runCatching {
-          val url = "https://bolls.life/get-text/RVR1960/$bookId/$chapter/"
-          val request = Request.Builder().url(url).get().build()
-          client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) error("HTTP ${response.code}")
-            val body = response.body?.string().orEmpty()
-            val parsed = parseChapterJson(body)
-            if (parsed.isNotEmpty()) {
-              cachedFile.writeText(body)
-            }
-            parsed
-          }
-        }.getOrNull()
+        fetchChapterFromSlug("RV1960", bookId, chapter, cachedFile)
+          ?: fetchChapterFromSlug("RVR1960", bookId, chapter, cachedFile)
 
       if (!remoteResult.isNullOrEmpty()) {
         return@withContext BibleChapterResult.Success(verses = remoteResult)
       }
 
-      // Respaldo local integrado para capítulos clave cuando no hay internet
+      // Respaldo local integrado para capítulos base cuando no hay internet
       val fallback = BibleOfflineSeed.chapters[bookId to chapter]
       if (!fallback.isNullOrEmpty()) {
         return@withContext BibleChapterResult.Success(
@@ -83,30 +71,112 @@ class BibleRepository(private val context: Context) {
       )
     }
 
+  private fun fetchChapterFromSlug(
+    translationSlug: String,
+    bookId: Int,
+    chapter: Int,
+    cachedFile: File,
+  ): List<BibleVerse>? =
+    runCatching {
+      val url = "https://bolls.life/get-text/$translationSlug/$bookId/$chapter/"
+      val request =
+        Request.Builder()
+          .url(url)
+          .header("Accept", "application/json")
+          .header("User-Agent", "MilaTolucaAndroid/1.0")
+          .get()
+          .build()
+      client.newCall(request).execute().use { response ->
+        if (!response.isSuccessful) error("HTTP ${response.code}")
+        val body = response.body?.string().orEmpty()
+        val parsed = parseChapterJson(body)
+        if (parsed.isNotEmpty()) {
+          cachedFile.writeText(body)
+        }
+        parsed
+      }
+    }.getOrNull()?.takeIf { it.isNotEmpty() }
+
   suspend fun searchKeyword(query: String): List<BibleSearchMatch> =
     withContext(Dispatchers.IO) {
       val trimmed = query.trim()
-      if (trimmed.length < 2) return@withContext emptyList()
+      val normalizedQuery = BibleSearchNormalizer.normalize(trimmed)
+      if (normalizedQuery.length < 2) return@withContext emptyList()
 
-      val remoteMatches =
-        runCatching {
-          val encoded = Uri.encode(trimmed)
-          val url = "https://bolls.life/v2/find/RVR1960/?search=$encoded&limit=50&page=1"
-          val request = Request.Builder().url(url).get().build()
-          client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) error("HTTP ${response.code}")
-            val body = response.body?.string().orEmpty()
-            parseSearchJson(body)
-          }
-        }.getOrNull()
+      val remoteMatches = fetchRemoteKeywordMatches(trimmed, normalizedQuery)
+      val localMatches =
+        BibleOfflineSeed.searchMatches(
+          normalizedQuery = normalizedQuery,
+          cachedChapters = readAllCachedChapters(),
+        )
 
-      if (!remoteMatches.isNullOrEmpty()) {
-        return@withContext remoteMatches
+      val merged = LinkedHashMap<Triple<Int, Int, Int>, BibleSearchMatch>()
+      remoteMatches.forEach { match ->
+        merged[Triple(match.bookId, match.chapter, match.verse)] = match
+      }
+      localMatches.forEach { match ->
+        merged.putIfAbsent(Triple(match.bookId, match.chapter, match.verse), match)
       }
 
-      // Búsqueda local de respaldo en capítulos cacheados y semilla integrada
-      searchLocalFallback(trimmed)
+      prioritizeWholeWordMatches(merged.values.toList(), normalizedQuery).take(50)
     }
+
+  private fun fetchRemoteKeywordMatches(
+    rawQuery: String,
+    normalizedQuery: String,
+  ): List<BibleSearchMatch> {
+    val firstAttempt = queryBollsSearch("RV1960", rawQuery)
+    if (firstAttempt.isNotEmpty()) return firstAttempt
+
+    // Si el usuario buscó sin tildes (ej. "jesus", "espiritu", "corazon"), reintentar con tilde
+    val accentedVariant = COMMON_SPANISH_ACCENT_VARIANTS[normalizedQuery]
+    if (accentedVariant != null && accentedVariant != rawQuery) {
+      val secondAttempt = queryBollsSearch("RV1960", accentedVariant)
+      if (secondAttempt.isNotEmpty()) return secondAttempt
+    }
+
+    return emptyList()
+  }
+
+  private fun queryBollsSearch(
+    translationSlug: String,
+    searchTerm: String,
+  ): List<BibleSearchMatch> =
+    runCatching {
+      val encoded = Uri.encode(searchTerm)
+      val url =
+        "https://bolls.life/v2/find/$translationSlug?search=$encoded&match_case=false&limit=50&page=1"
+      val request =
+        Request.Builder()
+          .url(url)
+          .header("Accept", "application/json")
+          .header("User-Agent", "MilaTolucaAndroid/1.0")
+          .get()
+          .build()
+      client.newCall(request).execute().use { response ->
+        if (!response.isSuccessful) error("HTTP ${response.code}")
+        val body = response.body?.string().orEmpty()
+        parseSearchJson(body)
+      }
+    }.getOrDefault(emptyList())
+
+  private fun readAllCachedChapters(): Map<Pair<Int, Int>, List<BibleVerse>> {
+    val result = mutableMapOf<Pair<Int, Int>, List<BibleVerse>>()
+    cacheDir.listFiles()?.forEach { file ->
+      val parts = file.nameWithoutExtension.split("_")
+      if (parts.size == 3) {
+        val bookId = parts[1].toIntOrNull()
+        val chapter = parts[2].toIntOrNull()
+        if (bookId != null && chapter != null) {
+          val parsed = runCatching { parseChapterJson(file.readText()) }.getOrNull()
+          if (!parsed.isNullOrEmpty()) {
+            result[bookId to chapter] = parsed
+          }
+        }
+      }
+    }
+    return result
+  }
 
   private fun parseChapterJson(rawJson: String): List<BibleVerse> {
     val array = JSONArray(rawJson)
@@ -123,8 +193,13 @@ class BibleRepository(private val context: Context) {
   }
 
   private fun parseSearchJson(rawJson: String): List<BibleSearchMatch> {
-    val root = JSONObject(rawJson)
-    val results = root.optJSONArray("results") ?: return emptyList()
+    val trimmed = rawJson.trim()
+    val results =
+      when {
+        trimmed.startsWith("[") -> JSONArray(trimmed)
+        trimmed.startsWith("{") -> JSONObject(trimmed).optJSONArray("results") ?: return emptyList()
+        else -> return emptyList()
+      }
     val matches = ArrayList<BibleSearchMatch>(results.length())
     for (i in 0 until results.length()) {
       val item = results.getJSONObject(i)
@@ -147,68 +222,56 @@ class BibleRepository(private val context: Context) {
     return matches
   }
 
-  private fun searchLocalFallback(query: String): List<BibleSearchMatch> {
-    val normalizedQuery = query.lowercase()
-    val matches = mutableListOf<BibleSearchMatch>()
-
-    BibleOfflineSeed.chapters.forEach { (key, verses) ->
-      val (bookId, chapter) = key
-      val bookName = BibleCatalog.bookById(bookId).name
-      verses.forEach { verse ->
-        if (verse.text.lowercase().contains(normalizedQuery)) {
-          matches.add(
-            BibleSearchMatch(
-              bookId = bookId,
-              bookName = bookName,
-              chapter = chapter,
-              verse = verse.number,
-              text = verse.text,
-            )
-          )
-        }
-      }
-    }
-
-    cacheDir.listFiles()?.forEach { file ->
-      val parts = file.nameWithoutExtension.split("_")
-      if (parts.size == 3) {
-        val bookId = parts[1].toIntOrNull()
-        val chapter = parts[2].toIntOrNull()
-        if (bookId != null && chapter != null && !BibleOfflineSeed.chapters.containsKey(bookId to chapter)) {
-          val bookName = BibleCatalog.bookById(bookId).name
-          runCatching { parseChapterJson(file.readText()) }.getOrNull()?.forEach { verse ->
-            if (verse.text.lowercase().contains(normalizedQuery)) {
-              matches.add(
-                BibleSearchMatch(
-                  bookId = bookId,
-                  bookName = bookName,
-                  chapter = chapter,
-                  verse = verse.number,
-                  text = verse.text,
-                )
-              )
-            }
-          }
-        }
-      }
-    }
-
-    return matches.take(50)
-  }
-
   private fun cleanBibleHtml(raw: String): String {
-    // Eliminar etiquetas Strong o notas internas si aparecen
     val withoutStrongs = raw.replace(Regex("<S>.*?</S>", RegexOption.IGNORE_CASE), "")
     val spanned = HtmlCompat.fromHtml(withoutStrongs, HtmlCompat.FROM_HTML_MODE_COMPACT).toString()
     return spanned.replace(Regex("\\s+"), " ").trim()
   }
+
+  companion object {
+    private val COMMON_SPANISH_ACCENT_VARIANTS: Map<String, String> =
+      mapOf(
+        "jesus" to "Jesús",
+        "jehova" to "Jehová",
+        "senor" to "Señor",
+        "espiritu" to "Espíritu",
+        "corazon" to "corazón",
+        "sabiduria" to "sabiduría",
+        "oracion" to "oración",
+        "salvacion" to "salvación",
+        "perdon" to "perdón",
+        "bendicion" to "bendición",
+        "creo" to "creó",
+        "genesis" to "Génesis",
+        "moises" to "Moisés",
+        "isaias" to "Isaías",
+        "jeremias" to "Jeremías",
+        "maria" to "María",
+        "jose" to "José",
+        "resurreccion" to "resurrección",
+        "consolacion" to "consolación",
+      )
+
+    internal fun prioritizeWholeWordMatches(
+      matches: List<BibleSearchMatch>,
+      normalizedQuery: String,
+    ): List<BibleSearchMatch> {
+      if (matches.isEmpty() || normalizedQuery.isBlank()) return matches
+      val wholeWordRegex = Regex("\\b${Regex.escape(normalizedQuery)}\\b")
+      val (exactWord, partial) =
+        matches.partition { match ->
+          wholeWordRegex.containsMatchIn(BibleSearchNormalizer.normalize(match.text))
+        }
+      return exactWord + partial
+    }
+  }
 }
 
 /**
- * Semilla local de capítulos esenciales (Reina-Valera 1960) para garantizar
- * disponibilidad inmediata incluso sin conexión a internet.
+ * Semilla local de capítulos esenciales y versículos clave (Reina-Valera 1960)
+ * para garantizar disponibilidad inmediata y búsqueda sin tildes incluso sin conexión.
  */
-private object BibleOfflineSeed {
+internal object BibleOfflineSeed {
   val chapters: Map<Pair<Int, Int>, List<BibleVerse>> =
     mapOf(
       (19 to 23) to
@@ -240,4 +303,71 @@ private object BibleOfflineSeed {
           BibleVerse(3, "Y dijo Dios: Sea la luz; y fue la luz."),
         ),
     )
+
+  val extraSearchVerses: List<BibleSearchMatch> =
+    listOf(
+      BibleSearchMatch(43, "Juan", 1, 1, "En el principio era el Verbo, y el Verbo era con Dios, y el Verbo era Dios."),
+      BibleSearchMatch(43, "Juan", 14, 6, "Jesús le dijo: Yo soy el camino, y la verdad, y la vida; nadie viene al Padre, sino por mí."),
+      BibleSearchMatch(43, "Juan", 14, 27, "La paz os dejo, mi paz os doy; yo no os la doy como el mundo la da. No se turbe vuestro corazón, ni tenga miedo."),
+      BibleSearchMatch(45, "Romanos", 5, 1, "Justificados, pues, por la fe, tenemos paz para con Dios por medio de nuestro Señor Jesucristo."),
+      BibleSearchMatch(45, "Romanos", 8, 28, "Y sabemos que a los que aman a Dios, todas las cosas les ayudan a bien, esto es, a los que conforme a su propósito son llamados."),
+      BibleSearchMatch(45, "Romanos", 10, 17, "Así que la fe es por el oír, y el oír, por la palabra de Dios."),
+      BibleSearchMatch(46, "1 Corintios", 13, 4, "El amor es sufrido, es benigno; el amor no tiene envidia, el amor no es jactancioso, no se envanece."),
+      BibleSearchMatch(46, "1 Corintios", 13, 13, "Y ahora permanecen la fe, la esperanza y el amor, estos tres; pero el mayor de ellos es el amor."),
+      BibleSearchMatch(46, "1 Corintios", 16, 14, "Todas vuestras cosas sean hechas con amor."),
+      BibleSearchMatch(48, "Gálatas", 5, 22, "Mas el fruto del Espíritu es amor, gozo, paz, paciencia, benignidad, bondad, fe."),
+      BibleSearchMatch(58, "Hebreos", 11, 1, "Es, pues, la fe la certeza de lo que se espera, la convicción de lo que no se ve."),
+      BibleSearchMatch(58, "Hebreos", 11, 6, "Pero sin fe es imposible agradar a Dios; porque es necesario que el que se acerca a Dios crea que le hay, y que es galardonador de los que le buscan."),
+      BibleSearchMatch(62, "1 Juan", 4, 8, "El que no ama, no ha conocido a Dios; porque Dios es amor."),
+      BibleSearchMatch(20, "Proverbios", 3, 5, "Fíate de Jehová de todo tu corazón, y no te apoyes en tu propia prudencia."),
+      BibleSearchMatch(23, "Isaías", 41, 10, "No temas, porque yo estoy contigo; no desmayes, porque yo soy tu Dios que te esfuerzo; siempre te ayudaré, siempre te sustentaré con la diestra de mi justicia."),
+      BibleSearchMatch(19, "Salmos", 34, 18, "Cercano está Jehová a los quebrantados de corazón; y salva a los contritos de espíritu."),
+      BibleSearchMatch(19, "Salmos", 119, 105, "Lámpara es a mis pies tu palabra, y lumbrera a mi camino."),
+      BibleSearchMatch(6, "Josué", 1, 9, "Mira que te mando que te esfuerces y seas valiente; no temas ni desmayes, porque Jehová tu Dios estará contigo en dondequiera que vayas."),
+      BibleSearchMatch(40, "Mateo", 11, 28, "Venid a mí todos los que estáis trabajados y cargados, y yo os haré descansar."),
+      BibleSearchMatch(41, "Marcos", 11, 22, "Respondiendo Jesús, les dijo: Tened fe en Dios."),
+      BibleSearchMatch(59, "Santiago", 1, 5, "Y si alguno de vosotros tiene falta de sabiduría, pídala a Dios, el cual da a todos abundantemente y sin reproche, y le será dada."),
+    )
+
+  fun searchMatches(
+    normalizedQuery: String,
+    cachedChapters: Map<Pair<Int, Int>, List<BibleVerse>> = emptyMap(),
+  ): List<BibleSearchMatch> {
+    if (normalizedQuery.isBlank()) return emptyList()
+    val merged = LinkedHashMap<Triple<Int, Int, Int>, BibleSearchMatch>()
+
+    fun collectFrom(chaptersMap: Map<Pair<Int, Int>, List<BibleVerse>>) {
+      chaptersMap.forEach { (key, verses) ->
+        val (bookId, chapter) = key
+        val bookName = BibleCatalog.bookById(bookId).name
+        verses.forEach { verse ->
+          val normalizedText = BibleSearchNormalizer.normalize(verse.text)
+          if (normalizedText.contains(normalizedQuery)) {
+            merged.putIfAbsent(
+              Triple(bookId, chapter, verse.number),
+              BibleSearchMatch(
+                bookId = bookId,
+                bookName = bookName,
+                chapter = chapter,
+                verse = verse.number,
+                text = verse.text,
+              ),
+            )
+          }
+        }
+      }
+    }
+
+    // Priorizar caché local completo descargado y luego semilla integrada
+    collectFrom(cachedChapters)
+    collectFrom(chapters)
+
+    extraSearchVerses.forEach { match ->
+      if (BibleSearchNormalizer.normalize(match.text).contains(normalizedQuery)) {
+        merged.putIfAbsent(Triple(match.bookId, match.chapter, match.verse), match)
+      }
+    }
+
+    return BibleRepository.prioritizeWholeWordMatches(merged.values.toList(), normalizedQuery)
+  }
 }

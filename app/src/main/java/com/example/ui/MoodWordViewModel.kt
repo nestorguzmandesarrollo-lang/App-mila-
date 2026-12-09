@@ -115,7 +115,7 @@ class MoodWordViewModel(application: Application) : AndroidViewModel(application
 
   private val primaryModel: GenerativeModel by lazy {
     Firebase.ai.generativeModel(
-      modelName = "gemini-4-hydrogen",
+      modelName = "gemini-3-flash-preview",
       generationConfig = buildGenerationConfig(ThinkingLevel.LOW),
       systemInstruction = pastoralSystemInstruction,
     )

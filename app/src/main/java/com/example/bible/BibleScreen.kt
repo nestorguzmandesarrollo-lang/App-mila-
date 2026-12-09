@@ -92,7 +92,7 @@ fun BibliaScreen(
     val targetVerse = state.selectedVerse ?: return@LaunchedEffect
     val index = state.verses.indexOfFirst { it.number == targetVerse }
     if (index >= 0) {
-      listState.animateScrollToItem(index)
+      listState.animateScrollToItem(index + 1)
     }
   }
 
@@ -135,7 +135,7 @@ fun BibliaScreen(
         onValueChange = viewModel::updateSearchQuery,
         placeholder = {
           Text(
-            text = "Buscar palabra clave (ej. amor, paz, fe)...",
+            text = "Buscar libro, cita (Juan 3:16) o palabra (amor, fe)...",
             style = MaterialTheme.typography.bodyMedium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

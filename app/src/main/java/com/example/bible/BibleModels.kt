@@ -1,5 +1,8 @@
 package com.example.bible
 
+import java.text.Normalizer
+import java.util.Locale
+
 enum class BibleTestament(val label: String) {
   ANTIGUO("Antiguo Testamento"),
   NUEVO("Nuevo Testamento"),
@@ -25,6 +28,31 @@ data class BibleSearchMatch(
   val verse: Int,
   val text: String,
 )
+
+data class BibleReferenceQuery(
+  val book: BibleBook,
+  val chapter: Int? = null,
+  val verse: Int? = null,
+)
+
+object BibleSearchNormalizer {
+  private val COMBINING_DIACRITICS = Regex("\\p{InCombiningDiacriticalMarks}+")
+  private val MULTI_SPACE = Regex("\\s+")
+
+  /**
+   * Normaliza texto eliminando tildes/diacríticos (Normalizer.Form.NFD),
+   * convirtiendo a minúsculas y colapsando espacios repetidos.
+   */
+  fun normalize(input: String): String {
+    if (input.isBlank()) return ""
+    val decomposed = Normalizer.normalize(input, Normalizer.Form.NFD)
+    return COMBINING_DIACRITICS
+      .replace(decomposed, "")
+      .lowercase(Locale.ROOT)
+      .replace(MULTI_SPACE, " ")
+      .trim()
+  }
+}
 
 object BibleCatalog {
   val allBooks: List<BibleBook> =
@@ -99,6 +127,45 @@ object BibleCatalog {
       BibleBook(66, "Apocalipsis", "Apoc", 22, BibleTestament.NUEVO),
     )
 
+  private val CITATION_REGEX = Regex("^(.+?)\\s+(\\d+)(?:\\s*[:.,]\\s*(\\d+))?$")
+  private val COMPACT_ORDINAL_REGEX = Regex("^([123])([a-z]+.*)$")
+
+  private val normalizedBookAliases: Map<String, Int> =
+    mapOf(
+      "salmo" to 19,
+      "proverbio" to 20,
+      "cantar" to 22,
+      "cantar de los cantares" to 22,
+      "hecho" to 44,
+      "hechos de los apostoles" to 44,
+      "romano" to 45,
+      "1 corintio" to 46,
+      "2 corintio" to 47,
+      "galata" to 48,
+      "efesio" to 49,
+      "filipense" to 50,
+      "colosense" to 51,
+      "1 tesalonicense" to 52,
+      "2 tesalonicense" to 53,
+      "hebreo" to 58,
+      "revelacion" to 66,
+      "1 jn" to 62,
+      "2 jn" to 63,
+      "3 jn" to 64,
+      "jn" to 43,
+      "mt" to 40,
+      "mc" to 41,
+      "lc" to 42,
+    )
+
+  private val normalizedNameByBookId: Map<Int, String> by lazy {
+    allBooks.associate { it.id to BibleSearchNormalizer.normalize(it.name) }
+  }
+
+  private val normalizedShortByBookId: Map<Int, String> by lazy {
+    allBooks.associate { it.id to BibleSearchNormalizer.normalize(it.shortName) }
+  }
+
   fun bookById(id: Int): BibleBook = allBooks.firstOrNull { it.id == id } ?: allBooks.first()
 
   fun previousChapter(bookId: Int, chapter: Int): Pair<Int, Int>? {
@@ -112,5 +179,71 @@ object BibleCatalog {
     if (chapter < currentBook.chapters) return bookId to (chapter + 1)
     val nextBook = allBooks.firstOrNull { it.id == bookId + 1 } ?: return null
     return nextBook.id to 1
+  }
+
+  fun findBookByQuery(rawBookQuery: String): BibleBook? {
+    val clean = normalizeBookToken(rawBookQuery)
+    if (clean.isEmpty()) return null
+
+    // 1. Coincidencia exacta por nombre completo, abreviatura o alias conocido
+    allBooks.firstOrNull { book ->
+      normalizedNameByBookId[book.id] == clean || normalizedShortByBookId[book.id] == clean
+    }?.let { return it }
+
+    normalizedBookAliases[clean]?.let { aliasId ->
+      return bookById(aliasId)
+    }
+
+    // 2. Coincidencia por prefijo (mínimo 3 caracteres para evitar falsos positivos como "fe")
+    if (clean.length >= 3) {
+      allBooks.firstOrNull { book ->
+        val fullName = normalizedNameByBookId.getValue(book.id)
+        val shortName = normalizedShortByBookId.getValue(book.id)
+        fullName.startsWith(clean) || shortName.startsWith(clean)
+      }?.let { return it }
+    }
+
+    return null
+  }
+
+  fun parseReference(rawQuery: String): BibleReferenceQuery? {
+    val normalized = BibleSearchNormalizer.normalize(rawQuery)
+    if (normalized.isEmpty()) return null
+
+    // Intentar primero cita con capítulo y/o versículo: "Juan 3:16", "Salmos 23", "1 Corintios 13:4"
+    val citationMatch = CITATION_REGEX.matchEntire(normalized)
+    if (citationMatch != null) {
+      val bookPart = citationMatch.groupValues[1]
+      val chapter = citationMatch.groupValues[2].toIntOrNull()
+      val verse = citationMatch.groupValues[3].takeIf { it.isNotEmpty() }?.toIntOrNull()
+      val matchedBook = findBookByQuery(bookPart)
+      if (matchedBook != null && chapter != null && chapter in 1..matchedBook.chapters) {
+        if (verse == null || verse >= 1) {
+          return BibleReferenceQuery(book = matchedBook, chapter = chapter, verse = verse)
+        }
+      }
+    }
+
+    // Intentar solo nombre de libro: "genesis", "Génesis", "Salmos", "1 Samuel"
+    val bookOnly = findBookByQuery(normalized)
+    if (bookOnly != null) {
+      return BibleReferenceQuery(book = bookOnly, chapter = null, verse = null)
+    }
+
+    return null
+  }
+
+  private fun normalizeBookToken(raw: String): String {
+    var token = BibleSearchNormalizer.normalize(raw).replace(".", "")
+    token =
+      token
+        .replace(Regex("^(1ra|1a|primera|primero)\\s+"), "1 ")
+        .replace(Regex("^(2da|2a|segunda|segundo)\\s+"), "2 ")
+        .replace(Regex("^(3ra|3a|tercera|tercero)\\s+"), "3 ")
+    val compactMatch = COMPACT_ORDINAL_REGEX.matchEntire(token)
+    if (compactMatch != null) {
+      token = "${compactMatch.groupValues[1]} ${compactMatch.groupValues[2]}"
+    }
+    return token.trim()
   }
 }

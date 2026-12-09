@@ -97,6 +97,18 @@ class BibleViewModel(application: Application) : AndroidViewModel(application) {
     val query = _uiState.value.searchQuery.trim()
     if (query.length < 2) return
     searchJob?.cancel()
+
+    val reference = BibleCatalog.parseReference(query)
+    if (reference != null) {
+      // Coincide con uno de los 66 libros o con una cita exacta (ej. "genesis", "Salmos 23", "Juan 3:16")
+      openReference(
+        bookId = reference.book.id,
+        chapter = reference.chapter ?: 1,
+        verse = reference.verse,
+      )
+      return
+    }
+
     searchJob =
       viewModelScope.launch {
         _uiState.update { it.copy(isSearching = true, hasSearched = true) }
