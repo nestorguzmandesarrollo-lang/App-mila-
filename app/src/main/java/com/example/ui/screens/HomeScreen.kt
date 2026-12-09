@@ -105,14 +105,7 @@ fun HomeScreen(
           .padding(horizontal = horizontalPadding, vertical = 16.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-      InfoBadgePill(
-        text = "IGLESIA CRISTIANA",
-        containerColor = MaterialTheme.colorScheme.primaryContainer,
-        contentColor = MaterialTheme.colorScheme.primary,
-        borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
-      )
-
-      Spacer(modifier = Modifier.height(if (isCompactHeight) 10.dp else 14.dp))
+      Spacer(modifier = Modifier.height(if (isCompactHeight) 6.dp else 12.dp))
 
       // Logotipo circular superior con gesto oculto de 3 segundos para Administrador
       Box(
