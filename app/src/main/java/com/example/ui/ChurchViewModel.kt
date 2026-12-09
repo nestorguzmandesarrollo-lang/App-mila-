@@ -10,6 +10,8 @@ import com.example.model.AppDestination
 import com.example.model.ChurchContentConfig
 import com.example.model.ChurchData
 import com.example.model.ComunicadoUi
+import com.example.model.DailyReflection
+import com.example.model.DailyReflectionCatalog
 import com.example.model.FeaturedEventConfig
 import com.example.model.LocationConfig
 import com.example.model.ScheduleFilter
@@ -51,7 +53,10 @@ data class ChurchUiState(
   val isSemilleroOpen: Boolean = false,
   val isAvisosOpen: Boolean = false,
   val isEstadoAnimoOpen: Boolean = false,
+  val isReflexionDelDiaOpen: Boolean = false,
 ) {
+  val todayReflection: DailyReflection
+    get() = DailyReflectionCatalog.reflectionForOffset(0)
   val allSchedules: List<ScheduleItem>
     get() = contentConfig.weeklySchedule
 
@@ -301,6 +306,14 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
 
   fun closeEstadoAnimo() {
     _uiState.update { it.copy(isEstadoAnimoOpen = false) }
+  }
+
+  fun openReflexionDelDia() {
+    _uiState.update { it.copy(isReflexionDelDiaOpen = true) }
+  }
+
+  fun closeReflexionDelDia() {
+    _uiState.update { it.copy(isReflexionDelDiaOpen = false) }
   }
 
   fun publishComunicado(

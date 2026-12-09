@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Spa
 import androidx.compose.material.icons.filled.VolunteerActivism
+import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -63,6 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.AppDestination
 import com.example.model.ComunicadoUi
+import com.example.model.DailyReflection
 import com.example.model.LocationConfig
 import com.example.ui.FeaturedEventDisplay
 import com.example.ui.components.ChurchEmblemImage
@@ -75,6 +77,7 @@ fun HomeScreen(
   featuredEvent: FeaturedEventDisplay,
   locationConfig: LocationConfig,
   comunicado: ComunicadoUi,
+  todayReflection: DailyReflection,
   isCloudSyncActive: Boolean,
   onNavigate: (AppDestination) -> Unit,
   onOpenPlanSalvacion: () -> Unit,
@@ -82,6 +85,7 @@ fun HomeScreen(
   onOpenSemillero: () -> Unit,
   onOpenAvisos: () -> Unit,
   onOpenEstadoAnimo: () -> Unit,
+  onOpenReflexionDelDia: () -> Unit,
   onRequestAdminAccess: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -225,6 +229,14 @@ fun HomeScreen(
         onClick = onOpenAvisos,
       )
 
+      Spacer(modifier = Modifier.height(14.dp))
+
+      // Tarjeta destacada de Reflexión del día (versículo de acuerdo al día)
+      ReflexionDelDiaHighlightCard(
+        reflection = todayReflection,
+        onClick = onOpenReflexionDelDia,
+      )
+
       Spacer(modifier = Modifier.height(22.dp))
 
       // Lista vertical de tarjetas bajo "EXPLORA NUESTRA IGLESIA"
@@ -238,6 +250,14 @@ fun HomeScreen(
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           fontWeight = FontWeight.Bold,
           modifier = Modifier.padding(start = 4.dp),
+        )
+
+        HomeNavigationCard(
+          title = "Reflexión del día",
+          subtitle = "${todayReflection.verseReference} • ${todayReflection.theme}",
+          icon = Icons.Filled.WbSunny,
+          testTag = "home_card_reflexion_del_dia",
+          onClick = onOpenReflexionDelDia,
         )
 
         HomeNavigationCard(
@@ -389,6 +409,73 @@ private fun ComunicadoHighlightCard(
         Icon(
           imageVector = Icons.AutoMirrored.Filled.ArrowForward,
           contentDescription = "Leer comunicado completo",
+          tint = MaterialTheme.colorScheme.primary,
+          modifier = Modifier.size(18.dp),
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun ReflexionDelDiaHighlightCard(
+  reflection: DailyReflection,
+  onClick: () -> Unit,
+) {
+  Card(
+    onClick = onClick,
+    modifier = Modifier.fillMaxWidth().testTag("home_reflexion_highlight_card"),
+    shape = RoundedCornerShape(20.dp),
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+  ) {
+    Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        InfoBadgePill(
+          text = "REFLEXIÓN DEL DÍA",
+          icon = Icons.Filled.WbSunny,
+          containerColor = MaterialTheme.colorScheme.primaryContainer,
+          contentColor = MaterialTheme.colorScheme.primary,
+        )
+        Text(
+          text = reflection.theme,
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.primary,
+          fontWeight = FontWeight.SemiBold,
+        )
+      }
+
+      Spacer(modifier = Modifier.height(10.dp))
+
+      Text(
+        text = "\"${reflection.verseText}\"",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurface,
+        maxLines = 3,
+        overflow = TextOverflow.Ellipsis,
+      )
+
+      Spacer(modifier = Modifier.height(8.dp))
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(
+          text = reflection.verseReference,
+          style = MaterialTheme.typography.labelMedium,
+          color = MaterialTheme.colorScheme.primary,
+          fontWeight = FontWeight.Bold,
+          modifier = Modifier.weight(1f),
+        )
+        Icon(
+          imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+          contentDescription = "Abrir Reflexión del día",
           tint = MaterialTheme.colorScheme.primary,
           modifier = Modifier.size(18.dp),
         )

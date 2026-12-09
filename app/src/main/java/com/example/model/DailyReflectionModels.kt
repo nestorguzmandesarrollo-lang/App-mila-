@@ -1,0 +1,517 @@
+package com.example.model
+
+import java.util.Calendar
+import java.util.Locale
+
+data class DailyReflection(
+  val id: Int,
+  val theme: String,
+  val verseText: String,
+  val verseReference: String,
+  val bookId: Int,
+  val chapter: Int,
+  val verseNumber: Int,
+  val reflectionTitle: String,
+  val reflectionBody: String,
+  val prayer: String,
+)
+
+object DailyReflectionCatalog {
+  private val spanishDays =
+    mapOf(
+      Calendar.SUNDAY to "Domingo",
+      Calendar.MONDAY to "Lunes",
+      Calendar.TUESDAY to "Martes",
+      Calendar.WEDNESDAY to "Miércoles",
+      Calendar.THURSDAY to "Jueves",
+      Calendar.FRIDAY to "Viernes",
+      Calendar.SATURDAY to "Sábado",
+    )
+
+  private val spanishMonths =
+    listOf(
+      "enero",
+      "febrero",
+      "marzo",
+      "abril",
+      "mayo",
+      "junio",
+      "julio",
+      "agosto",
+      "septiembre",
+      "octubre",
+      "noviembre",
+      "diciembre",
+    )
+
+  val reflections: List<DailyReflection> =
+    listOf(
+      DailyReflection(
+        id = 1,
+        theme = "Gratitud y Gozo",
+        verseText = "Este es el día que hizo Jehová; nos gozaremos y alegraremos en él.",
+        verseReference = "Salmos 118:24 (RVR1960)",
+        bookId = 19,
+        chapter = 118,
+        verseNumber = 24,
+        reflectionTitle = "Un regalo llamado hoy",
+        reflectionBody =
+          "Cada amanecer es una oportunidad nueva diseñada por Dios. Aun cuando haya retos pendientes, elegir el gozo en Su presencia transforma la manera en que caminamos y nos recuerda que Él ya va delante de nosotros.",
+        prayer = "Señor, gracias por este día que Tú hiciste. Llena mi corazón de gratitud y alegría en Ti.",
+      ),
+      DailyReflection(
+        id = 2,
+        theme = "Dirección y Confianza",
+        verseText =
+          "Fíate de Jehová de todo tu corazón, y no te apoyes en tu propia prudencia. Reconócelo en todos tus caminos, y él enderezará tus veredas.",
+        verseReference = "Proverbios 3:5-6 (RVR1960)",
+        bookId = 20,
+        chapter = 3,
+        verseNumber = 5,
+        reflectionTitle = "Pasos guiados por Dios",
+        reflectionBody =
+          "No tenemos que descifrar todo por nuestra propia cuenta. Cuando entregamos nuestras decisiones y planes al Señor con humildad, Él aclara el camino y ordena nuestros pasos en Su tiempo perfecto.",
+        prayer = "Padre, hoy decido confiar en Ti por encima de mis propios pensamientos. Guía cada paso que dé.",
+      ),
+      DailyReflection(
+        id = 3,
+        theme = "Cuidado Pastoral",
+        verseText = "Jehová es mi pastor; nada me faltará.",
+        verseReference = "Salmos 23:1 (RVR1960)",
+        bookId = 19,
+        chapter = 23,
+        verseNumber = 1,
+        reflectionTitle = "Descanso en el Buen Pastor",
+        reflectionBody =
+          "Saber quién cuida nuestra vida trae quietud al alma. Nuestro Pastor conoce cada necesidad espiritual, emocional y material antes de que la expresemos, y Su fidelidad nunca llega tarde.",
+        prayer = "Buen Pastor, descanso en Tu cuidado hoy y confío en que nada bueno me faltará bajo Tu guía.",
+      ),
+      DailyReflection(
+        id = 4,
+        theme = "Fortaleza en Cristo",
+        verseText = "Todo lo puedo en Cristo que me fortalece.",
+        verseReference = "Filipenses 4:13 (RVR1960)",
+        bookId = 50,
+        chapter = 4,
+        verseNumber = 13,
+        reflectionTitle = "Fuerza que viene de lo alto",
+        reflectionBody =
+          "Las responsabilidades de la vida a veces superan nuestra energía humana, pero la fuerza del creyente nace de su unión con Cristo. Donde terminan tus fuerzas, comienza Su poder sostenedor.",
+        prayer = "Señor Jesús, renueva hoy mis fuerzas. Contigo puedo avanzar con firmeza y paz.",
+      ),
+      DailyReflection(
+        id = 5,
+        theme = "Paz Verdadera",
+        verseText =
+          "Por nada estéis afanosos, sino sean conocidas vuestras peticiones delante de Dios en toda oración y ruego, con acción de gracias.",
+        verseReference = "Filipenses 4:6 (RVR1960)",
+        bookId = 50,
+        chapter = 4,
+        verseNumber = 6,
+        reflectionTitle = "Cambia la preocupación por oración",
+        reflectionBody =
+          "La ansiedad intenta robarnos el presente con temores del mañana. Dios nos invita a llevar cada carga en oración y gratitud, sabiendo que Su paz guardará nuestros pensamientos y emociones.",
+        prayer = "Dios de paz, pongo en Tus manos lo que hoy me inquieta y recibo Tu tranquilidad.",
+      ),
+      DailyReflection(
+        id = 6,
+        theme = "Valentía y Fe",
+        verseText =
+          "Mira que te mando que te esfuerces y seas valiente; no temas ni desmayes, porque Jehová tu Dios estará contigo en dondequiera que vayas.",
+        verseReference = "Josué 1:9 (RVR1960)",
+        bookId = 6,
+        chapter = 1,
+        verseNumber = 9,
+        reflectionTitle = "Nunca caminas solo",
+        reflectionBody =
+          "La valentía cristiana no consiste en no sentir temor, sino en recordar la promesa de la compañía continua de Dios. En casa, en el trabajo y en cada desafío, Su presencia te respalda.",
+        prayer = "Señor, dame valentía para enfrentar este día sabiendo que Tú vas conmigo a dondequiera que vaya.",
+      ),
+      DailyReflection(
+        id = 7,
+        theme = "Misericordia Renovada",
+        verseText =
+          "Por la misericordia de Jehová no hemos sido consumidos, porque nunca decayeron sus misericordias. Nuevas son cada mañana; grande es tu fidelidad.",
+        verseReference = "Lamentaciones 3:22-23 (RVR1960)",
+        bookId = 25,
+        chapter = 3,
+        verseNumber = 22,
+        reflectionTitle = "Misericordias nuevas hoy",
+        reflectionBody =
+          "Los errores o cargas de ayer no definen este día. La fidelidad de Dios amanece intacta y Su gracia nos alcanza cada mañana para empezar de nuevo con esperanza.",
+        prayer = "Gracias, Padre, porque Tu misericordia es nueva hoy y Tu fidelidad permanece para siempre.",
+      ),
+      DailyReflection(
+        id = 8,
+        theme = "Renovación Espiritual",
+        verseText =
+          "Pero los que esperan a Jehová tendrán nuevas fuerzas; levantarán alas como las águilas; correrán, y no se cansarán; caminarán, y no se fatigarán.",
+        verseReference = "Isaías 40:31 (RVR1960)",
+        bookId = 23,
+        chapter = 40,
+        verseNumber = 31,
+        reflectionTitle = "Esperar en Dios renueva el alma",
+        reflectionBody =
+          "Esperar en el Señor no es pasividad, sino confianza activa. Cuando detenemos la prisa para buscar Su rostro, recibimos un vigor interior que nos permite seguir adelante sin rendirnos.",
+        prayer = "Espíritu Santo, enséñame a esperar en Ti y renueva hoy mi ánimo y mis fuerzas.",
+      ),
+      DailyReflection(
+        id = 9,
+        theme = "Propósito y Esperanza",
+        verseText =
+          "Y sabemos que a los que aman a Dios, todas las cosas les ayudan a bien, esto es, a los que conforme a su propósito son llamados.",
+        verseReference = "Romanos 8:28 (RVR1960)",
+        bookId = 45,
+        chapter = 8,
+        verseNumber = 28,
+        reflectionTitle = "Todo obra para bien",
+        reflectionBody =
+          "Incluso las etapas difíciles están bajo la soberanía amorosa de Dios. Él sabe tejer tanto nuestras alegrías como nuestras pruebas para formar el carácter de Cristo en nosotros.",
+        prayer = "Señor, ayúdame a confiar en Tu propósito aun en lo que hoy no comprendo del todo.",
+      ),
+      DailyReflection(
+        id = 10,
+        theme = "Luz en el Camino",
+        verseText = "Lámpara es a mis pies tu palabra, y lumbrera a mi camino.",
+        verseReference = "Salmos 119:105 (RVR1960)",
+        bookId = 19,
+        chapter = 119,
+        verseNumber = 105,
+        reflectionTitle = "Claridad paso a paso",
+        reflectionBody =
+          "Una lámpara ilumina el siguiente paso, no todo el trayecto lejano. La Escritura nos da la sabiduría justa que necesitamos hoy para honrar a Dios en cada decisión cotidiana.",
+        prayer = "Abre mi entendimiento, Señor, para amar Tu Palabra y caminar en Tu luz.",
+      ),
+      DailyReflection(
+        id = 11,
+        theme = "Descanso en Jesús",
+        verseText =
+          "Venid a mí todos los que estáis trabajados y cargados, y yo os haré descansar.",
+        verseReference = "Mateo 11:28 (RVR1960)",
+        bookId = 40,
+        chapter = 11,
+        verseNumber = 28,
+        reflectionTitle = "Una invitación al descanso",
+        reflectionBody =
+          "Jesús no exige que resolvamos nuestras cargas antes de acercarnos a Él. Al contrario, nos llama tal como estamos para cambiar nuestro agotamiento por Su paz y mansedumbre.",
+        prayer = "Jesús, hoy vengo a Ti con mis cargas. Recibo el descanso que solo Tú puedes dar.",
+      ),
+      DailyReflection(
+        id = 12,
+        theme = "Presencia y Ayuda",
+        verseText =
+          "No temas, porque yo estoy contigo; no desmayes, porque yo soy tu Dios que te esfuerzo; siempre te ayudaré, siempre te sustentaré con la diestra de mi justicia.",
+        verseReference = "Isaías 41:10 (RVR1960)",
+        bookId = 23,
+        chapter = 41,
+        verseNumber = 10,
+        reflectionTitle = "Sostenidos por Su mano",
+        reflectionBody =
+          "Cuatro promesas firmes brillan en este versículo: Dios está contigo, es tu Dios, te fortalece y te sostiene. No hay circunstancia tan grande que supere el brazo fiel del Todopoderoso.",
+        prayer = "Señor, aférrame de Tu mano justa hoy y disipa cualquier temor de mi corazón.",
+      ),
+      DailyReflection(
+        id = 13,
+        theme = "Sabiduría Divina",
+        verseText =
+          "Y si alguno de vosotros tiene falta de sabiduría, pídala a Dios, el cual da a todos abundantemente y sin reproche, y le será dada.",
+        verseReference = "Santiago 1:5 (RVR1960)",
+        bookId = 59,
+        chapter = 1,
+        verseNumber = 5,
+        reflectionTitle = "Pide sabiduría con confianza",
+        reflectionBody =
+          "Ante preguntas complejas sobre la familia, el trabajo o el servicio, Dios promete responder con generosidad. Acercarnos a pedir consejo celestial es siempre la mejor decisión.",
+        prayer = "Padre celestial, dame hoy Tu sabiduría para hablar, decidir y amar como Tú deseas.",
+      ),
+      DailyReflection(
+        id = 14,
+        theme = "Protección y Refugio",
+        verseText =
+          "El que habita al abrigo del Altísimo morará bajo la sombra del Omnipotente.",
+        verseReference = "Salmos 91:1 (RVR1960)",
+        bookId = 19,
+        chapter = 91,
+        verseNumber = 1,
+        reflectionTitle = "Habitar en Su presencia",
+        reflectionBody =
+          "La protección más segura no es un lugar físico, sino permanecer en comunión cercana con Dios. Cuando hacemos de Su presencia nuestro hogar diario, caminamos bajo Su cobertura.",
+        prayer = "Altísimo Dios, haz de Tu presencia mi refugio seguro hoy para mí y para toda mi familia.",
+      ),
+      DailyReflection(
+        id = 15,
+        theme = "Amor de Dios",
+        verseText =
+          "Porque de tal manera amó Dios al mundo, que ha dado a su Hijo unigénito, para que todo aquel que en él cree, no se pierda, mas tenga vida eterna.",
+        verseReference = "Juan 3:16 (RVR1960)",
+        bookId = 43,
+        chapter = 3,
+        verseNumber = 16,
+        reflectionTitle = "Un amor inagotable",
+        reflectionBody =
+          "El centro del evangelio es un amor que se entrega. Recordar cuánto nos amó Dios en Cristo nos recuerda nuestro verdadero valor y nos impulsa a compartir ese mismo amor con otros.",
+        prayer = "Gracias, Señor Jesús, por amarme y dar Tu vida por mí. Ayúdame a reflejar Tu amor hoy.",
+      ),
+      DailyReflection(
+        id = 16,
+        theme = "Buscar Primero a Dios",
+        verseText =
+          "Mas buscad primeramente el reino de Dios y su justicia, y todas estas cosas os serán añadidas.",
+        verseReference = "Mateo 6:33 (RVR1960)",
+        bookId = 40,
+        chapter = 6,
+        verseNumber = 33,
+        reflectionTitle = "Prioridades en orden",
+        reflectionBody =
+          "Cuando ponemos el reino de Dios en primer lugar, todo lo demás encuentra su equilibrio. Él conoce nuestras necesidades cotidianas y promete cuidar de quienes lo honran primero.",
+        prayer = "Señor, ordena mis prioridades hoy para que Tú seas siempre lo primero en mi vida.",
+      ),
+      DailyReflection(
+        id = 17,
+        theme = "Gozo y Fortaleza",
+        verseText = "No os entristezcáis, porque el gozo de Jehová es vuestra fuerza.",
+        verseReference = "Nehemías 8:10 (RVR1960)",
+        bookId = 16,
+        chapter = 8,
+        verseNumber = 10,
+        reflectionTitle = "La fuerza del gozo en Dios",
+        reflectionBody =
+          "La alegría espiritual no depende de que todo sea perfecto alrededor, sino de la certeza de que Dios es bueno y Su Palabra es viva. Ese gozo levanta el ánimo en medio del esfuerzo.",
+        prayer = "Llena mi hogar de Tu gozo, Señor, y hazlo nuestra fortaleza en esta jornada.",
+      ),
+      DailyReflection(
+        id = 18,
+        theme = "Caminar por Fe",
+        verseText =
+          "Es, pues, la fe la certeza de lo que se espera, la convicción de lo que no se ve.",
+        verseReference = "Hebreos 11:1 (RVR1960)",
+        bookId = 58,
+        chapter = 11,
+        verseNumber = 1,
+        reflectionTitle = "Creer antes de ver",
+        reflectionBody =
+          "La fe bíblica descansa en el carácter fiel de quien hizo la promesa. Aun cuando todavía no veamos la respuesta completa, podemos caminar con firmeza sabiendo que Dios cumple Su Palabra.",
+        prayer = "Señor, aumenta mi fe hoy para creer en Tus promesas por encima de lo que ven mis ojos.",
+      ),
+      DailyReflection(
+        id = 19,
+        theme = "Entregar la Ansiedad",
+        verseText = "Echando toda vuestra ansiedad sobre él, porque él tiene cuidado de vosotros.",
+        verseReference = "1 Pedro 5:7 (RVR1960)",
+        bookId = 60,
+        chapter = 5,
+        verseNumber = 7,
+        reflectionTitle = "Él cuida de ti",
+        reflectionBody =
+          "Dios no solo escucha nuestras oraciones: se interesa personalmente por nuestro bienestar. Soltar la preocupación en Sus manos es un acto diario de confianza en Su amor paternal.",
+        prayer = "Padre, hoy suelto en Tus manos toda preocupación porque sé que Tú tienes cuidado de mí.",
+      ),
+      DailyReflection(
+        id = 20,
+        theme = "Fruto del Espíritu",
+        verseText =
+          "Mas el fruto del Espíritu es amor, gozo, paz, paciencia, benignidad, bondad, fe, mansedumbre, templanza.",
+        verseReference = "Gálatas 5:22-23 (RVR1960)",
+        bookId = 48,
+        chapter = 5,
+        verseNumber = 22,
+        reflectionTitle = "Carácter cultivado en Él",
+        reflectionBody =
+          "Como un buen árbol junto al agua, el Espíritu Santo produce en nosotros virtudes que bendicen a nuestra familia e iglesia. Cada interacción de hoy es ocasión para mostrar paciencia y bondad.",
+        prayer = "Espíritu Santo, cultiva hoy en mí Tu amor, paz y paciencia hacia quienes me rodean.",
+      ),
+      DailyReflection(
+        id = 21,
+        theme = "Palabra que Transforma",
+        verseText =
+          "No se aparte de tu boca este libro de la ley, sino que de día y de noche meditarás en él, para que guardes y hagas conforme a todo lo que en él está escrito.",
+        verseReference = "Josué 1:8 (RVR1960)",
+        bookId = 6,
+        chapter = 1,
+        verseNumber = 8,
+        reflectionTitle = "Meditar para obedecer",
+        reflectionBody =
+          "Leer y recordar la Escritura durante el día alinea nuestro corazón con el corazón de Dios. Cuando Su Palabra habita en nosotros, nuestras palabras y acciones reflejan sabiduría.",
+        prayer = "Señor, guarda Tu Palabra en mi mente y en mi corazón para ponerla por obra hoy.",
+      ),
+      DailyReflection(
+        id = 22,
+        theme = "Paz del Corazón",
+        verseText =
+          "Tú guardarás en completa paz a aquel cuyo pensamiento en ti persevera; porque en ti ha confiado.",
+        verseReference = "Isaías 26:3 (RVR1960)",
+        bookId = 23,
+        chapter = 26,
+        verseNumber = 3,
+        reflectionTitle = "Mente enfocada en Dios",
+        reflectionBody =
+          "Aquello en lo que fijamos nuestros pensamientos moldea nuestra paz interior. Perseverar pensando en la bondad y grandeza de Dios aquieta la tormenta de los pensamientos apresurados.",
+        prayer = "Guarda mi mente en Tu completa paz, Señor, enfocada en Tu fidelidad.",
+      ),
+      DailyReflection(
+        id = 23,
+        theme = "Esperanza Viva",
+        verseText =
+          "Porque yo sé los pensamientos que tengo acerca de vosotros, dice Jehová, pensamientos de paz, y no de mal, para daros el fin que esperáis.",
+        verseReference = "Jeremías 29:11 (RVR1960)",
+        bookId = 24,
+        chapter = 29,
+        verseNumber = 11,
+        reflectionTitle = "Planes de paz y futuro",
+        reflectionBody =
+          "Dios mira nuestra historia completa con amor. Sus planes no están improvisados; están llenos de paz, propósito y esperanza para quienes buscan Su rostro de todo corazón.",
+        prayer = "Padre bueno, gracias porque Tus pensamientos hacia mí son de paz y esperanza.",
+      ),
+      DailyReflection(
+        id = 24,
+        theme = "Perseverar en el Bien",
+        verseText =
+          "No nos cansemos, pues, de hacer bien; porque a su tiempo segaremos, si no desmayamos.",
+        verseReference = "Gálatas 6:9 (RVR1960)",
+        bookId = 48,
+        chapter = 6,
+        verseNumber = 9,
+        reflectionTitle = "Cada semilla cuenta",
+        reflectionBody =
+          "A veces servimos, oramos y sembramos amor sin ver resultados inmediatos. La promesa de Dios es segura: ninguna obra hecha con amor en Su nombre se pierde; a su tiempo dará fruto.",
+        prayer = "Señor, dame perseverancia para seguir haciendo el bien con alegría y sin desmayar.",
+      ),
+      DailyReflection(
+        id = 25,
+        theme = "Oración y Respuesta",
+        verseText =
+          "Clama a mí, y yo te responderé, y te enseñaré cosas grandes y ocultas que tú no conoces.",
+        verseReference = "Jeremías 33:3 (RVR1960)",
+        bookId = 24,
+        chapter = 33,
+        verseNumber = 3,
+        reflectionTitle = "La puerta abierta de la oración",
+        reflectionBody =
+          "El Dios creador del universo nos invita personalmente a hablarle con sinceridad. La oración no es un monólogo vacío, sino un encuentro vivo donde Él responde y revela Su voluntad.",
+        prayer = "Hoy clamo a Ti, Señor, confiado en que me escuchas y respondes conforme a Tu voluntad.",
+      ),
+      DailyReflection(
+        id = 26,
+        theme = "Fidelidad de Dios",
+        verseText =
+          "El Señor es mi fortaleza y mi escudo; en él confió mi corazón, y fui ayudado, por lo que se gozó mi corazón, y con mi cántico le alabaré.",
+        verseReference = "Salmos 28:7 (RVR1960)",
+        bookId = 19,
+        chapter = 28,
+        verseNumber = 7,
+        reflectionTitle = "Fortaleza y cántico",
+        reflectionBody =
+          "Cuando miramos atrás y recordamos cuántas veces Dios nos ha ayudado, la alabanza brota de manera natural. Él sigue siendo hoy nuestra defensa y nuestra fuerza.",
+        prayer = "Te alabo, Señor, porque has sido mi fortaleza y mi escudo en todo tiempo.",
+      ),
+      DailyReflection(
+        id = 27,
+        theme = "Luz del Mundo",
+        verseText =
+          "Vosotros sois la luz del mundo; una ciudad asentada sobre un monte no se puede esconder.",
+        verseReference = "Mateo 5:14 (RVR1960)",
+        bookId = 40,
+        chapter = 5,
+        verseNumber = 14,
+        reflectionTitle = "Llamados a brillar",
+        reflectionBody =
+          "En nuestra familia, vecindario y comunidad en Toluca, Dios nos ha puesto para reflejar la luz de Cristo. Un gesto de amabilidad, perdón o servicio puede iluminar el día de alguien más.",
+        prayer = "Señor, haz que hoy mi vida refleje Tu luz y bendiga a quienes estén cerca de mí.",
+      ),
+      DailyReflection(
+        id = 28,
+        theme = "Paz de Cristo",
+        verseText =
+          "La paz os dejo, mi paz os doy; yo no os la doy como el mundo la da. No se turbe vuestro corazón, ni tenga miedo.",
+        verseReference = "Juan 14:27 (RVR1960)",
+        bookId = 43,
+        chapter = 14,
+        verseNumber = 27,
+        reflectionTitle = "Una paz diferente",
+        reflectionBody =
+          "La paz que ofrece el mundo es frágil porque depende de circunstancias externas. La paz de Jesús habita en lo profundo del alma y permanece firme incluso en días inciertos.",
+        prayer = "Señor Jesús, recibo Tu paz hoy y echo fuera de mi corazón toda inquietud y miedo.",
+      ),
+      DailyReflection(
+        id = 29,
+        theme = "Gracia Suficiente",
+        verseText =
+          "Y me ha dicho: Bástate mi gracia; porque mi poder se perfecciona en la debilidad.",
+        verseReference = "2 Corintios 12:9 (RVR1960)",
+        bookId = 47,
+        chapter = 12,
+        verseNumber = 9,
+        reflectionTitle = "Suficiente en toda debilidad",
+        reflectionBody =
+          "No tenemos que aparentar ser invencibles. Reconocer nuestras limitaciones delante de Dios abre espacio para que la gracia y el poder de Cristo se manifiesten con claridad en nuestra vida.",
+        prayer = "Gracias, Señor, porque Tu gracia me basta hoy y Tu poder sostiene mi debilidad.",
+      ),
+      DailyReflection(
+        id = 30,
+        theme = "Comunión y Unidad",
+        verseText =
+          "¡Mirad cuán bueno y cuán delicioso es habitar los hermanos juntos en armonía!",
+        verseReference = "Salmos 133:1 (RVR1960)",
+        bookId = 19,
+        chapter = 133,
+        verseNumber = 1,
+        reflectionTitle = "El valor de la familia en la fe",
+        reflectionBody =
+          "No fuimos diseñados para caminar la fe en aislamiento. Reunirnos como iglesia y en Casas de Paz fortalece el alma, multiplica la oración y manifiesta la bendición de Dios.",
+        prayer = "Bendice a nuestra iglesia y Casas de Paz, Señor, y guárdanos unidos en Tu amor.",
+      ),
+      DailyReflection(
+        id = 31,
+        theme = "Firmeza en la Roca",
+        verseText =
+          "Jehová, roca mía y castillo mío, y mi libertador; Dios mío, fortaleza mía, en él confiaré.",
+        verseReference = "Salmos 18:2 (RVR1960)",
+        bookId = 19,
+        chapter = 18,
+        verseNumber = 2,
+        reflectionTitle = "Cimientos inamovibles",
+        reflectionBody =
+          "Todo alrededor puede cambiar, pero el Señor permanece como Roca firme y refugio seguro. Edificar nuestra jornada sobre Su Palabra nos da estabilidad y confianza duradera.",
+        prayer = "Señor, Tú eres mi roca y mi fortaleza. En Ti confío hoy y siempre.",
+      ),
+    )
+
+  fun calendarForOffset(dayOffset: Int, baseCalendar: Calendar = Calendar.getInstance()): Calendar {
+    return (baseCalendar.clone() as Calendar).apply {
+      add(Calendar.DAY_OF_YEAR, dayOffset)
+    }
+  }
+
+  fun reflectionForCalendar(calendar: Calendar): DailyReflection {
+    val dayOfYear = calendar.get(Calendar.DAY_OF_YEAR).coerceAtLeast(1)
+    val year = calendar.get(Calendar.YEAR)
+    val index = Math.floorMod((dayOfYear - 1) + year, reflections.size)
+    return reflections[index]
+  }
+
+  fun reflectionForOffset(dayOffset: Int, baseCalendar: Calendar = Calendar.getInstance()): DailyReflection {
+    return reflectionForCalendar(calendarForOffset(dayOffset, baseCalendar))
+  }
+
+  fun formatSpanishDate(calendar: Calendar): String {
+    val dayName = spanishDays[calendar.get(Calendar.DAY_OF_WEEK)] ?: "Hoy"
+    val dayOfMonth = calendar.get(Calendar.DAY_OF_MONTH)
+    val monthIndex = calendar.get(Calendar.MONTH).coerceIn(0, spanishMonths.lastIndex)
+    val monthName = spanishMonths[monthIndex]
+    val year = calendar.get(Calendar.YEAR)
+    return String.format(Locale("es", "MX"), "%s %d de %s de %d", dayName, dayOfMonth, monthName, year)
+  }
+
+  fun formatShortBadge(dayOffset: Int, calendar: Calendar): String {
+    val dayName = (spanishDays[calendar.get(Calendar.DAY_OF_WEEK)] ?: "Hoy").uppercase(Locale("es", "MX"))
+    val dayOfMonth = calendar.get(Calendar.DAY_OF_MONTH)
+    val monthIndex = calendar.get(Calendar.MONTH).coerceIn(0, spanishMonths.lastIndex)
+    val monthName = spanishMonths[monthIndex].uppercase(Locale("es", "MX"))
+    return when (dayOffset) {
+      0 -> "HOY • $dayName $dayOfMonth DE $monthName"
+      -1 -> "AYER • $dayName $dayOfMonth DE $monthName"
+      1 -> "MAÑANA • $dayName $dayOfMonth DE $monthName"
+      else -> "$dayName $dayOfMonth DE $monthName"
+    }
+  }
+}

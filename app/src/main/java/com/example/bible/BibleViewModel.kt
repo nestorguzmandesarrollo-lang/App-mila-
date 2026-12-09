@@ -117,6 +117,11 @@ class BibleViewModel(application: Application) : AndroidViewModel(application) {
     loadChapter(bookId = match.bookId, chapter = match.chapter, targetVerse = match.verse)
   }
 
+  fun openReference(bookId: Int, chapter: Int, verse: Int? = null) {
+    clearSearch()
+    loadChapter(bookId = bookId, chapter = chapter, targetVerse = verse)
+  }
+
   fun retryCurrentChapter() {
     val state = _uiState.value
     loadChapter(state.selectedBookId, state.selectedChapter, state.selectedVerse)

@@ -75,6 +75,7 @@ import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LocationScreen
 import com.example.ui.screens.MissionVisionScreen
 import com.example.ui.screens.PlanSalvacionScreen
+import com.example.ui.screens.ReflexionDelDiaScreen
 import com.example.ui.screens.SemilleroScreen
 import com.example.ui.screens.ServicesScreen
 import com.example.ui.theme.CasaDePazTheme
@@ -198,6 +199,18 @@ fun CasaDePazApp(
     return
   }
 
+  if (uiState.isReflexionDelDiaOpen) {
+    ReflexionDelDiaScreen(
+      onBack = viewModel::closeReflexionDelDia,
+      onOpenBibleReference = { bookId, chapter, verse ->
+        bibleViewModel.openReference(bookId = bookId, chapter = chapter, verse = verse)
+        viewModel.closeReflexionDelDia()
+        navigateTo(AppDestination.BIBLIA)
+      },
+    )
+    return
+  }
+
   if (uiState.isPlanSalvacionOpen) {
     PlanSalvacionScreen(
       onBack = viewModel::closePlanSalvacion,
@@ -308,6 +321,7 @@ fun CasaDePazApp(
               onOpenSemillero = viewModel::openSemillero,
               onOpenAvisos = viewModel::openAvisos,
               onOpenEstadoAnimo = viewModel::openEstadoAnimo,
+              onOpenReflexionDelDia = viewModel::openReflexionDelDia,
               onRequestAdminAccess = viewModel::openAdminPinDialog,
               onSelectFilter = viewModel::selectScheduleFilter,
               onToggleExpand = viewModel::toggleScheduleExpanded,
@@ -383,6 +397,7 @@ fun CasaDePazApp(
             onOpenSemillero = viewModel::openSemillero,
             onOpenAvisos = viewModel::openAvisos,
             onOpenEstadoAnimo = viewModel::openEstadoAnimo,
+            onOpenReflexionDelDia = viewModel::openReflexionDelDia,
             onRequestAdminAccess = viewModel::openAdminPinDialog,
             onSelectFilter = viewModel::selectScheduleFilter,
             onToggleExpand = viewModel::toggleScheduleExpanded,
@@ -415,6 +430,7 @@ private fun CasaDePazScreenSwitch(
   onOpenSemillero: () -> Unit,
   onOpenAvisos: () -> Unit,
   onOpenEstadoAnimo: () -> Unit,
+  onOpenReflexionDelDia: () -> Unit,
   onRequestAdminAccess: () -> Unit,
   onSelectFilter: (ScheduleFilter) -> Unit,
   onToggleExpand: (String) -> Unit,
@@ -432,6 +448,7 @@ private fun CasaDePazScreenSwitch(
           featuredEvent = uiState.activeFeaturedDisplay,
           locationConfig = uiState.contentConfig.location,
           comunicado = uiState.comunicado,
+          todayReflection = uiState.todayReflection,
           isCloudSyncActive = uiState.isCloudSyncActive,
           onNavigate = onNavigate,
           onOpenPlanSalvacion = onOpenPlanSalvacion,
@@ -439,6 +456,7 @@ private fun CasaDePazScreenSwitch(
           onOpenSemillero = onOpenSemillero,
           onOpenAvisos = onOpenAvisos,
           onOpenEstadoAnimo = onOpenEstadoAnimo,
+          onOpenReflexionDelDia = onOpenReflexionDelDia,
           onRequestAdminAccess = onRequestAdminAccess,
         )
       AppDestination.MISION ->
