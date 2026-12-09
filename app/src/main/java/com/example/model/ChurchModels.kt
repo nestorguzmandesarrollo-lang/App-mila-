@@ -124,10 +124,10 @@ data class CasaDePazItem(
 
 object ChurchData {
   const val ADMIN_DEFAULT_PIN = "2026"
-  const val ADDRESS_DISPLAY = "Calle Independencia No. 16"
+  const val ADDRESS_DISPLAY = "Calle Independencia No. 76"
   const val NEIGHBORHOOD_DISPLAY = "San Lorenzo Tepaltitlán"
-  const val FULL_ADDRESS = "Calle Independencia No. 16, San Lorenzo Tepaltitlán, Toluca, Méx."
-  const val MAPS_QUERY = "Calle Independencia 16, San Lorenzo Tepaltitlan, Toluca, Estado de Mexico"
+  const val FULL_ADDRESS = "Calle Independencia No. 76, San Lorenzo Tepaltitlán, Toluca, Méx."
+  const val MAPS_QUERY = "Calle Independencia 76, San Lorenzo Tepaltitlan, Toluca, Estado de Mexico"
 
   const val MISSION_TEXT =
     "Llevar el mensaje de amor, paz y esperanza a cada familia de San Lorenzo Tepaltitlán y sus alrededores, formando discípulos firmes en la fe a través de la Palabra, la oración y el servicio comunitario."

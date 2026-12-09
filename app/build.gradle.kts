@@ -59,6 +59,7 @@ android {
   buildFeatures {
     compose = true
     buildConfig = true
+    resValues = true
   }
   testOptions { unitTests { isIncludeAndroidResources = true } }
   dependenciesInfo {
@@ -77,6 +78,8 @@ secrets {
 
 if (file("google-services.json").exists()) {
   apply(plugin = "com.google.gms.google-services")
+} else {
+  android.defaultConfig.resValue("string", "default_web_client_id", "")
 }
 
 // Some unused dependencies are commented out below instead of being removed.
