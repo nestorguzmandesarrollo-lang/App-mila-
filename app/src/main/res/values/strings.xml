@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">Casa de Paz</string>
+    <string name="nav_home">Inicio</string>
+    <string name="nav_mission">Misión</string>
+    <string name="nav_services">Servicios</string>
+    <string name="nav_location">Ubicación</string>
+    <string name="emblem_content_description">Emblema de la iglesia con flama roja y paloma blanca</string>
+</resources>

@@ -1,0 +1,6 @@
+{
+  "name": "Casa de Paz",
+  "description": "Aplicación oficial con pantalla principal en blanco y rojo, Misión y Visión, horarios de Servicios y Discipulados, y Ubicación en Google Maps en San Lorenzo Tepaltitlán.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
