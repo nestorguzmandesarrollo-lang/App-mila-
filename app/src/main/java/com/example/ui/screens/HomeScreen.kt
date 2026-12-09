@@ -185,15 +185,6 @@ fun HomeScreen(
             .testTag("home_title_casa_de_paz"),
       )
 
-      Spacer(modifier = Modifier.height(4.dp))
-
-      Text(
-        text = locationConfig.neighborhood,
-        style = MaterialTheme.typography.titleMedium,
-        color = MaterialTheme.colorScheme.primary,
-        textAlign = TextAlign.Center,
-      )
-
       Spacer(modifier = Modifier.height(10.dp))
 
       Box(

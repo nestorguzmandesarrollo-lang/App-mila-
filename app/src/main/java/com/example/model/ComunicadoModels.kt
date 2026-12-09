@@ -47,7 +47,7 @@ data class ComunicadoUi(
     const val DEFAULT_TITLE = "Bienvenidos a Mila Toluca"
     const val DEFAULT_AUTHOR = "Mila Toluca • Administración"
     const val DEFAULT_BODY =
-      "Nos alegra caminar contigo cada semana como familia en San Lorenzo Tepaltitlán.\n\n" +
+      "Nos alegra caminar contigo cada semana como familia en Mila Toluca.\n\n" +
         "En este espacio compartiremos los avisos importantes, devocionales pastorales y comunicados especiales para toda nuestra congregación.\n\n" +
         "Te esperamos en nuestras reuniones semanales y Casas de Paz para seguir creciendo juntos en la Palabra de Dios."
   }
