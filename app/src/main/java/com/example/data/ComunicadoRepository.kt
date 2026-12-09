@@ -12,6 +12,7 @@ import com.example.R
 import com.example.model.ComunicadoFirestoreDto
 import com.example.model.ComunicadoUi
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -31,15 +32,13 @@ private val Context.comunicadoDataStore: DataStore<Preferences> by
 
 class ComunicadoRepository(
   context: Context,
-  private val db: FirebaseFirestore,
-  private val auth: FirebaseAuth = Firebase.auth,
+  private val db: FirebaseFirestore?,
+  private val auth: FirebaseAuth?,
 ) {
   constructor(context: Context) : this(
     context = context.applicationContext,
-    db =
-      FirebaseFirestore.getInstance(
-        context.applicationContext.getString(R.string.firestore_database_id)
-      ),
+    db = resolveFirestore(context.applicationContext),
+    auth = resolveAuth(context.applicationContext),
   )
 
   private val appContext = context.applicationContext
@@ -75,18 +74,20 @@ class ComunicadoRepository(
    * Debe suscribirse únicamente cuando existe un usuario autenticado.
    */
   fun observeCloudComunicado(): Flow<ComunicadoUi?> = callbackFlow {
-    val uid = auth.currentUser?.uid
-    if (uid.isNullOrBlank()) {
+    val firestore = db
+    val firebaseAuth = auth
+    val uid = firebaseAuth?.currentUser?.uid
+    if (firestore == null || firebaseAuth == null || uid.isNullOrBlank()) {
       trySend(null)
       close()
       return@callbackFlow
     }
 
-    val docRef = db.collection(COLLECTION_IGLESIA).document(DOC_COMUNICADO_PRINCIPAL)
+    val docRef = firestore.collection(COLLECTION_IGLESIA).document(DOC_COMUNICADO_PRINCIPAL)
     val registration =
       docRef.addSnapshotListener { snapshot, error ->
         if (error != null) {
-          if (auth.currentUser?.uid == uid) {
+          if (firebaseAuth.currentUser?.uid == uid) {
             handleFirestoreError(error, OperationType.GET, docRef.path)
           }
           close(error)
@@ -143,11 +144,13 @@ class ComunicadoRepository(
         "El nombre del autor no puede exceder $MAX_AUTHOR_LENGTH caracteres."
       }
 
+      val firestore =
+        db ?: error("Firebase no está configurado en esta compilación (falta google-services.json).")
       val uid =
-        auth.currentUser?.uid
+        auth?.currentUser?.uid
           ?: error("Inicia sesión con tu cuenta de administrador de Google para publicar.")
 
-      val docRef = db.collection(COLLECTION_IGLESIA).document(DOC_COMUNICADO_PRINCIPAL)
+      val docRef = firestore.collection(COLLECTION_IGLESIA).document(DOC_COMUNICADO_PRINCIPAL)
       val existingSnapshot = docRef.get().await()
 
       if (!existingSnapshot.exists()) {
@@ -207,5 +210,26 @@ class ComunicadoRepository(
     const val MAX_TITLE_LENGTH = 160
     const val MAX_BODY_LENGTH = 10000
     const val MAX_AUTHOR_LENGTH = 120
+
+    private fun ensureFirebaseInitialized(context: Context): Boolean =
+      runCatching {
+        if (FirebaseApp.getApps(context).isEmpty()) {
+          FirebaseApp.initializeApp(context)
+        }
+        FirebaseApp.getApps(context).isNotEmpty()
+      }.getOrDefault(false)
+
+    fun resolveFirestore(context: Context): FirebaseFirestore? {
+      if (!ensureFirebaseInitialized(context)) return null
+      return runCatching {
+        val dbId = context.getString(R.string.firestore_database_id)
+        FirebaseFirestore.getInstance(dbId)
+      }.getOrNull()
+    }
+
+    fun resolveAuth(context: Context): FirebaseAuth? {
+      if (!ensureFirebaseInitialized(context)) return null
+      return runCatching { Firebase.auth }.getOrNull()
+    }
   }
 }

@@ -42,7 +42,15 @@ suspend fun attemptAutoSignIn(
   context: Context,
   credentialManager: CredentialManager,
 ): Boolean {
-  if (Firebase.auth.currentUser != null) return true
+  val isFirebaseReady =
+    runCatching {
+      if (com.google.firebase.FirebaseApp.getApps(context).isEmpty()) {
+        com.google.firebase.FirebaseApp.initializeApp(context)
+      }
+      com.google.firebase.FirebaseApp.getApps(context).isNotEmpty()
+    }.getOrDefault(false)
+  if (!isFirebaseReady) return false
+  if (runCatching { Firebase.auth.currentUser }.getOrNull() != null) return true
   val clientId =
     try {
       context.getString(R.string.default_web_client_id)

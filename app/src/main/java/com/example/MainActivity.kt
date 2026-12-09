@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.ai.configureAppCheck
 import com.example.auth.attemptAutoSignIn
 import com.example.bible.BibliaScreen
 import com.example.bible.BibleViewModel
@@ -63,11 +64,13 @@ import com.example.model.AppDestination
 import com.example.model.ScheduleFilter
 import com.example.ui.ChurchUiState
 import com.example.ui.ChurchViewModel
+import com.example.ui.MoodWordViewModel
 import com.example.ui.admin.AdminPanelScreen
 import com.example.ui.admin.AdminPinDialog
 import com.example.ui.components.ChurchEmblemImage
 import com.example.ui.screens.AvisosComunicadosScreen
 import com.example.ui.screens.CasasDePazScreen
+import com.example.ui.screens.EstadoAnimoScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LocationScreen
 import com.example.ui.screens.MissionVisionScreen
@@ -80,6 +83,7 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    configureAppCheck(this, intent)
     enableEdgeToEdge(
       statusBarStyle = SystemBarStyle.light(Color(0xFFF8F9FA).toArgb(), Color(0xFFF8F9FA).toArgb()),
       navigationBarStyle = SystemBarStyle.light(Color.White.toArgb(), Color.White.toArgb()),
@@ -96,9 +100,11 @@ class MainActivity : ComponentActivity() {
 fun CasaDePazApp(
   viewModel: ChurchViewModel = viewModel(),
   bibleViewModel: BibleViewModel = viewModel(),
+  moodWordViewModel: MoodWordViewModel = viewModel(),
 ) {
   val context = LocalContext.current
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+  val moodUiState by moodWordViewModel.uiState.collectAsStateWithLifecycle()
   val destinations = AppDestination.entries
 
   LaunchedEffect(Unit) {
@@ -176,6 +182,18 @@ fun CasaDePazApp(
       cloudSyncError = uiState.cloudSyncError,
       onGoogleAuthSuccess = viewModel::refreshAuthState,
       onBack = viewModel::closeAvisos,
+    )
+    return
+  }
+
+  if (uiState.isEstadoAnimoOpen) {
+    EstadoAnimoScreen(
+      state = moodUiState,
+      onSelectEmotion = moodWordViewModel::selectEmotion,
+      onCustomTextChanged = moodWordViewModel::updateCustomText,
+      onRequestWord = moodWordViewModel::requestPastoralWord,
+      onUseOfflineFallback = moodWordViewModel::showOfflineFallbackWord,
+      onBack = viewModel::closeEstadoAnimo,
     )
     return
   }
@@ -289,6 +307,7 @@ fun CasaDePazApp(
               onOpenCasasDePaz = viewModel::openCasasDePaz,
               onOpenSemillero = viewModel::openSemillero,
               onOpenAvisos = viewModel::openAvisos,
+              onOpenEstadoAnimo = viewModel::openEstadoAnimo,
               onRequestAdminAccess = viewModel::openAdminPinDialog,
               onSelectFilter = viewModel::selectScheduleFilter,
               onToggleExpand = viewModel::toggleScheduleExpanded,
@@ -363,6 +382,7 @@ fun CasaDePazApp(
             onOpenCasasDePaz = viewModel::openCasasDePaz,
             onOpenSemillero = viewModel::openSemillero,
             onOpenAvisos = viewModel::openAvisos,
+            onOpenEstadoAnimo = viewModel::openEstadoAnimo,
             onRequestAdminAccess = viewModel::openAdminPinDialog,
             onSelectFilter = viewModel::selectScheduleFilter,
             onToggleExpand = viewModel::toggleScheduleExpanded,
@@ -394,6 +414,7 @@ private fun CasaDePazScreenSwitch(
   onOpenCasasDePaz: () -> Unit,
   onOpenSemillero: () -> Unit,
   onOpenAvisos: () -> Unit,
+  onOpenEstadoAnimo: () -> Unit,
   onRequestAdminAccess: () -> Unit,
   onSelectFilter: (ScheduleFilter) -> Unit,
   onToggleExpand: (String) -> Unit,
@@ -417,6 +438,7 @@ private fun CasaDePazScreenSwitch(
           onOpenCasasDePaz = onOpenCasasDePaz,
           onOpenSemillero = onOpenSemillero,
           onOpenAvisos = onOpenAvisos,
+          onOpenEstadoAnimo = onOpenEstadoAnimo,
           onRequestAdminAccess = onRequestAdminAccess,
         )
       AppDestination.MISION ->

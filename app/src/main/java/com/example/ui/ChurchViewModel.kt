@@ -15,6 +15,7 @@ import com.example.model.LocationConfig
 import com.example.model.ScheduleFilter
 import com.example.model.ScheduleItem
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestoreException
 import java.util.Calendar
@@ -49,6 +50,7 @@ data class ChurchUiState(
   val isCasasDePazOpen: Boolean = false,
   val isSemilleroOpen: Boolean = false,
   val isAvisosOpen: Boolean = false,
+  val isEstadoAnimoOpen: Boolean = false,
 ) {
   val allSchedules: List<ScheduleItem>
     get() = contentConfig.weeklySchedule
@@ -141,8 +143,17 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
           }
         }
 
+        val firebaseAuth =
+          runCatching {
+            val app = getApplication<Application>()
+            if (FirebaseApp.getApps(app).isEmpty()) {
+              FirebaseApp.initializeApp(app)
+            }
+            if (FirebaseApp.getApps(app).isNotEmpty()) Firebase.auth else null
+          }.getOrNull() ?: return@launch
+
         launch {
-          Firebase.auth
+          firebaseAuth
             .authStateFlow()
             .distinctUntilChanged { old, new -> old?.uid == new?.uid && old?.email == new?.email }
             .collectLatest { user ->
@@ -202,7 +213,11 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
   }
 
   fun refreshAuthState() {
-    val user = Firebase.auth.currentUser
+    val user =
+      runCatching {
+        val app = getApplication<Application>()
+        if (FirebaseApp.getApps(app).isNotEmpty()) Firebase.auth.currentUser else null
+      }.getOrNull()
     _uiState.update {
       it.copy(
         isSignedInWithGoogle = user != null,
@@ -278,6 +293,14 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
 
   fun closeAvisos() {
     _uiState.update { it.copy(isAvisosOpen = false) }
+  }
+
+  fun openEstadoAnimo() {
+    _uiState.update { it.copy(isEstadoAnimoOpen = true) }
+  }
+
+  fun closeEstadoAnimo() {
+    _uiState.update { it.copy(isEstadoAnimoOpen = false) }
   }
 
   fun publishComunicado(

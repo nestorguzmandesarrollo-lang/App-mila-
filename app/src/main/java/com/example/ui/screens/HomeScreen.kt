@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Spa
+import androidx.compose.material.icons.filled.VolunteerActivism
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -80,6 +81,7 @@ fun HomeScreen(
   onOpenCasasDePaz: () -> Unit,
   onOpenSemillero: () -> Unit,
   onOpenAvisos: () -> Unit,
+  onOpenEstadoAnimo: () -> Unit,
   onRequestAdminAccess: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -244,6 +246,14 @@ fun HomeScreen(
           icon = Icons.Filled.Campaign,
           testTag = "home_card_avisos",
           onClick = onOpenAvisos,
+        )
+
+        HomeNavigationCard(
+          title = "¿Cómo te sientes hoy?",
+          subtitle = "Recibe una palabra bíblica según tu estado de ánimo",
+          icon = Icons.Filled.VolunteerActivism,
+          testTag = "home_card_estado_animo",
+          onClick = onOpenEstadoAnimo,
         )
 
         HomeNavigationCard(
