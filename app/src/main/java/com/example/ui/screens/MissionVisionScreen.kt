@@ -186,7 +186,7 @@ fun MissionVisionScreen(
           Spacer(modifier = Modifier.width(12.dp))
           Column {
             Text(
-              text = "Casa de Paz",
+              text = "Mila Toluca",
               style = MaterialTheme.typography.titleMedium,
               color = MaterialTheme.colorScheme.onBackground,
             )

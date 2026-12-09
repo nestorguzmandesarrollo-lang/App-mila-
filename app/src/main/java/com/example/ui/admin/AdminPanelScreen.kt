@@ -283,7 +283,7 @@ fun AdminPanelScreen(
               color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
-              text = "Edición en tiempo real • Casa de Paz",
+              text = "Edición en tiempo real • Mila Toluca",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.primary,
             )

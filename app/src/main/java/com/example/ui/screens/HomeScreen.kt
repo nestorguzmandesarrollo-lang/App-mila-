@@ -157,7 +157,7 @@ fun HomeScreen(
 
       // Título con gesto oculto de 5 toques consecutivos para Administrador
       Text(
-        text = "Casa de Paz",
+        text = "Mila Toluca",
         style = MaterialTheme.typography.displayLarge,
         color = MaterialTheme.colorScheme.onBackground,
         textAlign = TextAlign.Center,

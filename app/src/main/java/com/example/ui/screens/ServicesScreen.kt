@@ -81,7 +81,7 @@ fun ServicesScreen(
     val intent =
       Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
-        putExtra(Intent.EXTRA_SUBJECT, "Horarios - Casa de Paz")
+        putExtra(Intent.EXTRA_SUBJECT, "Horarios - Mila Toluca")
         putExtra(Intent.EXTRA_TEXT, shareBody)
       }
     context.startActivity(Intent.createChooser(intent, "Compartir horarios"))
@@ -362,7 +362,7 @@ private fun buildShareScheduleText(
   schedules: List<ScheduleItem>,
   fullAddress: String,
 ): String = buildString {
-  appendLine("Servicios y Discipulados - Casa de Paz")
+  appendLine("Servicios y Discipulados - Mila Toluca")
   appendLine("Dirección: $fullAddress")
   appendLine()
   schedules.forEach { item ->
