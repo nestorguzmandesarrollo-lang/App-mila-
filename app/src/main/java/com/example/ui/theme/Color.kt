@@ -2,17 +2,17 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-val CrimsonPrimary = Color(0xFFA61217)
-val CrimsonDark = Color(0xFF730A0E)
-val CrimsonBright = Color(0xFFC91C22)
-val CrimsonContainer = Color(0xFFFDECEC)
-val OnCrimsonContainer = Color(0xFF6B090C)
+// Paleta oficial Casa de Paz: Rojo Guinda (#9E1B1B) y Blanco/Gris Muy Claro (#F8F9FA)
+val CrimsonPrimary = Color(0xFF9E1B1B)
+val CrimsonDeep = Color(0xFF751212)
+val CrimsonBright = Color(0xFFB82525)
+val CrimsonTint = Color(0xFFFBEAEA)
+val OnCrimsonTint = Color(0xFF6B1010)
 
 val PureWhite = Color(0xFFFFFFFF)
-val WarmWhite = Color(0xFFFCF9F9)
-val SoftRoseSurface = Color(0xFFF9F1F1)
-val SoftRoseVariant = Color(0xFFF4E6E6)
-val CrimsonOutline = Color(0xFFE6D0D0)
+val LightCanvas = Color(0xFFF8F9FA)
+val SoftNeutralSurface = Color(0xFFF1F3F5)
+val SubtleBorder = Color(0xFFE5E7EB)
 
-val InkDark = Color(0xFF1F1515)
-val InkMuted = Color(0xFF6B5656)
+val InkPrimary = Color(0xFF1A1A1A)
+val InkSecondary = Color(0xFF5C636A)

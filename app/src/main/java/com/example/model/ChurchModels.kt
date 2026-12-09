@@ -5,10 +5,12 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.ui.graphics.vector.ImageVector
 import java.util.Calendar
 
@@ -47,6 +49,13 @@ enum class AppDestination(
     unselectedIcon = Icons.Outlined.LocationOn,
     testTag = "nav_ubicacion",
   ),
+  BIBLIA(
+    route = "biblia",
+    label = "Biblia",
+    selectedIcon = Icons.Filled.MenuBook,
+    unselectedIcon = Icons.Outlined.MenuBook,
+    testTag = "nav_biblia",
+  ),
 }
 
 enum class ScheduleCategory(val label: String) {
@@ -76,12 +85,37 @@ data class ScheduleItem(
   val description: String,
 )
 
+data class FeaturedEventConfig(
+  val useAutoTodaySchedule: Boolean = true,
+  val dayLabel: String = "",
+  val timeLabel: String = "",
+  val title: String = "",
+  val subtitleAndLocation: String = "",
+)
+
+data class LocationConfig(
+  val addressLine: String = ChurchData.ADDRESS_DISPLAY,
+  val neighborhood: String = ChurchData.NEIGHBORHOOD_DISPLAY,
+  val cityState: String = "Toluca, Estado de México",
+  val mapsLinkOrQuery: String = ChurchData.MAPS_QUERY,
+) {
+  val fullAddress: String
+    get() = listOf(addressLine, neighborhood, cityState).filter { it.isNotBlank() }.joinToString(", ")
+}
+
+data class ChurchContentConfig(
+  val featuredEvent: FeaturedEventConfig = FeaturedEventConfig(),
+  val weeklySchedule: List<ScheduleItem> = ChurchData.weeklySchedule,
+  val location: LocationConfig = LocationConfig(),
+)
+
 data class ChurchValuePillar(
   val title: String,
   val description: String,
 )
 
 object ChurchData {
+  const val ADMIN_DEFAULT_PIN = "2026"
   const val ADDRESS_DISPLAY = "Calle Independencia No. 16"
   const val NEIGHBORHOOD_DISPLAY = "San Lorenzo Tepaltitlán"
   const val FULL_ADDRESS = "Calle Independencia No. 16, San Lorenzo Tepaltitlán, Toluca, Méx."
@@ -199,8 +233,22 @@ object ChurchData {
 
   fun todayCalendarDay(): Int = Calendar.getInstance().get(Calendar.DAY_OF_WEEK)
 
-  fun todaySchedule(): ScheduleItem {
+  fun todayScheduleFrom(schedules: List<ScheduleItem>): ScheduleItem {
     val today = todayCalendarDay()
-    return weeklySchedule.firstOrNull { it.dayOfWeekCalendar == today } ?: weeklySchedule.last()
+    return schedules.firstOrNull { it.dayOfWeekCalendar == today }
+      ?: schedules.firstOrNull()
+      ?: weeklySchedule.last()
   }
+
+  fun calendarDayForName(dayName: String): Pair<Int, String> =
+    when (dayName.trim().lowercase()) {
+      "lunes" -> Calendar.MONDAY to "LUN"
+      "martes" -> Calendar.TUESDAY to "MAR"
+      "miércoles", "miercoles" -> Calendar.WEDNESDAY to "MIÉ"
+      "jueves" -> Calendar.THURSDAY to "JUE"
+      "viernes" -> Calendar.FRIDAY to "VIE"
+      "sábado", "sabado" -> Calendar.SATURDAY to "SÁB"
+      "domingo" -> Calendar.SUNDAY to "DOM"
+      else -> Calendar.SUNDAY to dayName.take(3).uppercase()
+    }
 }

@@ -6,6 +6,8 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,8 +23,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -38,25 +38,34 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.bible.BibliaScreen
+import com.example.bible.BibleViewModel
 import com.example.model.AppDestination
+import com.example.model.ScheduleFilter
+import com.example.ui.ChurchUiState
 import com.example.ui.ChurchViewModel
+import com.example.ui.admin.AdminPanelScreen
+import com.example.ui.admin.AdminPinDialog
 import com.example.ui.components.ChurchEmblemImage
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LocationScreen
 import com.example.ui.screens.MissionVisionScreen
+import com.example.ui.screens.PlanSalvacionScreen
 import com.example.ui.screens.ServicesScreen
 import com.example.ui.theme.CasaDePazTheme
 import kotlinx.coroutines.launch
@@ -65,7 +74,7 @@ class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge(
-      statusBarStyle = SystemBarStyle.light(Color.White.toArgb(), Color.White.toArgb()),
+      statusBarStyle = SystemBarStyle.light(Color(0xFFF8F9FA).toArgb(), Color(0xFFF8F9FA).toArgb()),
       navigationBarStyle = SystemBarStyle.light(Color.White.toArgb(), Color.White.toArgb()),
     )
     setContent {
@@ -77,35 +86,67 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun CasaDePazApp(viewModel: ChurchViewModel = viewModel()) {
+fun CasaDePazApp(
+  viewModel: ChurchViewModel = viewModel(),
+  bibleViewModel: BibleViewModel = viewModel(),
+) {
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
   val destinations = AppDestination.entries
-  val pagerState =
-    rememberPagerState(
-      initialPage = destinations.indexOf(uiState.currentDestination),
-      pageCount = { destinations.size },
-    )
+
+  // Navegación por estado local persistente ante rotación (Inicio, Misión, Servicios, Ubicación, Biblia)
+  var currentDestination by rememberSaveable { mutableStateOf(AppDestination.INICIO) }
   val coroutineScope = rememberCoroutineScope()
   val snackbarHostState = remember { SnackbarHostState() }
 
-  // Sync pager swipes -> ViewModel state
-  LaunchedEffect(pagerState) {
-    snapshotFlow { pagerState.currentPage }.collect { pageIndex ->
-      val destination = destinations.getOrNull(pageIndex)
-      if (destination != null && destination != uiState.currentDestination) {
-        viewModel.selectDestination(destination)
-      }
-    }
-  }
-
   val navigateTo: (AppDestination) -> Unit = { destination ->
+    currentDestination = destination
     viewModel.selectDestination(destination)
-    coroutineScope.launch {
-      pagerState.animateScrollToPage(destinations.indexOf(destination))
-    }
   }
 
-  BackHandler(enabled = uiState.currentDestination != AppDestination.INICIO) {
+  if (uiState.isAdminPanelOpen) {
+    AdminPanelScreen(
+      initialConfig = uiState.contentConfig,
+      onClose = viewModel::closeAdminPanel,
+      onSave = { featured, schedules, location ->
+        viewModel.saveAdminChanges(
+          featuredEvent = featured,
+          schedules = schedules,
+          location = location,
+          onCompleted = {
+            coroutineScope.launch {
+              snackbarHostState.showSnackbar("Cambios guardados correctamente")
+            }
+          },
+        )
+      },
+      onResetDefaults = {
+        viewModel.resetDefaultContent {
+          viewModel.closeAdminPanel()
+          coroutineScope.launch {
+            snackbarHostState.showSnackbar("Contenido restaurado a valores iniciales")
+          }
+        }
+      },
+    )
+    return
+  }
+
+  if (uiState.isPlanSalvacionOpen) {
+    PlanSalvacionScreen(
+      onBack = viewModel::closePlanSalvacion,
+      onGoToBible = {
+        viewModel.closePlanSalvacion()
+        navigateTo(AppDestination.BIBLIA)
+      },
+      onGoToServices = {
+        viewModel.closePlanSalvacion()
+        navigateTo(AppDestination.SERVICIOS)
+      },
+    )
+    return
+  }
+
+  BackHandler(enabled = currentDestination != AppDestination.INICIO) {
     navigateTo(AppDestination.INICIO)
   }
 
@@ -123,7 +164,7 @@ fun CasaDePazApp(viewModel: ChurchViewModel = viewModel()) {
       ) { innerPadding ->
         Row(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
           NavigationRail(
-            containerColor = MaterialTheme.colorScheme.background,
+            containerColor = MaterialTheme.colorScheme.surface,
             header = {
               Spacer(modifier = Modifier.height(12.dp))
               ChurchEmblemImage(size = 48.dp)
@@ -132,7 +173,7 @@ fun CasaDePazApp(viewModel: ChurchViewModel = viewModel()) {
             modifier = Modifier.fillMaxHeight(),
           ) {
             destinations.forEach { destination ->
-              val selected = destination == uiState.currentDestination
+              val selected = destination == currentDestination
               NavigationRailItem(
                 selected = selected,
                 onClick = { navigateTo(destination) },
@@ -148,6 +189,8 @@ fun CasaDePazApp(viewModel: ChurchViewModel = viewModel()) {
                     text = destination.label,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                   )
                 },
                 colors =
@@ -166,10 +209,13 @@ fun CasaDePazApp(viewModel: ChurchViewModel = viewModel()) {
           VerticalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outline)
 
           Box(modifier = Modifier.weight(1f).fillMaxSize()) {
-            CasaDePazPager(
-              pagerState = pagerState,
+            CasaDePazScreenSwitch(
+              currentDestination = currentDestination,
               uiState = uiState,
+              bibleViewModel = bibleViewModel,
               onNavigate = navigateTo,
+              onOpenPlanSalvacion = viewModel::openPlanSalvacion,
+              onRequestAdminAccess = viewModel::openAdminPinDialog,
               onSelectFilter = viewModel::selectScheduleFilter,
               onToggleExpand = viewModel::toggleScheduleExpanded,
               onShowMessage = { message ->
@@ -185,15 +231,15 @@ fun CasaDePazApp(viewModel: ChurchViewModel = viewModel()) {
         contentWindowInsets = WindowInsets.statusBars,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         bottomBar = {
-          Column(modifier = Modifier.background(MaterialTheme.colorScheme.background)) {
+          Column(modifier = Modifier.background(MaterialTheme.colorScheme.surface)) {
             HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outline)
             NavigationBar(
-              containerColor = MaterialTheme.colorScheme.background,
+              containerColor = MaterialTheme.colorScheme.surface,
               tonalElevation = 0.dp,
               windowInsets = WindowInsets.navigationBars,
             ) {
               destinations.forEach { destination ->
-                val selected = destination == uiState.currentDestination
+                val selected = destination == currentDestination
                 NavigationBarItem(
                   selected = selected,
                   onClick = { navigateTo(destination) },
@@ -209,6 +255,8 @@ fun CasaDePazApp(viewModel: ChurchViewModel = viewModel()) {
                       text = destination.label,
                       style = MaterialTheme.typography.labelSmall,
                       fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
                     )
                   },
                   colors =
@@ -232,10 +280,13 @@ fun CasaDePazApp(viewModel: ChurchViewModel = viewModel()) {
               .padding(innerPadding)
               .windowInsetsPadding(WindowInsets(0))
         ) {
-          CasaDePazPager(
-            pagerState = pagerState,
+          CasaDePazScreenSwitch(
+            currentDestination = currentDestination,
             uiState = uiState,
+            bibleViewModel = bibleViewModel,
             onNavigate = navigateTo,
+            onOpenPlanSalvacion = viewModel::openPlanSalvacion,
+            onRequestAdminAccess = viewModel::openAdminPinDialog,
             onSelectFilter = viewModel::selectScheduleFilter,
             onToggleExpand = viewModel::toggleScheduleExpanded,
             onShowMessage = { message ->
@@ -246,31 +297,52 @@ fun CasaDePazApp(viewModel: ChurchViewModel = viewModel()) {
       }
     }
   }
+
+  if (uiState.isPinDialogVisible) {
+    AdminPinDialog(
+      errorMessage = uiState.pinError,
+      onDismiss = viewModel::dismissAdminPinDialog,
+      onSubmitPin = viewModel::verifyAdminPin,
+    )
+  }
 }
 
 @Composable
-private fun CasaDePazPager(
-  pagerState: androidx.compose.foundation.pager.PagerState,
-  uiState: com.example.ui.ChurchUiState,
+private fun CasaDePazScreenSwitch(
+  currentDestination: AppDestination,
+  uiState: ChurchUiState,
+  bibleViewModel: BibleViewModel,
   onNavigate: (AppDestination) -> Unit,
-  onSelectFilter: (com.example.model.ScheduleFilter) -> Unit,
+  onOpenPlanSalvacion: () -> Unit,
+  onRequestAdminAccess: () -> Unit,
+  onSelectFilter: (ScheduleFilter) -> Unit,
   onToggleExpand: (String) -> Unit,
   onShowMessage: (String) -> Unit,
 ) {
-  HorizontalPager(
-    state = pagerState,
+  Crossfade(
+    targetState = currentDestination,
+    animationSpec = tween(durationMillis = 180),
+    label = "casa_de_paz_destination_crossfade",
     modifier = Modifier.fillMaxSize(),
-  ) { pageIndex ->
-    when (AppDestination.entries[pageIndex]) {
+  ) { destination ->
+    when (destination) {
       AppDestination.INICIO ->
         HomeScreen(
-          todaySchedule = uiState.todaySchedule,
+          featuredEvent = uiState.activeFeaturedDisplay,
+          locationConfig = uiState.contentConfig.location,
           onNavigate = onNavigate,
+          onOpenPlanSalvacion = onOpenPlanSalvacion,
+          onRequestAdminAccess = onRequestAdminAccess,
         )
-      AppDestination.MISION -> MissionVisionScreen()
+      AppDestination.MISION ->
+        MissionVisionScreen(
+          onOpenPlanSalvacion = onOpenPlanSalvacion,
+        )
       AppDestination.SERVICIOS ->
         ServicesScreen(
           schedules = uiState.filteredSchedules,
+          allSchedules = uiState.allSchedules,
+          locationConfig = uiState.contentConfig.location,
           selectedFilter = uiState.selectedFilter,
           expandedScheduleId = uiState.expandedScheduleId,
           todayDayOfWeek = uiState.todayDayOfWeek,
@@ -279,8 +351,10 @@ private fun CasaDePazPager(
         )
       AppDestination.UBICACION ->
         LocationScreen(
+          locationConfig = uiState.contentConfig.location,
           onShowMessage = onShowMessage,
         )
+      AppDestination.BIBLIA -> BibliaScreen(viewModel = bibleViewModel)
     }
   }
 }

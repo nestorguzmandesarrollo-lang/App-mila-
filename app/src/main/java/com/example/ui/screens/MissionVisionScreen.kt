@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,8 +20,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -30,6 +35,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -39,22 +46,28 @@ import com.example.ui.components.ChurchEmblemImage
 import com.example.ui.components.PageTitleHeader
 
 @Composable
-fun MissionVisionScreen(modifier: Modifier = Modifier) {
+fun MissionVisionScreen(
+  onOpenPlanSalvacion: () -> Unit = {},
+  modifier: Modifier = Modifier,
+) {
   val scrollState = rememberScrollState()
 
-  Box(
+  BoxWithConstraints(
     modifier =
       modifier
         .fillMaxSize()
         .background(MaterialTheme.colorScheme.background),
     contentAlignment = Alignment.TopCenter,
   ) {
+    val horizontalPadding = if (maxWidth < 380.dp) 18.dp else 24.dp
+    val useTwoColumnStatements = maxWidth >= 560.dp
+
     Column(
       modifier =
-        Modifier.widthIn(max = 620.dp)
+        Modifier.widthIn(max = 720.dp)
           .fillMaxWidth()
           .verticalScroll(scrollState)
-          .padding(horizontal = 24.dp, vertical = 20.dp),
+          .padding(horizontal = horizontalPadding, vertical = 20.dp),
     ) {
       PageTitleHeader(
         title = "Misión",
@@ -65,25 +78,45 @@ fun MissionVisionScreen(modifier: Modifier = Modifier) {
 
       Spacer(modifier = Modifier.height(20.dp))
 
-      // Mission Hero Card (Crimson with crisp white text)
-      StatementCard(
-        badge = "NUESTRA MISIÓN",
-        body = ChurchData.MISSION_TEXT,
-        icon = Icons.Filled.LocalFireDepartment,
-        highlighted = true,
-        modifier = Modifier.testTag("mission_card"),
-      )
+      if (useTwoColumnStatements) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+          StatementCard(
+            badge = "NUESTRA MISIÓN",
+            body = ChurchData.MISSION_TEXT,
+            icon = Icons.Filled.LocalFireDepartment,
+            highlighted = true,
+            modifier = Modifier.weight(1f).testTag("mission_card"),
+          )
+          StatementCard(
+            badge = "NUESTRA VISIÓN",
+            body = ChurchData.VISION_TEXT,
+            icon = Icons.Filled.Visibility,
+            highlighted = false,
+            modifier = Modifier.weight(1f).testTag("vision_card"),
+          )
+        }
+      } else {
+        StatementCard(
+          badge = "NUESTRA MISIÓN",
+          body = ChurchData.MISSION_TEXT,
+          icon = Icons.Filled.LocalFireDepartment,
+          highlighted = true,
+          modifier = Modifier.testTag("mission_card"),
+        )
 
-      Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
-      // Vision Card (Pure White with crimson accents)
-      StatementCard(
-        badge = "NUESTRA VISIÓN",
-        body = ChurchData.VISION_TEXT,
-        icon = Icons.Filled.Visibility,
-        highlighted = false,
-        modifier = Modifier.testTag("vision_card"),
-      )
+        StatementCard(
+          badge = "NUESTRA VISIÓN",
+          body = ChurchData.VISION_TEXT,
+          icon = Icons.Filled.Visibility,
+          highlighted = false,
+          modifier = Modifier.testTag("vision_card"),
+        )
+      }
 
       Spacer(modifier = Modifier.height(26.dp))
 
@@ -106,27 +139,63 @@ fun MissionVisionScreen(modifier: Modifier = Modifier) {
         }
       }
 
-      Spacer(modifier = Modifier.height(28.dp))
+      Spacer(modifier = Modifier.height(20.dp))
 
-      // Subtle footer emblem sign-off
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
+      Button(
+        onClick = onOpenPlanSalvacion,
+        modifier = Modifier.fillMaxWidth().height(52.dp).testTag("mission_plan_salvacion_button"),
+        shape = RoundedCornerShape(16.dp),
+        colors =
+          ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+          ),
       ) {
-        ChurchEmblemImage(size = 56.dp)
-        Spacer(modifier = Modifier.width(12.dp))
-        Column {
-          Text(
-            text = "Casa de Paz",
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onBackground,
-          )
-          Text(
-            text = ChurchData.NEIGHBORHOOD_DISPLAY,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.primary,
-          )
+        Icon(
+          imageVector = Icons.Filled.AutoAwesome,
+          contentDescription = null,
+          modifier = Modifier.size(20.dp),
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+          text = "Plan de Salvación y Oración de Fe",
+          style = MaterialTheme.typography.labelLarge,
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Icon(
+          imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+          contentDescription = null,
+          modifier = Modifier.size(18.dp),
+        )
+      }
+
+      Spacer(modifier = Modifier.height(22.dp))
+
+      Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+          horizontalArrangement = Arrangement.Center,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          ChurchEmblemImage(size = 52.dp)
+          Spacer(modifier = Modifier.width(12.dp))
+          Column {
+            Text(
+              text = "Casa de Paz",
+              style = MaterialTheme.typography.titleMedium,
+              color = MaterialTheme.colorScheme.onBackground,
+            )
+            Text(
+              text = ChurchData.NEIGHBORHOOD_DISPLAY,
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.primary,
+            )
+          }
         }
       }
 
@@ -143,62 +212,79 @@ private fun StatementCard(
   highlighted: Boolean,
   modifier: Modifier = Modifier,
 ) {
-  val containerColor =
-    if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.background
   val contentColor =
     if (highlighted) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onBackground
   val badgeColor =
-    if (highlighted) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.16f)
+    if (highlighted) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.18f)
     else MaterialTheme.colorScheme.primaryContainer
   val badgeTextColor =
     if (highlighted) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary
 
   Card(
     modifier = modifier.fillMaxWidth(),
-    shape = RoundedCornerShape(20.dp),
+    shape = RoundedCornerShape(22.dp),
     colors =
       CardDefaults.cardColors(
-        containerColor = containerColor,
+        containerColor = if (highlighted) Color.Transparent else MaterialTheme.colorScheme.surface,
         contentColor = contentColor,
       ),
     border =
-      if (highlighted) null else BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
-    elevation = CardDefaults.cardElevation(defaultElevation = if (highlighted) 4.dp else 0.dp),
+      if (highlighted) null
+      else BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+    elevation = CardDefaults.cardElevation(defaultElevation = if (highlighted) 4.dp else 1.dp),
   ) {
-    Column(modifier = Modifier.padding(20.dp)) {
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-      ) {
-        Surface(
-          modifier = Modifier.size(38.dp),
-          shape = CircleShape,
-          color = badgeColor,
-          contentColor = badgeTextColor,
-        ) {
-          Box(contentAlignment = Alignment.Center) {
-            Icon(
-              imageVector = icon,
-              contentDescription = null,
-              modifier = Modifier.size(20.dp),
+    val boxModifier =
+      if (highlighted) {
+        Modifier.fillMaxWidth()
+          .background(
+            Brush.linearGradient(
+              listOf(
+                MaterialTheme.colorScheme.primary,
+                MaterialTheme.colorScheme.secondary,
+              )
             )
-          }
-        }
-        Text(
-          text = badge,
-          style = MaterialTheme.typography.labelLarge,
-          color = badgeTextColor,
-          fontWeight = FontWeight.Bold,
-        )
+          )
+          .padding(20.dp)
+      } else {
+        Modifier.fillMaxWidth().padding(20.dp)
       }
 
-      Spacer(modifier = Modifier.height(14.dp))
+    Box(modifier = boxModifier) {
+      Column {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          Surface(
+            modifier = Modifier.size(38.dp),
+            shape = CircleShape,
+            color = badgeColor,
+            contentColor = badgeTextColor,
+          ) {
+            Box(contentAlignment = Alignment.Center) {
+              Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+              )
+            }
+          }
+          Text(
+            text = badge,
+            style = MaterialTheme.typography.labelLarge,
+            color = badgeTextColor,
+            fontWeight = FontWeight.Bold,
+          )
+        }
 
-      Text(
-        text = body,
-        style = MaterialTheme.typography.bodyLarge,
-        color = contentColor,
-      )
+        Spacer(modifier = Modifier.height(14.dp))
+
+        Text(
+          text = body,
+          style = MaterialTheme.typography.bodyLarge,
+          color = contentColor,
+        )
+      }
     }
   }
 }
@@ -211,14 +297,14 @@ private fun PillarCard(
 ) {
   Card(
     modifier = Modifier.fillMaxWidth(),
-    shape = RoundedCornerShape(16.dp),
+    shape = RoundedCornerShape(18.dp),
     colors =
       CardDefaults.cardColors(
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        contentColor = MaterialTheme.colorScheme.onBackground,
+        containerColor = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface,
       ),
     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
   ) {
     Row(
       modifier = Modifier.padding(16.dp),

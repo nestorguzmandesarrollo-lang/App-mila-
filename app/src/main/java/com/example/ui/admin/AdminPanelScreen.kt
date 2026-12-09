@@ -1,0 +1,798 @@
+package com.example.ui.admin
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import com.example.model.ChurchContentConfig
+import com.example.model.ChurchData
+import com.example.model.FeaturedEventConfig
+import com.example.model.LocationConfig
+import com.example.model.ScheduleCategory
+import com.example.model.ScheduleItem
+import java.util.UUID
+
+/**
+ * Modal de seguridad protegido por PIN (clave por defecto: "2026").
+ */
+@Composable
+fun AdminPinDialog(
+  errorMessage: String?,
+  onDismiss: () -> Unit,
+  onSubmitPin: (String) -> Unit,
+) {
+  var pin by remember { mutableStateOf("") }
+  var showPin by remember { mutableStateOf(false) }
+
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    containerColor = MaterialTheme.colorScheme.surface,
+    icon = {
+      Surface(
+        modifier = Modifier.size(48.dp),
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.primary,
+      ) {
+        Box(contentAlignment = Alignment.Center) {
+          Icon(
+            imageVector = Icons.Filled.Lock,
+            contentDescription = null,
+            modifier = Modifier.size(24.dp),
+          )
+        }
+      }
+    },
+    title = {
+      Text(
+        text = "Acceso Administrativo",
+        style = MaterialTheme.typography.headlineSmall,
+        color = MaterialTheme.colorScheme.onSurface,
+      )
+    },
+    text = {
+      Column {
+        Text(
+          text = "Ingresa la clave de seguridad para administrar el contenido de la iglesia.",
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(modifier = Modifier.height(14.dp))
+        OutlinedTextField(
+          value = pin,
+          onValueChange = { if (it.length <= 12) pin = it },
+          label = { Text("Clave / PIN") },
+          singleLine = true,
+          isError = errorMessage != null,
+          visualTransformation =
+            if (showPin) VisualTransformation.None else PasswordVisualTransformation(),
+          trailingIcon = {
+            IconButton(onClick = { showPin = !showPin }) {
+              Icon(
+                imageVector = if (showPin) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                contentDescription = if (showPin) "Ocultar clave" else "Mostrar clave",
+              )
+            }
+          },
+          keyboardOptions =
+            KeyboardOptions(
+              keyboardType = KeyboardType.NumberPassword,
+              imeAction = ImeAction.Done,
+            ),
+          keyboardActions = KeyboardActions(onDone = { onSubmitPin(pin) }),
+          colors =
+            OutlinedTextFieldDefaults.colors(
+              focusedBorderColor = MaterialTheme.colorScheme.primary,
+              focusedLabelColor = MaterialTheme.colorScheme.primary,
+            ),
+          modifier = Modifier.fillMaxWidth().testTag("admin_pin_input"),
+        )
+        if (errorMessage != null) {
+          Spacer(modifier = Modifier.height(6.dp))
+          Text(
+            text = errorMessage,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.SemiBold,
+          )
+        }
+      }
+    },
+    confirmButton = {
+      Button(
+        onClick = { onSubmitPin(pin) },
+        colors =
+          ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+          ),
+        modifier = Modifier.testTag("admin_pin_confirm"),
+      ) {
+        Text("Ingresar")
+      }
+    },
+    dismissButton = {
+      TextButton(onClick = onDismiss) {
+        Text("Cancelar", color = MaterialTheme.colorScheme.onSurfaceVariant)
+      }
+    },
+  )
+}
+
+/**
+ * Pantalla completa del Panel de Administración para editar en tiempo real:
+ * 1) Tarjeta de Evento Destacado
+ * 2) Servicios y Discipulados (agregar, editar, eliminar)
+ * 3) Ubicación (dirección y enlace/coordenadas de Google Maps)
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AdminPanelScreen(
+  initialConfig: ChurchContentConfig,
+  onClose: () -> Unit,
+  onSave: (FeaturedEventConfig, List<ScheduleItem>, LocationConfig) -> Unit,
+  onResetDefaults: () -> Unit,
+) {
+  BackHandler(onBack = onClose)
+
+  val defaultToday = remember(initialConfig.weeklySchedule) {
+    ChurchData.todayScheduleFrom(initialConfig.weeklySchedule)
+  }
+
+  // Estado editable del Evento Destacado
+  var useAutoToday by remember(initialConfig) {
+    mutableStateOf(initialConfig.featuredEvent.useAutoTodaySchedule)
+  }
+  var featuredDay by remember(initialConfig) {
+    mutableStateOf(
+      initialConfig.featuredEvent.dayLabel.ifBlank { defaultToday.dayName }
+    )
+  }
+  var featuredTime by remember(initialConfig) {
+    mutableStateOf(
+      initialConfig.featuredEvent.timeLabel.ifBlank { defaultToday.times.joinToString(" / ") }
+    )
+  }
+  var featuredTitle by remember(initialConfig) {
+    mutableStateOf(
+      initialConfig.featuredEvent.title.ifBlank { defaultToday.title }
+    )
+  }
+  var featuredSubtitleLocation by remember(initialConfig) {
+    mutableStateOf(
+      initialConfig.featuredEvent.subtitleAndLocation.ifBlank {
+        "${defaultToday.subtitle} • Ubicación: ${defaultToday.location}"
+      }
+    )
+  }
+
+  // Estado editable de Servicios y Discipulados
+  val scheduleList = remember(initialConfig) {
+    mutableStateListOf<ScheduleItem>().apply { addAll(initialConfig.weeklySchedule) }
+  }
+  var editingSchedule by remember { mutableStateOf<ScheduleItem?>(null) }
+  var isAddingNewSchedule by remember { mutableStateOf(false) }
+
+  // Estado editable de Ubicación
+  var addressLine by remember(initialConfig) { mutableStateOf(initialConfig.location.addressLine) }
+  var neighborhood by remember(initialConfig) { mutableStateOf(initialConfig.location.neighborhood) }
+  var cityState by remember(initialConfig) { mutableStateOf(initialConfig.location.cityState) }
+  var mapsLinkOrQuery by remember(initialConfig) {
+    mutableStateOf(initialConfig.location.mapsLinkOrQuery)
+  }
+
+  var showResetConfirm by remember { mutableStateOf(false) }
+
+  val commitSave = {
+    val featuredConfig =
+      FeaturedEventConfig(
+        useAutoTodaySchedule = useAutoToday,
+        dayLabel = featuredDay.trim(),
+        timeLabel = featuredTime.trim(),
+        title = featuredTitle.trim(),
+        subtitleAndLocation = featuredSubtitleLocation.trim(),
+      )
+    val locationConfig =
+      LocationConfig(
+        addressLine = addressLine.trim().ifBlank { ChurchData.ADDRESS_DISPLAY },
+        neighborhood = neighborhood.trim().ifBlank { ChurchData.NEIGHBORHOOD_DISPLAY },
+        cityState = cityState.trim().ifBlank { "Toluca, Estado de México" },
+        mapsLinkOrQuery = mapsLinkOrQuery.trim().ifBlank { ChurchData.MAPS_QUERY },
+      )
+    onSave(featuredConfig, scheduleList.toList(), locationConfig)
+  }
+
+  Scaffold(
+    containerColor = MaterialTheme.colorScheme.background,
+    contentWindowInsets = WindowInsets.safeDrawing,
+    topBar = {
+      TopAppBar(
+        title = {
+          Column {
+            Text(
+              text = "Panel de Administración",
+              style = MaterialTheme.typography.titleLarge,
+              color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+              text = "Edición en tiempo real • Casa de Paz",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.primary,
+            )
+          }
+        },
+        navigationIcon = {
+          IconButton(onClick = onClose, modifier = Modifier.testTag("admin_close_button")) {
+            Icon(
+              imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+              contentDescription = "Cerrar panel",
+              tint = MaterialTheme.colorScheme.primary,
+            )
+          }
+        },
+        actions = {
+          TextButton(onClick = commitSave, modifier = Modifier.testTag("admin_top_save")) {
+            Text(
+              text = "Guardar",
+              color = MaterialTheme.colorScheme.primary,
+              fontWeight = FontWeight.Bold,
+            )
+          }
+        },
+        colors =
+          TopAppBarDefaults.topAppBarColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+          ),
+      )
+    },
+  ) { innerPadding ->
+    Box(
+      modifier = Modifier.fillMaxSize().padding(innerPadding),
+      contentAlignment = Alignment.TopCenter,
+    ) {
+      Column(
+        modifier =
+          Modifier.widthIn(max = 680.dp)
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+      ) {
+        // SECCIÓN A: Tarjeta de Evento Destacado
+        AdminSectionCard(
+          title = "1. Tarjeta de Evento Destacado",
+          subtitle = "Controla la tarjeta roja principal en la pantalla de Inicio.",
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = "Modo automático según el día",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+              )
+              Text(
+                text =
+                  if (useAutoToday) "Muestra automáticamente el servicio de hoy"
+                  else "Muestra el evento personalizado abajo",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+            Switch(
+              checked = useAutoToday,
+              onCheckedChange = { useAutoToday = it },
+              colors =
+                SwitchDefaults.colors(
+                  checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                  checkedTrackColor = MaterialTheme.colorScheme.primary,
+                ),
+              modifier = Modifier.testTag("admin_featured_auto_switch"),
+            )
+          }
+
+          Spacer(modifier = Modifier.height(12.dp))
+
+          AdminTextField(
+            value = featuredDay,
+            onValueChange = {
+              featuredDay = it
+              useAutoToday = false
+            },
+            label = "Día (ej. Martes)",
+          )
+          Spacer(modifier = Modifier.height(10.dp))
+          AdminTextField(
+            value = featuredTime,
+            onValueChange = {
+              featuredTime = it
+              useAutoToday = false
+            },
+            label = "Hora (ej. 6:00 p. m.)",
+          )
+          Spacer(modifier = Modifier.height(10.dp))
+          AdminTextField(
+            value = featuredTitle,
+            onValueChange = {
+              featuredTitle = it
+              useAutoToday = false
+            },
+            label = "Título del evento",
+          )
+          Spacer(modifier = Modifier.height(10.dp))
+          AdminTextField(
+            value = featuredSubtitleLocation,
+            onValueChange = {
+              featuredSubtitleLocation = it
+              useAutoToday = false
+            },
+            label = "Subtítulo y ubicación",
+          )
+        }
+
+        // SECCIÓN B: Servicios y Discipulados
+        AdminSectionCard(
+          title = "2. Servicios y Discipulados",
+          subtitle = "Agrega, edita o elimina los horarios semanales de Lunes a Domingo.",
+        ) {
+          OutlinedButton(
+            onClick = { isAddingNewSchedule = true },
+            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("admin_add_schedule"),
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary),
+          ) {
+            Icon(
+              imageVector = Icons.Filled.Add,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.primary,
+              modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+              text = "Agregar horario",
+              color = MaterialTheme.colorScheme.primary,
+              style = MaterialTheme.typography.labelLarge,
+            )
+          }
+
+          Spacer(modifier = Modifier.height(12.dp))
+
+          Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            scheduleList.forEach { item ->
+              Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.background,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+              ) {
+                Row(
+                  modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                      text =
+                        "${item.dayName} • ${
+                          item.times.joinToString(" / ").ifBlank { "Horario por confirmar" }
+                        }",
+                      style = MaterialTheme.typography.labelMedium,
+                      color = MaterialTheme.colorScheme.primary,
+                      fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                      text = item.title,
+                      style = MaterialTheme.typography.titleSmall,
+                      color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                      text = "${item.subtitle} — ${item.location}",
+                      style = MaterialTheme.typography.bodySmall,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                  }
+                  IconButton(onClick = { editingSchedule = item }) {
+                    Icon(
+                      imageVector = Icons.Filled.Edit,
+                      contentDescription = "Editar horario",
+                      tint = MaterialTheme.colorScheme.primary,
+                    )
+                  }
+                  IconButton(
+                    onClick = {
+                      if (scheduleList.size > 1) {
+                        scheduleList.removeAll { it.id == item.id }
+                      }
+                    }
+                  ) {
+                    Icon(
+                      imageVector = Icons.Filled.Delete,
+                      contentDescription = "Eliminar horario",
+                      tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        // SECCIÓN C: Ubicación
+        AdminSectionCard(
+          title = "3. Ubicación y Google Maps",
+          subtitle = "Actualiza la dirección y el enlace o coordenadas de Google Maps.",
+        ) {
+          AdminTextField(
+            value = addressLine,
+            onValueChange = { addressLine = it },
+            label = "Calle y número",
+          )
+          Spacer(modifier = Modifier.height(10.dp))
+          AdminTextField(
+            value = neighborhood,
+            onValueChange = { neighborhood = it },
+            label = "Colonia / Localidad",
+          )
+          Spacer(modifier = Modifier.height(10.dp))
+          AdminTextField(
+            value = cityState,
+            onValueChange = { cityState = it },
+            label = "Ciudad y Estado",
+          )
+          Spacer(modifier = Modifier.height(10.dp))
+          AdminTextField(
+            value = mapsLinkOrQuery,
+            onValueChange = { mapsLinkOrQuery = it },
+            label = "Enlace, coordenadas o búsqueda Google Maps",
+          )
+        }
+
+        // Botón principal Guardar cambios
+        Button(
+          onClick = commitSave,
+          modifier = Modifier.fillMaxWidth().height(54.dp).testTag("admin_save_changes_button"),
+          shape = RoundedCornerShape(16.dp),
+          colors =
+            ButtonDefaults.buttonColors(
+              containerColor = MaterialTheme.colorScheme.primary,
+              contentColor = MaterialTheme.colorScheme.onPrimary,
+            ),
+        ) {
+          Icon(
+            imageVector = Icons.Filled.Check,
+            contentDescription = null,
+            modifier = Modifier.size(20.dp),
+          )
+          Spacer(modifier = Modifier.width(8.dp))
+          Text(
+            text = "Guardar cambios",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+          )
+        }
+
+        OutlinedButton(
+          onClick = { showResetConfirm = true },
+          modifier = Modifier.fillMaxWidth().height(48.dp),
+          shape = RoundedCornerShape(14.dp),
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        ) {
+          Icon(
+            imageVector = Icons.Filled.RestartAlt,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp),
+          )
+          Spacer(modifier = Modifier.width(8.dp))
+          Text(
+            text = "Restaurar valores iniciales",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+      }
+    }
+  }
+
+  if (isAddingNewSchedule || editingSchedule != null) {
+    ScheduleItemEditorDialog(
+      initialItem = editingSchedule,
+      onDismiss = {
+        isAddingNewSchedule = false
+        editingSchedule = null
+      },
+      onSaveItem = { savedItem ->
+        val existingIdx = scheduleList.indexOfFirst { it.id == savedItem.id }
+        if (existingIdx >= 0) {
+          scheduleList[existingIdx] = savedItem
+        } else {
+          scheduleList.add(savedItem)
+        }
+        isAddingNewSchedule = false
+        editingSchedule = null
+      },
+    )
+  }
+
+  if (showResetConfirm) {
+    AlertDialog(
+      onDismissRequest = { showResetConfirm = false },
+      containerColor = MaterialTheme.colorScheme.surface,
+      title = { Text("Restaurar contenido") },
+      text = {
+        Text("¿Deseas restablecer la tarjeta destacada, los horarios y la ubicación a sus valores originales?")
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            showResetConfirm = false
+            onResetDefaults()
+          },
+          colors =
+            ButtonDefaults.buttonColors(
+              containerColor = MaterialTheme.colorScheme.primary,
+              contentColor = MaterialTheme.colorScheme.onPrimary,
+            ),
+        ) {
+          Text("Restaurar")
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showResetConfirm = false }) { Text("Cancelar") }
+      },
+    )
+  }
+}
+
+@Composable
+private fun AdminSectionCard(
+  title: String,
+  subtitle: String,
+  content: @Composable () -> Unit,
+) {
+  Card(
+    modifier = Modifier.fillMaxWidth(),
+    shape = RoundedCornerShape(20.dp),
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+  ) {
+    Column(modifier = Modifier.padding(18.dp)) {
+      Text(
+        text = title,
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.primary,
+        fontWeight = FontWeight.Bold,
+      )
+      Spacer(modifier = Modifier.height(2.dp))
+      Text(
+        text = subtitle,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      Spacer(modifier = Modifier.height(12.dp))
+      HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+      Spacer(modifier = Modifier.height(14.dp))
+      content()
+    }
+  }
+}
+
+@Composable
+private fun AdminTextField(
+  value: String,
+  onValueChange: (String) -> Unit,
+  label: String,
+) {
+  OutlinedTextField(
+    value = value,
+    onValueChange = onValueChange,
+    label = { Text(label) },
+    singleLine = true,
+    shape = RoundedCornerShape(12.dp),
+    colors =
+      OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = MaterialTheme.colorScheme.primary,
+        focusedLabelColor = MaterialTheme.colorScheme.primary,
+      ),
+    modifier = Modifier.fillMaxWidth(),
+  )
+}
+
+@Composable
+private fun ScheduleItemEditorDialog(
+  initialItem: ScheduleItem?,
+  onDismiss: () -> Unit,
+  onSaveItem: (ScheduleItem) -> Unit,
+) {
+  val dayOptions = listOf("Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo")
+  var dayName by remember { mutableStateOf(initialItem?.dayName ?: "Lunes") }
+  var dayMenuExpanded by remember { mutableStateOf(false) }
+  var timesText by remember { mutableStateOf(initialItem?.times?.joinToString(", ") ?: "7:00 p. m.") }
+  var title by remember { mutableStateOf(initialItem?.title ?: "") }
+  var subtitle by remember { mutableStateOf(initialItem?.subtitle ?: "") }
+  var location by remember { mutableStateOf(initialItem?.location ?: "Iglesia") }
+  var description by remember { mutableStateOf(initialItem?.description ?: "") }
+
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    containerColor = MaterialTheme.colorScheme.surface,
+    title = {
+      Text(
+        text = if (initialItem == null) "Nuevo horario" else "Editar horario",
+        style = MaterialTheme.typography.titleLarge,
+      )
+    },
+    text = {
+      Column(
+        modifier = Modifier.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        Box {
+          Surface(
+            onClick = { dayMenuExpanded = true },
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            color = MaterialTheme.colorScheme.surface,
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text("Día: $dayName", style = MaterialTheme.typography.bodyMedium)
+              Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
+            }
+          }
+          DropdownMenu(
+            expanded = dayMenuExpanded,
+            onDismissRequest = { dayMenuExpanded = false },
+            modifier = Modifier.background(MaterialTheme.colorScheme.surface),
+          ) {
+            dayOptions.forEach { option ->
+              DropdownMenuItem(
+                text = { Text(option) },
+                onClick = {
+                  dayName = option
+                  dayMenuExpanded = false
+                },
+              )
+            }
+          }
+        }
+
+        AdminTextField(
+          value = timesText,
+          onValueChange = { timesText = it },
+          label = "Horarios (separados por coma)",
+        )
+        AdminTextField(
+          value = title,
+          onValueChange = { title = it },
+          label = "Título (ej. Casa de Paz)",
+        )
+        AdminTextField(
+          value = subtitle,
+          onValueChange = { subtitle = it },
+          label = "Subtítulo (ej. Discipulado)",
+        )
+        AdminTextField(
+          value = location,
+          onValueChange = { location = it },
+          label = "Ubicación",
+        )
+        AdminTextField(
+          value = description,
+          onValueChange = { description = it },
+          label = "Descripción breve",
+        )
+      }
+    },
+    confirmButton = {
+      Button(
+        onClick = {
+          val (calendarDay, dayShort) = ChurchData.calendarDayForName(dayName)
+          val parsedTimes =
+            timesText.split(",").map { it.trim() }.filter { it.isNotBlank() }
+          onSaveItem(
+            ScheduleItem(
+              id = initialItem?.id ?: UUID.randomUUID().toString(),
+              dayOfWeekCalendar = calendarDay,
+              dayName = dayName,
+              dayShort = dayShort,
+              times = parsedTimes,
+              title = title.trim().ifBlank { "Servicio" },
+              subtitle = subtitle.trim().ifBlank { "Reunión" },
+              location = location.trim().ifBlank { "Iglesia" },
+              category = initialItem?.category ?: ScheduleCategory.SERVICIO,
+              description =
+                description.trim().ifBlank { "Reunión semanal de nuestra comunidad." },
+            )
+          )
+        },
+        colors =
+          ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+          ),
+      ) {
+        Text("Aplicar")
+      }
+    },
+    dismissButton = {
+      TextButton(onClick = onDismiss) { Text("Cancelar") }
+    },
+  )
+}

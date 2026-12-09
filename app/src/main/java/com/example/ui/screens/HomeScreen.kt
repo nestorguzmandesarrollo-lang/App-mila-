@@ -2,8 +2,12 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,76 +24,163 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.AppDestination
-import com.example.model.ChurchData
-import com.example.model.ScheduleItem
+import com.example.model.LocationConfig
+import com.example.ui.FeaturedEventDisplay
 import com.example.ui.components.ChurchEmblemImage
 import com.example.ui.components.InfoBadgePill
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun HomeScreen(
-  todaySchedule: ScheduleItem,
+  featuredEvent: FeaturedEventDisplay,
+  locationConfig: LocationConfig,
   onNavigate: (AppDestination) -> Unit,
+  onOpenPlanSalvacion: () -> Unit,
+  onRequestAdminAccess: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val scrollState = rememberScrollState()
+  val coroutineScope = rememberCoroutineScope()
 
-  Box(
+  // Estado discreto para acceso oculto manteniendo presionado el logo 3 segundos
+  var holdProgress by remember { mutableFloatStateOf(0f) }
+
+  // Estado discreto para acceso oculto tocando 5 veces seguidas el título "Casa de Paz"
+  var tapCount by remember { mutableIntStateOf(0) }
+  var lastTapTimeMs by remember { mutableLongStateOf(0L) }
+
+  BoxWithConstraints(
     modifier =
       modifier
         .fillMaxSize()
         .background(MaterialTheme.colorScheme.background),
     contentAlignment = Alignment.TopCenter,
   ) {
+    val isCompactHeight = maxHeight < 660.dp
+    val horizontalPadding = if (maxWidth < 380.dp) 18.dp else 24.dp
+    val emblemSize = if (isCompactHeight) 172.dp else 208.dp
+
     Column(
       modifier =
         Modifier.widthIn(max = 620.dp)
           .fillMaxWidth()
           .verticalScroll(scrollState)
-          .padding(horizontal = 24.dp, vertical = 20.dp),
+          .padding(horizontal = horizontalPadding, vertical = 16.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-      Spacer(modifier = Modifier.height(12.dp))
-
-      // Hero White Canvas with Emblem Image
-      ChurchEmblemImage(
-        size = 224.dp,
-        modifier = Modifier.testTag("home_emblem_image"),
+      InfoBadgePill(
+        text = "IGLESIA CRISTIANA",
+        containerColor = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.primary,
+        borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
       )
 
-      Spacer(modifier = Modifier.height(20.dp))
+      Spacer(modifier = Modifier.height(if (isCompactHeight) 10.dp else 14.dp))
 
+      // Logotipo circular superior con gesto oculto de 3 segundos para Administrador
+      Box(
+        contentAlignment = Alignment.Center,
+        modifier =
+          Modifier.pointerInput(Unit) {
+              detectTapGestures(
+                onPress = {
+                  val holdJob =
+                    coroutineScope.launch {
+                      val totalMs = 3000L
+                      val stepMs = 50L
+                      var elapsed = 0L
+                      delay(250L) // Pequeño umbral para no mostrar progreso en toques accidentales
+                      elapsed = 250L
+                      while (elapsed < totalMs) {
+                        holdProgress = (elapsed.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
+                        delay(stepMs)
+                        elapsed += stepMs
+                      }
+                      holdProgress = 0f
+                      onRequestAdminAccess()
+                    }
+                  tryAwaitRelease()
+                  holdJob.cancel()
+                  holdProgress = 0f
+                }
+              )
+            }
+            .testTag("home_emblem_image"),
+      ) {
+        ChurchEmblemImage(size = emblemSize)
+        if (holdProgress > 0f) {
+          CircularProgressIndicator(
+            progress = { holdProgress },
+            modifier = Modifier.size(emblemSize + 6.dp),
+            color = MaterialTheme.colorScheme.primary,
+            strokeWidth = 3.dp,
+          )
+        }
+      }
+
+      Spacer(modifier = Modifier.height(if (isCompactHeight) 10.dp else 16.dp))
+
+      // Título con gesto oculto de 5 toques consecutivos para Administrador
       Text(
         text = "Casa de Paz",
         style = MaterialTheme.typography.displayLarge,
         color = MaterialTheme.colorScheme.onBackground,
         textAlign = TextAlign.Center,
+        modifier =
+          Modifier.clickable(
+              interactionSource = remember { MutableInteractionSource() },
+              indication = null,
+            ) {
+              val now = System.currentTimeMillis()
+              tapCount = if (now - lastTapTimeMs <= 1200L) tapCount + 1 else 1
+              lastTapTimeMs = now
+              if (tapCount >= 5) {
+                tapCount = 0
+                onRequestAdminAccess()
+              }
+            }
+            .testTag("home_title_casa_de_paz"),
       )
 
-      Spacer(modifier = Modifier.height(6.dp))
+      Spacer(modifier = Modifier.height(4.dp))
 
       Text(
-        text = ChurchData.NEIGHBORHOOD_DISPLAY,
+        text = locationConfig.neighborhood,
         style = MaterialTheme.typography.titleMedium,
         color = MaterialTheme.colorScheme.primary,
         textAlign = TextAlign.Center,
@@ -113,20 +204,20 @@ fun HomeScreen(
             )
       )
 
-      Spacer(modifier = Modifier.height(24.dp))
+      Spacer(modifier = Modifier.height(if (isCompactHeight) 14.dp else 20.dp))
 
-      // Today's highlight card
+      // Tarjeta roja destacada para el evento del día
       TodayHighlightCard(
-        schedule = todaySchedule,
+        featuredEvent = featuredEvent,
         onClick = { onNavigate(AppDestination.SERVICIOS) },
       )
 
-      Spacer(modifier = Modifier.height(24.dp))
+      Spacer(modifier = Modifier.height(22.dp))
 
-      // Quick navigation sheets
+      // Lista vertical de tarjetas bajo "EXPLORA NUESTRA IGLESIA"
       Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
         Text(
           text = "EXPLORA NUESTRA IGLESIA",
@@ -134,6 +225,14 @@ fun HomeScreen(
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           fontWeight = FontWeight.Bold,
           modifier = Modifier.padding(start = 4.dp),
+        )
+
+        HomeNavigationCard(
+          title = "Plan de Salvación",
+          subtitle = "El mensaje de Jesús y la Oración de Fe",
+          icon = Icons.Filled.AutoAwesome,
+          testTag = "home_card_plan_salvacion",
+          onClick = onOpenPlanSalvacion,
         )
 
         HomeNavigationCard(
@@ -153,72 +252,112 @@ fun HomeScreen(
         )
 
         HomeNavigationCard(
+          title = "Biblia",
+          subtitle = "Lectura Reina-Valera 1960 y buscador",
+          icon = Icons.Filled.MenuBook,
+          testTag = "home_card_biblia",
+          onClick = { onNavigate(AppDestination.BIBLIA) },
+        )
+
+        HomeNavigationCard(
           title = "Ubicación",
-          subtitle = "Calle Independencia No. 16 • Google Maps",
+          subtitle = "${locationConfig.addressLine} • Google Maps",
           icon = Icons.Filled.LocationOn,
           testTag = "home_card_ubicacion",
           onClick = { onNavigate(AppDestination.UBICACION) },
         )
       }
 
-      Spacer(modifier = Modifier.height(20.dp))
+      Spacer(modifier = Modifier.height(16.dp))
     }
   }
 }
 
 @Composable
 private fun TodayHighlightCard(
-  schedule: ScheduleItem,
+  featuredEvent: FeaturedEventDisplay,
   onClick: () -> Unit,
 ) {
   Card(
     onClick = onClick,
     modifier = Modifier.fillMaxWidth().testTag("home_today_card"),
-    shape = RoundedCornerShape(20.dp),
+    shape = RoundedCornerShape(22.dp),
     colors =
       CardDefaults.cardColors(
-        containerColor = MaterialTheme.colorScheme.primary,
+        containerColor = Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onPrimary,
       ),
-    elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+    elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
   ) {
-    Column(modifier = Modifier.padding(20.dp)) {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        InfoBadgePill(
-          text = "HOY • ${schedule.dayName.uppercase()}",
-          icon = Icons.Filled.Schedule,
-          containerColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.16f),
-          contentColor = MaterialTheme.colorScheme.onPrimary,
-        )
-        if (schedule.times.isNotEmpty()) {
-          Text(
-            text = schedule.times.joinToString(" / "),
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onPrimary,
-            fontWeight = FontWeight.Bold,
+    Box(
+      modifier =
+        Modifier.fillMaxWidth()
+          .background(
+            Brush.linearGradient(
+              colors =
+                listOf(
+                  MaterialTheme.colorScheme.primary,
+                  MaterialTheme.colorScheme.secondary,
+                )
+            )
+          )
+          .padding(18.dp)
+    ) {
+      Column {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          InfoBadgePill(
+            text = featuredEvent.badgeText,
+            icon = Icons.Filled.Schedule,
+            containerColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.18f),
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+          )
+          if (featuredEvent.timeText.isNotBlank()) {
+            Text(
+              text = featuredEvent.timeText,
+              style = MaterialTheme.typography.titleSmall,
+              color = MaterialTheme.colorScheme.onPrimary,
+              fontWeight = FontWeight.Bold,
+            )
+          }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = featuredEvent.title,
+              style = MaterialTheme.typography.headlineSmall,
+              color = MaterialTheme.colorScheme.onPrimary,
+            )
+            if (featuredEvent.subtitleAndLocation.isNotBlank()) {
+              Spacer(modifier = Modifier.height(2.dp))
+              Text(
+                text = featuredEvent.subtitleAndLocation,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.90f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+          }
+          Spacer(modifier = Modifier.width(8.dp))
+          Icon(
+            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+            contentDescription = "Ver agenda semanal",
+            tint = MaterialTheme.colorScheme.onPrimary,
+            modifier = Modifier.size(20.dp),
           )
         }
       }
-
-      Spacer(modifier = Modifier.height(14.dp))
-
-      Text(
-        text = schedule.title,
-        style = MaterialTheme.typography.headlineSmall,
-        color = MaterialTheme.colorScheme.onPrimary,
-      )
-
-      Spacer(modifier = Modifier.height(4.dp))
-
-      Text(
-        text = "${schedule.subtitle} • Ubicación: ${schedule.location}",
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.9f),
-      )
     }
   }
 }
@@ -234,14 +373,14 @@ private fun HomeNavigationCard(
   Card(
     onClick = onClick,
     modifier = Modifier.fillMaxWidth().testTag(testTag),
-    shape = RoundedCornerShape(16.dp),
+    shape = RoundedCornerShape(18.dp),
     colors =
       CardDefaults.cardColors(
-        containerColor = MaterialTheme.colorScheme.background,
-        contentColor = MaterialTheme.colorScheme.onBackground,
+        containerColor = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface,
       ),
     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
   ) {
     Row(
       modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
@@ -268,22 +407,36 @@ private fun HomeNavigationCard(
         Text(
           text = title,
           style = MaterialTheme.typography.titleMedium,
-          color = MaterialTheme.colorScheme.onBackground,
+          color = MaterialTheme.colorScheme.onSurface,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
         )
         Spacer(modifier = Modifier.height(2.dp))
         Text(
           text = subtitle,
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
         )
       }
 
-      Icon(
-        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-        contentDescription = null,
-        tint = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.size(20.dp),
-      )
+      Spacer(modifier = Modifier.width(8.dp))
+
+      Surface(
+        modifier = Modifier.size(32.dp),
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.background,
+        contentColor = MaterialTheme.colorScheme.primary,
+      ) {
+        Box(contentAlignment = Alignment.Center) {
+          Icon(
+            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+            contentDescription = null,
+            modifier = Modifier.size(16.dp),
+          )
+        }
+      }
     }
   }
 }

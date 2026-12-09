@@ -31,6 +31,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
@@ -53,17 +54,19 @@ fun ChurchEmblemImage(
               Brush.radialGradient(
                 colors =
                   listOf(
-                    MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.03f),
                     Color.Transparent,
                   )
               )
           )
     )
     Surface(
-      modifier = Modifier.size(size - 12.dp),
+      modifier = Modifier.size(size - 14.dp),
       shape = CircleShape,
       color = MaterialTheme.colorScheme.background,
-      shadowElevation = 6.dp,
+      shadowElevation = 8.dp,
+      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
       tonalElevation = 0.dp,
     ) {
       Image(
@@ -81,42 +84,73 @@ fun PageTitleHeader(
   title: String,
   subtitle: String? = null,
   eyebrow: String? = null,
+  trailingContent: (@Composable () -> Unit)? = null,
   modifier: Modifier = Modifier,
 ) {
   Column(modifier = modifier.fillMaxWidth()) {
-    if (!eyebrow.isNullOrBlank()) {
-      Text(
-        text = eyebrow.uppercase(),
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.primary,
-        fontWeight = FontWeight.Bold,
-      )
-      Spacer(modifier = Modifier.height(6.dp))
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.Top,
+    ) {
+      Column(modifier = Modifier.weight(1f)) {
+        if (!eyebrow.isNullOrBlank()) {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+              modifier =
+                Modifier.size(6.dp)
+                  .clip(CircleShape)
+                  .background(MaterialTheme.colorScheme.primary)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+              text = eyebrow.uppercase(),
+              style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.primary,
+              fontWeight = FontWeight.Bold,
+            )
+          }
+          Spacer(modifier = Modifier.height(6.dp))
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Box(
+            modifier =
+              Modifier.width(4.dp)
+                .height(34.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(
+                  Brush.verticalGradient(
+                    listOf(
+                      MaterialTheme.colorScheme.primary,
+                      MaterialTheme.colorScheme.secondary,
+                    )
+                  )
+                )
+          )
+          Spacer(modifier = Modifier.width(12.dp))
+          Text(
+            text = title,
+            style = MaterialTheme.typography.headlineLarge,
+            color = MaterialTheme.colorScheme.onBackground,
+          )
+        }
+        if (!subtitle.isNullOrBlank()) {
+          Spacer(modifier = Modifier.height(4.dp))
+          Text(
+            text = subtitle,
+            style = MaterialTheme.typography.headlineMedium,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(start = 16.dp),
+          )
+        }
+      }
+
+      if (trailingContent != null) {
+        Spacer(modifier = Modifier.width(8.dp))
+        trailingContent()
+      }
     }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-      Box(
-        modifier =
-          Modifier.width(4.dp)
-            .height(34.dp)
-            .clip(RoundedCornerShape(2.dp))
-            .background(MaterialTheme.colorScheme.primary)
-      )
-      Spacer(modifier = Modifier.width(12.dp))
-      Text(
-        text = title,
-        style = MaterialTheme.typography.headlineLarge,
-        color = MaterialTheme.colorScheme.onBackground,
-      )
-    }
-    if (!subtitle.isNullOrBlank()) {
-      Spacer(modifier = Modifier.height(6.dp))
-      Text(
-        text = subtitle,
-        style = MaterialTheme.typography.headlineMedium,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 16.dp),
-      )
-    }
+
     Spacer(modifier = Modifier.height(14.dp))
     HorizontalDivider(
       thickness = 1.dp,
@@ -142,21 +176,23 @@ fun InfoBadgePill(
     border = borderColor?.let { BorderStroke(1.dp, it) },
   ) {
     Row(
-      modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+      modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(6.dp),
+      horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
       if (icon != null) {
         Icon(
           imageVector = icon,
           contentDescription = null,
-          modifier = Modifier.size(15.dp),
+          modifier = Modifier.size(14.dp),
         )
       }
       Text(
         text = text,
         style = MaterialTheme.typography.labelMedium,
         fontWeight = FontWeight.SemiBold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
       )
     }
   }

@@ -2,6 +2,8 @@ package com.example.ui.screens
 
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -11,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -27,6 +30,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandLess
@@ -40,6 +44,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -51,7 +56,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.model.ChurchData
+import com.example.model.LocationConfig
 import com.example.model.ScheduleFilter
 import com.example.model.ScheduleItem
 import com.example.ui.components.InfoBadgePill
@@ -60,6 +65,8 @@ import com.example.ui.components.PageTitleHeader
 @Composable
 fun ServicesScreen(
   schedules: List<ScheduleItem>,
+  allSchedules: List<ScheduleItem>,
+  locationConfig: LocationConfig,
   selectedFilter: ScheduleFilter,
   expandedScheduleId: String?,
   todayDayOfWeek: Int,
@@ -69,16 +76,29 @@ fun ServicesScreen(
 ) {
   val context = LocalContext.current
 
-  Box(
+  val shareScheduleAction = {
+    val shareBody = buildShareScheduleText(allSchedules, locationConfig.fullAddress)
+    val intent =
+      Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_SUBJECT, "Horarios - Casa de Paz")
+        putExtra(Intent.EXTRA_TEXT, shareBody)
+      }
+    context.startActivity(Intent.createChooser(intent, "Compartir horarios"))
+  }
+
+  BoxWithConstraints(
     modifier =
       modifier
         .fillMaxSize()
         .background(MaterialTheme.colorScheme.background),
     contentAlignment = Alignment.TopCenter,
   ) {
+    val horizontalPadding = if (maxWidth < 380.dp) 18.dp else 24.dp
+
     LazyColumn(
-      modifier = Modifier.widthIn(max = 620.dp).fillMaxSize(),
-      contentPadding = PaddingValues(horizontal = 24.dp, vertical = 20.dp),
+      modifier = Modifier.widthIn(max = 680.dp).fillMaxSize(),
+      contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = 20.dp),
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       item {
@@ -86,12 +106,29 @@ fun ServicesScreen(
           PageTitleHeader(
             title = "Servicios y Discipulados",
             eyebrow = "Agenda Semanal",
+            trailingContent = {
+              Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.primary,
+              ) {
+                IconButton(
+                  onClick = shareScheduleAction,
+                  modifier = Modifier.testTag("header_share_schedule_button"),
+                ) {
+                  Icon(
+                    imageVector = Icons.Filled.Share,
+                    contentDescription = "Compartir horarios",
+                    modifier = Modifier.size(20.dp),
+                  )
+                }
+              }
+            },
             modifier = Modifier.testTag("services_header"),
           )
 
           Spacer(modifier = Modifier.height(14.dp))
 
-          // Filter row
           Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -111,8 +148,8 @@ fun ServicesScreen(
                   FilterChipDefaults.filterChipColors(
                     selectedContainerColor = MaterialTheme.colorScheme.primary,
                     selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                    containerColor = MaterialTheme.colorScheme.background,
-                    labelColor = MaterialTheme.colorScheme.onBackground,
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    labelColor = MaterialTheme.colorScheme.onSurface,
                   ),
                 border =
                   FilterChipDefaults.filterChipBorder(
@@ -143,16 +180,7 @@ fun ServicesScreen(
       item {
         Spacer(modifier = Modifier.height(4.dp))
         OutlinedButton(
-          onClick = {
-            val shareBody = buildShareScheduleText()
-            val intent =
-              Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_SUBJECT, "Horarios - Casa de Paz")
-                putExtra(Intent.EXTRA_TEXT, shareBody)
-              }
-            context.startActivity(Intent.createChooser(intent, "Compartir horarios"))
-          },
+          onClick = shareScheduleAction,
           modifier = Modifier.fillMaxWidth().height(50.dp).testTag("share_schedule_button"),
           shape = RoundedCornerShape(14.dp),
           border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary),
@@ -190,10 +218,8 @@ private fun ScheduleDayCard(
     shape = RoundedCornerShape(18.dp),
     colors =
       CardDefaults.cardColors(
-        containerColor =
-          if (isToday) MaterialTheme.colorScheme.surfaceContainerLow
-          else MaterialTheme.colorScheme.background,
-        contentColor = MaterialTheme.colorScheme.onBackground,
+        containerColor = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface,
       ),
     border =
       BorderStroke(
@@ -201,14 +227,13 @@ private fun ScheduleDayCard(
         color =
           if (isToday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
       ),
-    elevation = CardDefaults.cardElevation(defaultElevation = if (isToday) 2.dp else 0.dp),
+    elevation = CardDefaults.cardElevation(defaultElevation = if (isToday) 3.dp else 1.dp),
   ) {
     Column(modifier = Modifier.padding(16.dp)) {
       Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.Top,
       ) {
-        // Day indicator box
         Surface(
           modifier = Modifier.width(56.dp),
           shape = RoundedCornerShape(14.dp),
@@ -266,7 +291,7 @@ private fun ScheduleDayCard(
           Text(
             text = item.title,
             style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.onBackground,
+            color = MaterialTheme.colorScheme.onSurface,
           )
 
           Text(
@@ -312,7 +337,10 @@ private fun ScheduleDayCard(
 
       AnimatedVisibility(
         visible = isExpanded,
-        enter = expandVertically() + fadeIn(),
+        enter =
+          expandVertically(
+            animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+          ) + fadeIn(),
         exit = shrinkVertically() + fadeOut(),
       ) {
         Column {
@@ -330,11 +358,14 @@ private fun ScheduleDayCard(
   }
 }
 
-private fun buildShareScheduleText(): String = buildString {
+private fun buildShareScheduleText(
+  schedules: List<ScheduleItem>,
+  fullAddress: String,
+): String = buildString {
   appendLine("Servicios y Discipulados - Casa de Paz")
-  appendLine("Dirección: ${ChurchData.FULL_ADDRESS}")
+  appendLine("Dirección: $fullAddress")
   appendLine()
-  ChurchData.weeklySchedule.forEach { item ->
+  schedules.forEach { item ->
     val timeText =
       if (item.times.isEmpty()) "Horario de sábado" else item.times.joinToString(" y ")
     appendLine("• ${item.dayName} ($timeText): ${item.title} (${item.subtitle}) — Ubicación: ${item.location}")

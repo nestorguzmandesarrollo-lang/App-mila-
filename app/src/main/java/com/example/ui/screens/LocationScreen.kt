@@ -13,6 +13,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -61,13 +62,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import com.example.model.ChurchData
+import com.example.model.LocationConfig
+import com.example.ui.components.InfoBadgePill
 import com.example.ui.components.PageTitleHeader
 
 @Composable
 fun LocationScreen(
+  locationConfig: LocationConfig,
   onShowMessage: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -76,19 +80,23 @@ fun LocationScreen(
   val clipboardManager = LocalClipboardManager.current
   val scrollState = rememberScrollState()
 
-  Box(
+  BoxWithConstraints(
     modifier =
       modifier
         .fillMaxSize()
         .background(MaterialTheme.colorScheme.background),
     contentAlignment = Alignment.TopCenter,
   ) {
+    val horizontalPadding = if (maxWidth < 380.dp) 18.dp else 24.dp
+    val mapHeight = if (maxHeight < 660.dp) 220.dp else 268.dp
+    val useRowActions = maxWidth >= 520.dp
+
     Column(
       modifier =
-        Modifier.widthIn(max = 620.dp)
+        Modifier.widthIn(max = 680.dp)
           .fillMaxWidth()
           .verticalScroll(scrollState)
-          .padding(horizontal = 24.dp, vertical = 20.dp),
+          .padding(horizontal = horizontalPadding, vertical = 20.dp),
     ) {
       PageTitleHeader(
         title = "Ubicación",
@@ -98,16 +106,16 @@ fun LocationScreen(
 
       Spacer(modifier = Modifier.height(18.dp))
 
-      // Primary Address Card
       Card(
         modifier = Modifier.fillMaxWidth().testTag("location_address_card"),
         shape = RoundedCornerShape(20.dp),
         colors =
           CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            contentColor = MaterialTheme.colorScheme.onBackground,
+            containerColor = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface,
           ),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
       ) {
         Row(
           modifier = Modifier.fillMaxWidth().padding(18.dp),
@@ -132,105 +140,94 @@ fun LocationScreen(
 
           Column(modifier = Modifier.weight(1f)) {
             Text(
-              text = ChurchData.ADDRESS_DISPLAY,
+              text = locationConfig.addressLine,
               style = MaterialTheme.typography.titleLarge,
-              color = MaterialTheme.colorScheme.onBackground,
+              color = MaterialTheme.colorScheme.onSurface,
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-              text = ChurchData.NEIGHBORHOOD_DISPLAY,
+              text = locationConfig.neighborhood,
               style = MaterialTheme.typography.titleSmall,
               color = MaterialTheme.colorScheme.primary,
             )
             Text(
-              text = "Toluca, Estado de México",
+              text = locationConfig.cityState,
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
           }
 
-          IconButton(
-            onClick = {
-              clipboardManager.setText(AnnotatedString(ChurchData.FULL_ADDRESS))
-              onShowMessage("Dirección copiada al portapapeles")
-            },
-            modifier = Modifier.testTag("copy_address_button"),
+          Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.background,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
           ) {
-            Icon(
-              imageVector = Icons.Filled.ContentCopy,
-              contentDescription = "Copiar dirección",
-              tint = MaterialTheme.colorScheme.primary,
-            )
+            IconButton(
+              onClick = {
+                clipboardManager.setText(AnnotatedString(locationConfig.fullAddress))
+                onShowMessage("Dirección copiada al portapapeles")
+              },
+              modifier = Modifier.testTag("copy_address_button"),
+            ) {
+              Icon(
+                imageVector = Icons.Filled.ContentCopy,
+                contentDescription = "Copiar dirección",
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp),
+              )
+            }
           }
         }
       }
 
       Spacer(modifier = Modifier.height(16.dp))
 
-      // Embedded Google Maps Preview
       GoogleMapsEmbedCard(
-        onOpenMaps = { openGoogleMaps(context, isNavigation = false) },
+        locationConfig = locationConfig,
+        height = mapHeight,
+        onOpenMaps = { openGoogleMaps(context, locationConfig.mapsLinkOrQuery, isNavigation = false) },
       )
 
       Spacer(modifier = Modifier.height(18.dp))
 
-      // Action Buttons
-      Button(
-        onClick = { openGoogleMaps(context, isNavigation = false) },
-        modifier = Modifier.fillMaxWidth().height(52.dp).testTag("open_google_maps_button"),
-        shape = RoundedCornerShape(14.dp),
-        colors =
-          ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-          ),
-      ) {
-        Icon(
-          imageVector = Icons.Filled.Map,
-          contentDescription = null,
-          modifier = Modifier.size(20.dp),
+      if (useRowActions) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          OpenMapsButton(
+            onClick = { openGoogleMaps(context, locationConfig.mapsLinkOrQuery, isNavigation = false) },
+            modifier = Modifier.weight(1f),
+          )
+          DirectionsButton(
+            onClick = { openGoogleMaps(context, locationConfig.mapsLinkOrQuery, isNavigation = true) },
+            modifier = Modifier.weight(1f),
+          )
+        }
+      } else {
+        OpenMapsButton(
+          onClick = { openGoogleMaps(context, locationConfig.mapsLinkOrQuery, isNavigation = false) },
+          modifier = Modifier.fillMaxWidth(),
         )
-        Spacer(modifier = Modifier.width(10.dp))
-        Text(
-          text = "Abrir en Google Maps",
-          style = MaterialTheme.typography.labelLarge,
-        )
-      }
-
-      Spacer(modifier = Modifier.height(10.dp))
-
-      OutlinedButton(
-        onClick = { openGoogleMaps(context, isNavigation = true) },
-        modifier = Modifier.fillMaxWidth().height(52.dp).testTag("directions_button"),
-        shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary),
-      ) {
-        Icon(
-          imageVector = Icons.Filled.Directions,
-          contentDescription = null,
-          tint = MaterialTheme.colorScheme.primary,
-          modifier = Modifier.size(20.dp),
-        )
-        Spacer(modifier = Modifier.width(10.dp))
-        Text(
-          text = "Cómo llegar (Indicaciones)",
-          style = MaterialTheme.typography.labelLarge,
-          color = MaterialTheme.colorScheme.primary,
+        Spacer(modifier = Modifier.height(10.dp))
+        DirectionsButton(
+          onClick = { openGoogleMaps(context, locationConfig.mapsLinkOrQuery, isNavigation = true) },
+          modifier = Modifier.fillMaxWidth(),
         )
       }
 
       Spacer(modifier = Modifier.height(22.dp))
 
-      // Secondary note for Monday Casa de Paz location
       Card(
         modifier = Modifier.fillMaxWidth().testTag("casa_de_paz_location_card"),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
         colors =
           CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.background,
-            contentColor = MaterialTheme.colorScheme.onBackground,
+            containerColor = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface,
           ),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
       ) {
         Row(
           modifier = Modifier.padding(16.dp),
@@ -255,7 +252,7 @@ fun LocationScreen(
             Text(
               text = "Casa de Paz (Lunes 7:00 p. m.)",
               style = MaterialTheme.typography.titleSmall,
-              color = MaterialTheme.colorScheme.onBackground,
+              color = MaterialTheme.colorScheme.onSurface,
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
@@ -272,23 +269,83 @@ fun LocationScreen(
   }
 }
 
+@Composable
+private fun OpenMapsButton(
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  Button(
+    onClick = onClick,
+    modifier = modifier.height(52.dp).testTag("open_google_maps_button"),
+    shape = RoundedCornerShape(14.dp),
+    colors =
+      ButtonDefaults.buttonColors(
+        containerColor = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
+      ),
+  ) {
+    Icon(
+      imageVector = Icons.Filled.Map,
+      contentDescription = null,
+      modifier = Modifier.size(20.dp),
+    )
+    Spacer(modifier = Modifier.width(8.dp))
+    Text(
+      text = "Abrir en Google Maps",
+      style = MaterialTheme.typography.labelLarge,
+    )
+  }
+}
+
+@Composable
+private fun DirectionsButton(
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  OutlinedButton(
+    onClick = onClick,
+    modifier = modifier.height(52.dp).testTag("directions_button"),
+    shape = RoundedCornerShape(14.dp),
+    border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary),
+  ) {
+    Icon(
+      imageVector = Icons.Filled.Directions,
+      contentDescription = null,
+      tint = MaterialTheme.colorScheme.primary,
+      modifier = Modifier.size(20.dp),
+    )
+    Spacer(modifier = Modifier.width(8.dp))
+    Text(
+      text = "Cómo llegar",
+      style = MaterialTheme.typography.labelLarge,
+      color = MaterialTheme.colorScheme.primary,
+    )
+  }
+}
+
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun GoogleMapsEmbedCard(
+  locationConfig: LocationConfig,
+  height: Dp,
   onOpenMaps: () -> Unit,
 ) {
   var isLoading by remember { mutableStateOf(true) }
   var hasError by remember { mutableStateOf(false) }
   var reloadTrigger by remember { mutableIntStateOf(0) }
 
-  val encodedQuery = Uri.encode(ChurchData.MAPS_QUERY)
-  val embedUrl = "https://maps.google.com/maps?q=$encodedQuery&t=&z=16&ie=UTF8&iwloc=&output=embed"
+  val queryOrUrl = locationConfig.mapsLinkOrQuery.trim()
+  val embedUrl =
+    remember(queryOrUrl) {
+      val encodedQuery = Uri.encode(queryOrUrl)
+      "https://maps.google.com/maps?q=$encodedQuery&t=&z=16&ie=UTF8&iwloc=&output=embed"
+    }
 
   Card(
-    modifier = Modifier.fillMaxWidth().height(270.dp).testTag("google_maps_card"),
+    modifier = Modifier.fillMaxWidth().height(height).testTag("google_maps_card"),
     shape = RoundedCornerShape(20.dp),
     border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.outline),
-    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
     elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
   ) {
     Box(modifier = Modifier.fillMaxSize()) {
@@ -322,7 +379,9 @@ private fun GoogleMapsEmbedCard(
                     request: WebResourceRequest?,
                   ): Boolean {
                     val url = request?.url?.toString().orEmpty()
-                    return if (url.startsWith("https://maps.google.com/maps") && url.contains("output=embed")) {
+                    return if (
+                      url.startsWith("https://maps.google.com/maps") && url.contains("output=embed")
+                    ) {
                       false
                     } else {
                       onOpenMaps()
@@ -334,7 +393,7 @@ private fun GoogleMapsEmbedCard(
             }
           },
           update = { webView ->
-            if (reloadTrigger > 0 && webView.url != embedUrl) {
+            if (webView.url != embedUrl || reloadTrigger > 0) {
               webView.loadUrl(embedUrl)
             }
           },
@@ -345,7 +404,7 @@ private fun GoogleMapsEmbedCard(
       if (isLoading && !hasError) {
         Box(
           modifier =
-            Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerLow),
+            Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
           contentAlignment = Alignment.Center,
         ) {
           Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -365,6 +424,8 @@ private fun GoogleMapsEmbedCard(
 
       if (hasError) {
         OfflineStyledMapFallback(
+          addressLine = locationConfig.addressLine,
+          neighborhood = locationConfig.neighborhood,
           onRetry = {
             hasError = false
             isLoading = true
@@ -372,17 +433,29 @@ private fun GoogleMapsEmbedCard(
           },
         )
       }
+
+      InfoBadgePill(
+        text = locationConfig.neighborhood,
+        icon = Icons.Filled.LocationOn,
+        containerColor = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
+        modifier = Modifier.align(Alignment.BottomStart).padding(12.dp),
+      )
     }
   }
 }
 
 @Composable
-private fun OfflineStyledMapFallback(onRetry: () -> Unit) {
-  val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+private fun OfflineStyledMapFallback(
+  addressLine: String,
+  neighborhood: String,
+  onRetry: () -> Unit,
+) {
+  val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
   val roadColor = Color.White
   val primaryColor = MaterialTheme.colorScheme.primary
 
-  Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer)) {
+  Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
     Canvas(modifier = Modifier.fillMaxSize()) {
       val step = size.width / 8f
       var x = step
@@ -395,7 +468,6 @@ private fun OfflineStyledMapFallback(onRetry: () -> Unit) {
         drawLine(gridColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 2f)
         y += step
       }
-      // Main street representation
       drawLine(
         color = roadColor,
         start = Offset(0f, size.height * 0.58f),
@@ -415,7 +487,7 @@ private fun OfflineStyledMapFallback(onRetry: () -> Unit) {
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
       Surface(
-        modifier = Modifier.size(52.dp),
+        modifier = Modifier.size(50.dp),
         shape = CircleShape,
         color = MaterialTheme.colorScheme.primary,
         contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -425,7 +497,7 @@ private fun OfflineStyledMapFallback(onRetry: () -> Unit) {
           Icon(
             imageVector = Icons.Filled.LocationOn,
             contentDescription = null,
-            modifier = Modifier.size(28.dp),
+            modifier = Modifier.size(26.dp),
           )
         }
       }
@@ -434,7 +506,7 @@ private fun OfflineStyledMapFallback(onRetry: () -> Unit) {
 
       Surface(
         shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.background,
+        color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
       ) {
         Column(
@@ -442,20 +514,20 @@ private fun OfflineStyledMapFallback(onRetry: () -> Unit) {
           horizontalAlignment = Alignment.CenterHorizontally,
         ) {
           Text(
-            text = ChurchData.ADDRESS_DISPLAY,
+            text = addressLine,
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onBackground,
+            color = MaterialTheme.colorScheme.onSurface,
           )
           Text(
-            text = ChurchData.NEIGHBORHOOD_DISPLAY,
+            text = neighborhood,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.primary,
           )
         }
       }
 
-      Spacer(modifier = Modifier.height(6.dp))
+      Spacer(modifier = Modifier.height(4.dp))
 
       TextButton(onClick = onRetry) {
         Icon(
@@ -470,22 +542,25 @@ private fun OfflineStyledMapFallback(onRetry: () -> Unit) {
   }
 }
 
-private fun openGoogleMaps(context: Context, isNavigation: Boolean) {
-  val encodedQuery = Uri.encode(ChurchData.MAPS_QUERY)
+private fun openGoogleMaps(context: Context, mapsLinkOrQuery: String, isNavigation: Boolean) {
+  val trimmed = mapsLinkOrQuery.trim()
+  val isDirectUrl = trimmed.startsWith("http://") || trimmed.startsWith("https://")
+  val encodedQuery = Uri.encode(trimmed)
+
   val primaryUri =
-    if (isNavigation) {
-      Uri.parse("google.navigation:q=$encodedQuery")
-    } else {
-      Uri.parse("geo:0,0?q=$encodedQuery")
+    when {
+      isDirectUrl && !isNavigation -> Uri.parse(trimmed)
+      isNavigation -> Uri.parse("google.navigation:q=$encodedQuery")
+      else -> Uri.parse("geo:0,0?q=$encodedQuery")
     }
   val primaryIntent = Intent(Intent.ACTION_VIEW, primaryUri).apply {
     setPackage("com.google.android.apps.maps")
   }
   val fallbackWebUrl =
-    if (isNavigation) {
-      "https://www.google.com/maps/dir/?api=1&destination=$encodedQuery"
-    } else {
-      "https://www.google.com/maps/search/?api=1&query=$encodedQuery"
+    when {
+      isDirectUrl && !isNavigation -> trimmed
+      isNavigation -> "https://www.google.com/maps/dir/?api=1&destination=$encodedQuery"
+      else -> "https://www.google.com/maps/search/?api=1&query=$encodedQuery"
     }
   val fallbackIntent = Intent(Intent.ACTION_VIEW, Uri.parse(fallbackWebUrl))
 
