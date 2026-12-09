@@ -1,0 +1,83 @@
+{
+  "entities": {
+    "Comunicado": {
+      "title": "Comunicado",
+      "description": "Aviso, devocional o comunicado largo publicado por el administrador de Mila Toluca para toda la congregación.",
+      "type": "object",
+      "properties": {
+        "titulo": {
+          "type": "string",
+          "description": "Título del aviso o comunicado (1 a 160 caracteres)."
+        },
+        "contenido": {
+          "type": "string",
+          "description": "Cuerpo completo del mensaje con soporte para múltiples párrafos (1 a 10000 caracteres)."
+        },
+        "autorNombre": {
+          "type": "string",
+          "description": "Nombre del autor o ministerio que publica el aviso (1 a 120 caracteres)."
+        },
+        "authorId": {
+          "type": "string",
+          "description": "UID de Firebase Auth del administrador que publicó el aviso."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Marca de tiempo de creación asignada con FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Marca de tiempo de última actualización asignada con FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "titulo",
+        "contenido",
+        "autorNombre",
+        "authorId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Registro de administradores autorizados para publicar comunicados en Firestore.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "UID de Firebase Auth del administrador."
+        },
+        "email": {
+          "type": "string",
+          "description": "Correo electrónico opcional del administrador."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Marca de tiempo de creación asignada con FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "uid",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/iglesia/{comunicadoId}": {
+      "schema": {
+        "$ref": "#/entities/Comunicado"
+      },
+      "description": "Documento principal de avisos y comunicados de la iglesia (comunicado_principal)."
+    },
+    "/admins/{adminUid}": {
+      "schema": {
+        "$ref": "#/entities/AdminUser"
+      },
+      "description": "Lista de administradores autorizados."
+    }
+  }
+}

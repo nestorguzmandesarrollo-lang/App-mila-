@@ -27,7 +27,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Lock
@@ -39,6 +41,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -62,9 +65,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -72,8 +77,13 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
+import com.example.auth.onGoogleSignInClicked
+import com.example.auth.signOutGoogle
+import com.example.data.ComunicadoRepository
 import com.example.model.ChurchContentConfig
 import com.example.model.ChurchData
+import com.example.model.ComunicadoUi
 import com.example.model.FeaturedEventConfig
 import com.example.model.LocationConfig
 import com.example.model.ScheduleCategory
@@ -197,15 +207,38 @@ fun AdminPinDialog(
 @Composable
 fun AdminPanelScreen(
   initialConfig: ChurchContentConfig,
+  initialComunicado: ComunicadoUi,
+  isSignedInWithGoogle: Boolean,
+  currentUserEmail: String?,
+  isPublishingComunicado: Boolean,
+  onGoogleAuthChanged: () -> Unit,
+  onPublishComunicado: (titulo: String, contenido: String, autorNombre: String) -> Unit,
   onClose: () -> Unit,
   onSave: (FeaturedEventConfig, List<ScheduleItem>, LocationConfig) -> Unit,
   onResetDefaults: () -> Unit,
 ) {
   BackHandler(onBack = onClose)
 
+  val context = LocalContext.current
+  val coroutineScope = rememberCoroutineScope()
+  val credentialManager = remember(context) { CredentialManager.create(context) }
+
   val defaultToday = remember(initialConfig.weeklySchedule) {
     ChurchData.todayScheduleFrom(initialConfig.weeklySchedule)
   }
+
+  // Estado editable de Avisos / Comunicado principal (Firestore en tiempo real)
+  var comunicadoTitle by remember(initialComunicado) {
+    mutableStateOf(initialComunicado.titulo)
+  }
+  var comunicadoAuthor by remember(initialComunicado) {
+    mutableStateOf(initialComunicado.autorNombre)
+  }
+  var comunicadoBody by remember(initialComunicado) {
+    mutableStateOf(initialComunicado.contenido)
+  }
+  var comunicadoValidationError by remember { mutableStateOf<String?>(null) }
+  var isSigningInGoogle by remember { mutableStateOf(false) }
 
   // Estado editable del Evento Destacado
   var useAutoToday by remember(initialConfig) {
@@ -326,6 +359,241 @@ fun AdminPanelScreen(
             .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
       ) {
+        // SECCIÓN DE COMUNICADOS EN TIEMPO REAL
+        AdminSectionCard(
+          title = "Editar Comunicado / Escribir Aviso",
+          subtitle = "Publica avisos, devocionales o mensajes largos en tiempo real para toda la iglesia.",
+        ) {
+          Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.background,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+          ) {
+            Column(modifier = Modifier.padding(12.dp)) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.Campaign,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.primary,
+                  modifier = Modifier.size(18.dp),
+                )
+                Text(
+                  text =
+                    if (isSignedInWithGoogle) {
+                      "Conectado: ${currentUserEmail ?: "Cuenta Google"}"
+                    } else {
+                      "Conecta tu cuenta Google de administrador para publicar en la nube"
+                    },
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurface,
+                  modifier = Modifier.weight(1f),
+                )
+              }
+
+              Spacer(modifier = Modifier.height(8.dp))
+
+              if (!isSignedInWithGoogle) {
+                OutlinedButton(
+                  onClick = {
+                    comunicadoValidationError = null
+                    isSigningInGoogle = true
+                    onGoogleSignInClicked(
+                      context = context,
+                      credentialManager = credentialManager,
+                      onAuthSuccess = {
+                        isSigningInGoogle = false
+                        onGoogleAuthChanged()
+                      },
+                      onAuthError = { err ->
+                        isSigningInGoogle = false
+                        comunicadoValidationError = err
+                      },
+                      scope = coroutineScope,
+                      onAuthCancelled = { isSigningInGoogle = false },
+                    )
+                  },
+                  enabled = !isSigningInGoogle,
+                  shape = RoundedCornerShape(12.dp),
+                  border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                  modifier = Modifier.fillMaxWidth().height(48.dp).testTag("admin_google_signin"),
+                ) {
+                  if (isSigningInGoogle) {
+                    CircularProgressIndicator(
+                      modifier = Modifier.size(18.dp),
+                      color = MaterialTheme.colorScheme.primary,
+                      strokeWidth = 2.dp,
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Iniciando sesión...", color = MaterialTheme.colorScheme.primary)
+                  } else {
+                    Text(
+                      text = "Iniciar sesión con Google",
+                      color = MaterialTheme.colorScheme.primary,
+                      fontWeight = FontWeight.SemiBold,
+                    )
+                  }
+                }
+              } else {
+                TextButton(
+                  onClick = {
+                    signOutGoogle(
+                      credentialManager = credentialManager,
+                      scope = coroutineScope,
+                      onSignOutComplete = onGoogleAuthChanged,
+                    )
+                  },
+                  modifier = Modifier.testTag("admin_google_signout"),
+                ) {
+                  Text(
+                    text = "Cambiar cuenta de Google",
+                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.labelMedium,
+                  )
+                }
+              }
+            }
+          }
+
+          Spacer(modifier = Modifier.height(12.dp))
+
+          OutlinedTextField(
+            value = comunicadoTitle,
+            onValueChange = {
+              if (it.length <= ComunicadoRepository.MAX_TITLE_LENGTH) {
+                comunicadoTitle = it
+                comunicadoValidationError = null
+              }
+            },
+            label = { Text("Título del comunicado") },
+            singleLine = true,
+            shape = RoundedCornerShape(12.dp),
+            colors =
+              OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = MaterialTheme.colorScheme.primary,
+                focusedLabelColor = MaterialTheme.colorScheme.primary,
+              ),
+            modifier = Modifier.fillMaxWidth().testTag("admin_comunicado_title_input"),
+          )
+
+          Spacer(modifier = Modifier.height(10.dp))
+
+          OutlinedTextField(
+            value = comunicadoAuthor,
+            onValueChange = {
+              if (it.length <= ComunicadoRepository.MAX_AUTHOR_LENGTH) {
+                comunicadoAuthor = it
+              }
+            },
+            label = { Text("Autor o ministerio") },
+            singleLine = true,
+            shape = RoundedCornerShape(12.dp),
+            colors =
+              OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = MaterialTheme.colorScheme.primary,
+                focusedLabelColor = MaterialTheme.colorScheme.primary,
+              ),
+            modifier = Modifier.fillMaxWidth().testTag("admin_comunicado_author_input"),
+          )
+
+          Spacer(modifier = Modifier.height(10.dp))
+
+          OutlinedTextField(
+            value = comunicadoBody,
+            onValueChange = {
+              if (it.length <= ComunicadoRepository.MAX_BODY_LENGTH) {
+                comunicadoBody = it
+                comunicadoValidationError = null
+              }
+            },
+            label = { Text("Contenido del aviso / devocional") },
+            minLines = 6,
+            maxLines = 14,
+            shape = RoundedCornerShape(12.dp),
+            colors =
+              OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = MaterialTheme.colorScheme.primary,
+                focusedLabelColor = MaterialTheme.colorScheme.primary,
+              ),
+            modifier = Modifier.fillMaxWidth().testTag("admin_comunicado_body_input"),
+          )
+
+          Spacer(modifier = Modifier.height(6.dp))
+          Text(
+            text = "${comunicadoBody.length} / ${ComunicadoRepository.MAX_BODY_LENGTH} caracteres",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+
+          if (comunicadoValidationError != null) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+              text = comunicadoValidationError!!,
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.primary,
+              fontWeight = FontWeight.SemiBold,
+            )
+          }
+
+          Spacer(modifier = Modifier.height(12.dp))
+
+          Button(
+            onClick = {
+              val cleanTitle = comunicadoTitle.trim()
+              val cleanBody = comunicadoBody.trim()
+              when {
+                !isSignedInWithGoogle ->
+                  comunicadoValidationError = "Primero inicia sesión con Google arriba."
+                cleanTitle.isEmpty() ->
+                  comunicadoValidationError = "Escribe un título para el comunicado."
+                cleanBody.isEmpty() ->
+                  comunicadoValidationError = "Escribe el contenido del aviso o devocional."
+                else -> {
+                  comunicadoValidationError = null
+                  onPublishComunicado(
+                    cleanTitle,
+                    cleanBody,
+                    comunicadoAuthor.trim().ifBlank { ComunicadoUi.DEFAULT_AUTHOR },
+                  )
+                }
+              }
+            },
+            enabled = !isPublishingComunicado,
+            modifier = Modifier.fillMaxWidth().height(50.dp).testTag("admin_publish_comunicado_button"),
+            shape = RoundedCornerShape(14.dp),
+            colors =
+              ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+              ),
+          ) {
+            if (isPublishingComunicado) {
+              CircularProgressIndicator(
+                modifier = Modifier.size(18.dp),
+                color = MaterialTheme.colorScheme.onPrimary,
+                strokeWidth = 2.dp,
+              )
+              Spacer(modifier = Modifier.width(8.dp))
+              Text("Publicando...")
+            } else {
+              Icon(
+                imageVector = Icons.Filled.CloudUpload,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+              )
+              Spacer(modifier = Modifier.width(8.dp))
+              Text(
+                text = "Publicar para todos",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+              )
+            }
+          }
+        }
+
         // SECCIÓN A: Tarjeta de Evento Destacado
         AdminSectionCard(
           title = "1. Tarjeta de Evento Destacado",

@@ -38,6 +38,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,12 +48,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.auth.attemptAutoSignIn
 import com.example.bible.BibliaScreen
 import com.example.bible.BibleViewModel
 import com.example.model.AppDestination
@@ -62,11 +66,13 @@ import com.example.ui.ChurchViewModel
 import com.example.ui.admin.AdminPanelScreen
 import com.example.ui.admin.AdminPinDialog
 import com.example.ui.components.ChurchEmblemImage
+import com.example.ui.screens.AvisosComunicadosScreen
 import com.example.ui.screens.CasasDePazScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LocationScreen
 import com.example.ui.screens.MissionVisionScreen
 import com.example.ui.screens.PlanSalvacionScreen
+import com.example.ui.screens.SemilleroScreen
 import com.example.ui.screens.ServicesScreen
 import com.example.ui.theme.CasaDePazTheme
 import kotlinx.coroutines.launch
@@ -91,8 +97,15 @@ fun CasaDePazApp(
   viewModel: ChurchViewModel = viewModel(),
   bibleViewModel: BibleViewModel = viewModel(),
 ) {
+  val context = LocalContext.current
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
   val destinations = AppDestination.entries
+
+  LaunchedEffect(Unit) {
+    val credentialManager = CredentialManager.create(context)
+    attemptAutoSignIn(context, credentialManager)
+    viewModel.refreshAuthState()
+  }
 
   // Navegación por estado local persistente ante rotación (Inicio, Misión, Servicios, Ubicación, Biblia)
   var currentDestination by rememberSaveable { mutableStateOf(AppDestination.INICIO) }
@@ -107,6 +120,29 @@ fun CasaDePazApp(
   if (uiState.isAdminPanelOpen) {
     AdminPanelScreen(
       initialConfig = uiState.contentConfig,
+      initialComunicado = uiState.comunicado,
+      isSignedInWithGoogle = uiState.isSignedInWithGoogle,
+      currentUserEmail = uiState.currentUserEmail,
+      isPublishingComunicado = uiState.isPublishingComunicado,
+      onGoogleAuthChanged = viewModel::refreshAuthState,
+      onPublishComunicado = { titulo, contenido, autorNombre ->
+        viewModel.publishComunicado(
+          titulo = titulo,
+          contenido = contenido,
+          autorNombre = autorNombre,
+          onSuccess = {
+            viewModel.closeAdminPanel()
+            coroutineScope.launch {
+              snackbarHostState.showSnackbar("Comunicado publicado en tiempo real para toda la iglesia")
+            }
+          },
+          onError = { errorMsg ->
+            coroutineScope.launch {
+              snackbarHostState.showSnackbar(errorMsg)
+            }
+          },
+        )
+      },
       onClose = viewModel::closeAdminPanel,
       onSave = { featured, schedules, location ->
         viewModel.saveAdminChanges(
@@ -132,6 +168,18 @@ fun CasaDePazApp(
     return
   }
 
+  if (uiState.isAvisosOpen) {
+    AvisosComunicadosScreen(
+      comunicado = uiState.comunicado,
+      isSignedInWithGoogle = uiState.isSignedInWithGoogle,
+      isCloudSyncActive = uiState.isCloudSyncActive,
+      cloudSyncError = uiState.cloudSyncError,
+      onGoogleAuthSuccess = viewModel::refreshAuthState,
+      onBack = viewModel::closeAvisos,
+    )
+    return
+  }
+
   if (uiState.isPlanSalvacionOpen) {
     PlanSalvacionScreen(
       onBack = viewModel::closePlanSalvacion,
@@ -150,6 +198,21 @@ fun CasaDePazApp(
   if (uiState.isCasasDePazOpen) {
     CasasDePazScreen(
       onBack = viewModel::closeCasasDePaz,
+    )
+    return
+  }
+
+  if (uiState.isSemilleroOpen) {
+    SemilleroScreen(
+      onBack = viewModel::closeSemillero,
+      onGoToBible = {
+        viewModel.closeSemillero()
+        navigateTo(AppDestination.BIBLIA)
+      },
+      onGoToServices = {
+        viewModel.closeSemillero()
+        navigateTo(AppDestination.SERVICIOS)
+      },
     )
     return
   }
@@ -224,6 +287,8 @@ fun CasaDePazApp(
               onNavigate = navigateTo,
               onOpenPlanSalvacion = viewModel::openPlanSalvacion,
               onOpenCasasDePaz = viewModel::openCasasDePaz,
+              onOpenSemillero = viewModel::openSemillero,
+              onOpenAvisos = viewModel::openAvisos,
               onRequestAdminAccess = viewModel::openAdminPinDialog,
               onSelectFilter = viewModel::selectScheduleFilter,
               onToggleExpand = viewModel::toggleScheduleExpanded,
@@ -296,6 +361,8 @@ fun CasaDePazApp(
             onNavigate = navigateTo,
             onOpenPlanSalvacion = viewModel::openPlanSalvacion,
             onOpenCasasDePaz = viewModel::openCasasDePaz,
+            onOpenSemillero = viewModel::openSemillero,
+            onOpenAvisos = viewModel::openAvisos,
             onRequestAdminAccess = viewModel::openAdminPinDialog,
             onSelectFilter = viewModel::selectScheduleFilter,
             onToggleExpand = viewModel::toggleScheduleExpanded,
@@ -325,6 +392,8 @@ private fun CasaDePazScreenSwitch(
   onNavigate: (AppDestination) -> Unit,
   onOpenPlanSalvacion: () -> Unit,
   onOpenCasasDePaz: () -> Unit,
+  onOpenSemillero: () -> Unit,
+  onOpenAvisos: () -> Unit,
   onRequestAdminAccess: () -> Unit,
   onSelectFilter: (ScheduleFilter) -> Unit,
   onToggleExpand: (String) -> Unit,
@@ -341,9 +410,13 @@ private fun CasaDePazScreenSwitch(
         HomeScreen(
           featuredEvent = uiState.activeFeaturedDisplay,
           locationConfig = uiState.contentConfig.location,
+          comunicado = uiState.comunicado,
+          isCloudSyncActive = uiState.isCloudSyncActive,
           onNavigate = onNavigate,
           onOpenPlanSalvacion = onOpenPlanSalvacion,
           onOpenCasasDePaz = onOpenCasasDePaz,
+          onOpenSemillero = onOpenSemillero,
+          onOpenAvisos = onOpenAvisos,
           onRequestAdminAccess = onRequestAdminAccess,
         )
       AppDestination.MISION ->

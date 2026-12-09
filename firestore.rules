@@ -1,0 +1,87 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Denegar cualquier acceso no autorizado por defecto
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isBootstrappedAdmin() {
+      return isSignedIn() &&
+             request.auth.token.email == 'nestorguzmandesarrollo@gmail.com' &&
+             request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() ||
+             (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isValidComunicado(data) {
+      return data.titulo is string && data.titulo.size() >= 1 && data.titulo.size() <= 160 &&
+             data.contenido is string && data.contenido.size() >= 1 && data.contenido.size() <= 10000 &&
+             data.autorNombre is string && data.autorNombre.size() >= 1 && data.autorNombre.size() <= 120 &&
+             data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128;
+    }
+
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() && isValidId(adminUid) && (request.auth.uid == adminUid || isBootstrappedAdmin());
+      allow list: if false;
+      allow create, update: if isBootstrappedAdmin() &&
+                               isValidId(adminUid) &&
+                               incoming().keys().hasAll(['uid', 'createdAt']) &&
+                               incoming().keys().hasOnly(['uid', 'email', 'createdAt']) &&
+                               incoming().uid == adminUid &&
+                               incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                               (!('email' in incoming()) || (incoming().email is string && incoming().email.size() <= 160));
+      allow delete: if isBootstrappedAdmin() && isValidId(adminUid);
+    }
+
+    match /iglesia/{comunicadoId} {
+      // Cualquier miembro autenticado puede leer en tiempo real el comunicado principal;
+      // se bloquea el listado masivo de la colección.
+      allow get: if isSignedIn() && isValidId(comunicadoId) && comunicadoId == 'comunicado_principal';
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       isValidId(comunicadoId) &&
+                       comunicadoId == 'comunicado_principal' &&
+                       incoming().authorId == request.auth.uid &&
+                       incoming().keys().hasAll(['titulo', 'contenido', 'autorNombre', 'authorId', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['titulo', 'contenido', 'autorNombre', 'authorId', 'createdAt', 'updatedAt']) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isValidComunicado(incoming()) &&
+                       isAdmin();
+
+      allow update: if isSignedIn() &&
+                       isValidId(comunicadoId) &&
+                       comunicadoId == 'comunicado_principal' &&
+                       isValidComunicado(incoming()) &&
+                       incoming().authorId == request.auth.uid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['titulo', 'contenido', 'autorNombre', 'authorId', 'updatedAt']) &&
+                       isAdmin();
+
+      allow delete: if isSignedIn() && isValidId(comunicadoId) && comunicadoId == 'comunicado_principal' && isAdmin();
+    }
+  }
+}

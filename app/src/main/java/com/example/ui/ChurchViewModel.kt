@@ -3,18 +3,30 @@ package com.example.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.auth.authStateFlow
 import com.example.data.ChurchContentRepository
+import com.example.data.ComunicadoRepository
 import com.example.model.AppDestination
 import com.example.model.ChurchContentConfig
 import com.example.model.ChurchData
+import com.example.model.ComunicadoUi
 import com.example.model.FeaturedEventConfig
 import com.example.model.LocationConfig
 import com.example.model.ScheduleFilter
 import com.example.model.ScheduleItem
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestoreException
 import java.util.Calendar
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -24,11 +36,19 @@ data class ChurchUiState(
   val expandedScheduleId: String? = null,
   val todayDayOfWeek: Int = ChurchData.todayCalendarDay(),
   val contentConfig: ChurchContentConfig = ChurchContentConfig(),
+  val comunicado: ComunicadoUi = ComunicadoUi(),
+  val isSignedInWithGoogle: Boolean = false,
+  val currentUserEmail: String? = null,
+  val isCloudSyncActive: Boolean = false,
+  val cloudSyncError: String? = null,
+  val isPublishingComunicado: Boolean = false,
   val isPinDialogVisible: Boolean = false,
   val pinError: String? = null,
   val isAdminPanelOpen: Boolean = false,
   val isPlanSalvacionOpen: Boolean = false,
   val isCasasDePazOpen: Boolean = false,
+  val isSemilleroOpen: Boolean = false,
+  val isAvisosOpen: Boolean = false,
 ) {
   val allSchedules: List<ScheduleItem>
     get() = contentConfig.weeklySchedule
@@ -82,17 +102,112 @@ data class FeaturedEventDisplay(
   val subtitleAndLocation: String,
 )
 
+private sealed interface ComunicadoSyncEvent {
+  data class Synced(val comunicado: ComunicadoUi?) : ComunicadoSyncEvent
+  data class Error(val message: String) : ComunicadoSyncEvent
+}
+
 class ChurchViewModel(application: Application) : AndroidViewModel(application) {
   private val repository = ChurchContentRepository(application.applicationContext)
+  private val comunicadoRepository = ComunicadoRepository(application.applicationContext)
 
   private val _uiState = MutableStateFlow(ChurchUiState())
   val uiState: StateFlow<ChurchUiState> = _uiState.asStateFlow()
+
+  private var authObserverJob: Job? = null
 
   init {
     viewModelScope.launch {
       repository.contentFlow.collect { savedConfig ->
         _uiState.update { it.copy(contentConfig = savedConfig) }
       }
+    }
+    observeAuthAndComunicado()
+  }
+
+  private fun observeAuthAndComunicado() {
+    authObserverJob?.cancel()
+    authObserverJob =
+      viewModelScope.launch {
+        launch {
+          comunicadoRepository.observeLocalComunicado().collect { local ->
+            _uiState.update { state ->
+              if (!state.isCloudSyncActive || !state.comunicado.isFromCloud) {
+                state.copy(comunicado = local)
+              } else {
+                state
+              }
+            }
+          }
+        }
+
+        launch {
+          Firebase.auth
+            .authStateFlow()
+            .distinctUntilChanged { old, new -> old?.uid == new?.uid && old?.email == new?.email }
+            .collectLatest { user ->
+              _uiState.update {
+                it.copy(
+                  isSignedInWithGoogle = user != null,
+                  currentUserEmail = user?.email,
+                  cloudSyncError = null,
+                )
+              }
+              if (user == null) {
+                _uiState.update { it.copy(isCloudSyncActive = false) }
+              } else {
+                comunicadoRepository
+                  .observeCloudComunicado()
+                  .map<ComunicadoUi?, ComunicadoSyncEvent> { cloud ->
+                    ComunicadoSyncEvent.Synced(cloud)
+                  }
+                  .catch { error ->
+                    val firestoreError =
+                      generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val rootError = firestoreError ?: error
+                    emit(
+                      ComunicadoSyncEvent.Error(
+                        rootError.localizedMessage ?: "No se pudo sincronizar con la nube"
+                      )
+                    )
+                  }
+                  .collect { event ->
+                    when (event) {
+                      is ComunicadoSyncEvent.Synced -> {
+                        _uiState.update { state ->
+                          state.copy(
+                            comunicado = event.comunicado ?: state.comunicado,
+                            isCloudSyncActive = true,
+                            cloudSyncError = null,
+                          )
+                        }
+                      }
+                      is ComunicadoSyncEvent.Error -> {
+                        _uiState.update { state ->
+                          state.copy(
+                            isCloudSyncActive = false,
+                            cloudSyncError = event.message,
+                          )
+                        }
+                      }
+                    }
+                  }
+              }
+            }
+        }
+      }
+  }
+
+  fun refreshAuthState() {
+    val user = Firebase.auth.currentUser
+    _uiState.update {
+      it.copy(
+        isSignedInWithGoogle = user != null,
+        currentUserEmail = user?.email,
+      )
     }
   }
 
@@ -147,6 +262,65 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
 
   fun closeCasasDePaz() {
     _uiState.update { it.copy(isCasasDePazOpen = false) }
+  }
+
+  fun openSemillero() {
+    _uiState.update { it.copy(isSemilleroOpen = true) }
+  }
+
+  fun closeSemillero() {
+    _uiState.update { it.copy(isSemilleroOpen = false) }
+  }
+
+  fun openAvisos() {
+    _uiState.update { it.copy(isAvisosOpen = true) }
+  }
+
+  fun closeAvisos() {
+    _uiState.update { it.copy(isAvisosOpen = false) }
+  }
+
+  fun publishComunicado(
+    titulo: String,
+    contenido: String,
+    autorNombre: String,
+    onSuccess: () -> Unit,
+    onError: (String) -> Unit,
+  ) {
+    if (_uiState.value.isPublishingComunicado) return
+    viewModelScope.launch {
+      _uiState.update { it.copy(isPublishingComunicado = true) }
+      val result =
+        comunicadoRepository.publishComunicado(
+          titulo = titulo,
+          contenido = contenido,
+          autorNombre = autorNombre,
+        )
+      result.fold(
+        onSuccess = { published ->
+          _uiState.update {
+            it.copy(
+              isPublishingComunicado = false,
+              comunicado = published,
+              isCloudSyncActive = true,
+              cloudSyncError = null,
+            )
+          }
+          onSuccess()
+        },
+        onFailure = { err ->
+          _uiState.update { it.copy(isPublishingComunicado = false) }
+          val message =
+            when {
+              err is FirebaseFirestoreException &&
+                err.code == FirebaseFirestoreException.Code.PERMISSION_DENIED ->
+                "Tu cuenta actual de Google no tiene permisos de administrador en Firestore."
+              else -> err.localizedMessage ?: "No se pudo publicar el comunicado."
+            }
+          onError(message)
+        },
+      )
+    }
   }
 
   fun saveAdminChanges(

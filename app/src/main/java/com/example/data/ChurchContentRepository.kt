@@ -36,7 +36,7 @@ interface ChurchRemoteSyncPort {
 class PreparedFirestoreChurchSync : ChurchRemoteSyncPort {
   override suspend fun pushContent(config: ChurchContentConfig) {
     // Punto de extensión listo para:
-    // Firebase.firestore.collection("churches").document("casa_de_paz_slt").set(configMap)
+    // FirebaseFirestore.getInstance(databaseId).collection("churches").document("casa_de_paz_slt").set(configMap)
   }
 
   override suspend fun fetchLatestContent(): ChurchContentConfig? {

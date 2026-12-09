@@ -26,11 +26,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Spa
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -59,6 +61,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.AppDestination
+import com.example.model.ComunicadoUi
 import com.example.model.LocationConfig
 import com.example.ui.FeaturedEventDisplay
 import com.example.ui.components.ChurchEmblemImage
@@ -70,9 +73,13 @@ import kotlinx.coroutines.launch
 fun HomeScreen(
   featuredEvent: FeaturedEventDisplay,
   locationConfig: LocationConfig,
+  comunicado: ComunicadoUi,
+  isCloudSyncActive: Boolean,
   onNavigate: (AppDestination) -> Unit,
   onOpenPlanSalvacion: () -> Unit,
   onOpenCasasDePaz: () -> Unit,
+  onOpenSemillero: () -> Unit,
+  onOpenAvisos: () -> Unit,
   onRequestAdminAccess: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -207,6 +214,15 @@ fun HomeScreen(
         onClick = { onNavigate(AppDestination.SERVICIOS) },
       )
 
+      Spacer(modifier = Modifier.height(14.dp))
+
+      // Tarjeta visible de Avisos y Comunicados (sincronizada en tiempo real)
+      ComunicadoHighlightCard(
+        comunicado = comunicado,
+        isCloudSyncActive = isCloudSyncActive,
+        onClick = onOpenAvisos,
+      )
+
       Spacer(modifier = Modifier.height(22.dp))
 
       // Lista vertical de tarjetas bajo "EXPLORA NUESTRA IGLESIA"
@@ -220,6 +236,14 @@ fun HomeScreen(
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           fontWeight = FontWeight.Bold,
           modifier = Modifier.padding(start = 4.dp),
+        )
+
+        HomeNavigationCard(
+          title = "Avisos y Comunicados",
+          subtitle = comunicado.titulo,
+          icon = Icons.Filled.Campaign,
+          testTag = "home_card_avisos",
+          onClick = onOpenAvisos,
         )
 
         HomeNavigationCard(
@@ -255,6 +279,14 @@ fun HomeScreen(
         )
 
         HomeNavigationCard(
+          title = "Semillero",
+          subtitle = "Formación espiritual y crecimiento en la Palabra",
+          icon = Icons.Filled.Spa,
+          testTag = "home_card_semillero",
+          onClick = onOpenSemillero,
+        )
+
+        HomeNavigationCard(
           title = "Biblia",
           subtitle = "Lectura Reina-Valera 1960 y buscador",
           icon = Icons.Filled.MenuBook,
@@ -272,6 +304,85 @@ fun HomeScreen(
       }
 
       Spacer(modifier = Modifier.height(16.dp))
+    }
+  }
+}
+
+@Composable
+private fun ComunicadoHighlightCard(
+  comunicado: ComunicadoUi,
+  isCloudSyncActive: Boolean,
+  onClick: () -> Unit,
+) {
+  Card(
+    onClick = onClick,
+    modifier = Modifier.fillMaxWidth().testTag("home_avisos_highlight_card"),
+    shape = RoundedCornerShape(20.dp),
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+  ) {
+    Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        InfoBadgePill(
+          text = "AVISOS Y COMUNICADOS",
+          icon = Icons.Filled.Campaign,
+          containerColor = MaterialTheme.colorScheme.primaryContainer,
+          contentColor = MaterialTheme.colorScheme.primary,
+        )
+        Text(
+          text = if (isCloudSyncActive) "En vivo" else "Guardado",
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.primary,
+          fontWeight = FontWeight.SemiBold,
+        )
+      }
+
+      Spacer(modifier = Modifier.height(10.dp))
+
+      Text(
+        text = comunicado.titulo,
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.onSurface,
+        fontWeight = FontWeight.Bold,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+      )
+
+      Spacer(modifier = Modifier.height(2.dp))
+
+      Text(
+        text = comunicado.formattedDate,
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.primary,
+      )
+
+      Spacer(modifier = Modifier.height(6.dp))
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(
+          text = comunicado.previewSummary,
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.weight(1f),
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Icon(
+          imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+          contentDescription = "Leer comunicado completo",
+          tint = MaterialTheme.colorScheme.primary,
+          modifier = Modifier.size(18.dp),
+        )
+      }
     }
   }
 }

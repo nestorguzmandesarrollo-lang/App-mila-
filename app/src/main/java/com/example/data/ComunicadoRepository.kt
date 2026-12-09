@@ -1,0 +1,211 @@
+package com.example.data
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.example.R
+import com.example.model.ComunicadoFirestoreDto
+import com.example.model.ComunicadoUi
+import com.google.firebase.Firebase
+import com.google.firebase.Timestamp
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
+
+private val Context.comunicadoDataStore: DataStore<Preferences> by
+  preferencesDataStore(name = "avisos_comunicado_store")
+
+class ComunicadoRepository(
+  context: Context,
+  private val db: FirebaseFirestore,
+  private val auth: FirebaseAuth = Firebase.auth,
+) {
+  constructor(context: Context) : this(
+    context = context.applicationContext,
+    db =
+      FirebaseFirestore.getInstance(
+        context.applicationContext.getString(R.string.firestore_database_id)
+      ),
+  )
+
+  private val appContext = context.applicationContext
+
+  private val keyTitulo = stringPreferencesKey("comunicado_titulo")
+  private val keyContenido = stringPreferencesKey("comunicado_contenido")
+  private val keyAutorNombre = stringPreferencesKey("comunicado_autor")
+  private val keyUpdatedAtMillis = longPreferencesKey("comunicado_updated_millis")
+  private val keyFromCloud = booleanPreferencesKey("comunicado_from_cloud")
+
+  /**
+   * Respaldo local en DataStore para lectura inmediata incluso sin conexión a internet.
+   */
+  fun observeLocalComunicado(): Flow<ComunicadoUi> =
+    appContext.comunicadoDataStore.data.map { prefs ->
+      val titulo = prefs[keyTitulo]
+      val contenido = prefs[keyContenido]
+      if (titulo.isNullOrBlank() || contenido.isNullOrBlank()) {
+        ComunicadoUi()
+      } else {
+        ComunicadoUi(
+          titulo = titulo,
+          contenido = contenido,
+          autorNombre = prefs[keyAutorNombre] ?: ComunicadoUi.DEFAULT_AUTHOR,
+          updatedAtMillis = prefs[keyUpdatedAtMillis] ?: 0L,
+          isFromCloud = prefs[keyFromCloud] ?: false,
+        )
+      }
+    }
+
+  /**
+   * Listener en tiempo real (addSnapshotListener) sobre iglesia/comunicado_principal.
+   * Debe suscribirse únicamente cuando existe un usuario autenticado.
+   */
+  fun observeCloudComunicado(): Flow<ComunicadoUi?> = callbackFlow {
+    val uid = auth.currentUser?.uid
+    if (uid.isNullOrBlank()) {
+      trySend(null)
+      close()
+      return@callbackFlow
+    }
+
+    val docRef = db.collection(COLLECTION_IGLESIA).document(DOC_COMUNICADO_PRINCIPAL)
+    val registration =
+      docRef.addSnapshotListener { snapshot, error ->
+        if (error != null) {
+          if (auth.currentUser?.uid == uid) {
+            handleFirestoreError(error, OperationType.GET, docRef.path)
+          }
+          close(error)
+          return@addSnapshotListener
+        }
+
+        if (snapshot != null && snapshot.exists()) {
+          val dto =
+            snapshot.toObject(
+              ComunicadoFirestoreDto::class.java,
+              DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+            )
+          if (dto != null && dto.titulo.isNotBlank() && dto.contenido.isNotBlank()) {
+            val resolvedTime = (dto.updatedAt ?: dto.createdAt ?: Timestamp.now()).toDate().time
+            val comunicado =
+              ComunicadoUi(
+                titulo = dto.titulo,
+                contenido = dto.contenido,
+                autorNombre = dto.autorNombre.ifBlank { ComunicadoUi.DEFAULT_AUTHOR },
+                updatedAtMillis = resolvedTime,
+                isFromCloud = true,
+              )
+            launch { saveLocalCache(comunicado) }
+            trySend(comunicado)
+          } else {
+            trySend(null)
+          }
+        } else {
+          trySend(null)
+        }
+      }
+
+    awaitClose { registration.remove() }
+  }
+
+  suspend fun publishComunicado(
+    titulo: String,
+    contenido: String,
+    autorNombre: String,
+  ): Result<ComunicadoUi> {
+    val cleanTitle = titulo.trim()
+    val cleanBody = contenido.trim()
+    val cleanAuthor = autorNombre.trim().ifBlank { ComunicadoUi.DEFAULT_AUTHOR }
+    val docPath = "$COLLECTION_IGLESIA/$DOC_COMUNICADO_PRINCIPAL"
+
+    return try {
+      require(cleanTitle.isNotEmpty() && cleanTitle.length <= MAX_TITLE_LENGTH) {
+        "El título debe tener entre 1 y $MAX_TITLE_LENGTH caracteres."
+      }
+      require(cleanBody.isNotEmpty() && cleanBody.length <= MAX_BODY_LENGTH) {
+        "El contenido debe tener entre 1 y $MAX_BODY_LENGTH caracteres."
+      }
+      require(cleanAuthor.length <= MAX_AUTHOR_LENGTH) {
+        "El nombre del autor no puede exceder $MAX_AUTHOR_LENGTH caracteres."
+      }
+
+      val uid =
+        auth.currentUser?.uid
+          ?: error("Inicia sesión con tu cuenta de administrador de Google para publicar.")
+
+      val docRef = db.collection(COLLECTION_IGLESIA).document(DOC_COMUNICADO_PRINCIPAL)
+      val existingSnapshot = docRef.get().await()
+
+      if (!existingSnapshot.exists()) {
+        val createPayload =
+          mapOf(
+            "titulo" to cleanTitle,
+            "contenido" to cleanBody,
+            "autorNombre" to cleanAuthor,
+            "authorId" to uid,
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp(),
+          )
+        docRef.set(createPayload).await()
+      } else {
+        val updatePayload =
+          mapOf(
+            "titulo" to cleanTitle,
+            "contenido" to cleanBody,
+            "autorNombre" to cleanAuthor,
+            "authorId" to uid,
+            "updatedAt" to FieldValue.serverTimestamp(),
+          )
+        docRef.update(updatePayload).await()
+      }
+
+      val published =
+        ComunicadoUi(
+          titulo = cleanTitle,
+          contenido = cleanBody,
+          autorNombre = cleanAuthor,
+          updatedAtMillis = System.currentTimeMillis(),
+          isFromCloud = true,
+        )
+      saveLocalCache(published)
+      Result.success(published)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.WRITE, docPath)
+      Result.failure(e)
+    }
+  }
+
+  private suspend fun saveLocalCache(comunicado: ComunicadoUi) {
+    appContext.comunicadoDataStore.edit { prefs ->
+      prefs[keyTitulo] = comunicado.titulo
+      prefs[keyContenido] = comunicado.contenido
+      prefs[keyAutorNombre] = comunicado.autorNombre
+      prefs[keyUpdatedAtMillis] = comunicado.updatedAtMillis
+      prefs[keyFromCloud] = comunicado.isFromCloud
+    }
+  }
+
+  companion object {
+    const val COLLECTION_IGLESIA = "iglesia"
+    const val DOC_COMUNICADO_PRINCIPAL = "comunicado_principal"
+    const val MAX_TITLE_LENGTH = 160
+    const val MAX_BODY_LENGTH = 10000
+    const val MAX_AUTHOR_LENGTH = 120
+  }
+}
