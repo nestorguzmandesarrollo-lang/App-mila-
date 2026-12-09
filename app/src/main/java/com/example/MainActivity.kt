@@ -100,8 +100,28 @@ class MainActivity : ComponentActivity() {
       navigationBarStyle = SystemBarStyle.light(Color.White.toArgb(), Color.White.toArgb()),
     )
     setContent {
-      CasaDePazTheme {
-        CasaDePazApp()
+      val churchViewModel: ChurchViewModel = viewModel()
+      val uiState by churchViewModel.uiState.collectAsStateWithLifecycle()
+
+      LaunchedEffect(uiState.isDarkMode) {
+        enableEdgeToEdge(
+          statusBarStyle =
+            if (uiState.isDarkMode) {
+              SystemBarStyle.dark(Color(0xFF121110).toArgb())
+            } else {
+              SystemBarStyle.light(Color(0xFFF7F4EF).toArgb(), Color(0xFFF7F4EF).toArgb())
+            },
+          navigationBarStyle =
+            if (uiState.isDarkMode) {
+              SystemBarStyle.dark(Color(0xFF1E1C1A).toArgb())
+            } else {
+              SystemBarStyle.light(Color.White.toArgb(), Color.White.toArgb())
+            },
+        )
+      }
+
+      CasaDePazTheme(darkTheme = uiState.isDarkMode) {
+        CasaDePazApp(viewModel = churchViewModel)
       }
     }
   }
@@ -379,6 +399,7 @@ fun CasaDePazApp(
               onOpenEstadoAnimo = viewModel::openEstadoAnimo,
               onOpenReflexionDelDia = viewModel::openReflexionDelDia,
               onRequestAdminAccess = viewModel::openAdminAuthOrPastoralPanel,
+              onToggleDarkMode = viewModel::toggleDarkMode,
               onCheckForUpdates = {
                 viewModel.checkForUpdates(manual = true) { message ->
                   coroutineScope.launch { snackbarHostState.showSnackbar(message) }
@@ -462,6 +483,7 @@ fun CasaDePazApp(
             onOpenEstadoAnimo = viewModel::openEstadoAnimo,
             onOpenReflexionDelDia = viewModel::openReflexionDelDia,
               onRequestAdminAccess = viewModel::openAdminAuthOrPastoralPanel,
+              onToggleDarkMode = viewModel::toggleDarkMode,
               onCheckForUpdates = {
                 viewModel.checkForUpdates(manual = true) { message ->
                   coroutineScope.launch { snackbarHostState.showSnackbar(message) }
@@ -533,6 +555,7 @@ private fun CasaDePazScreenSwitch(
   onOpenEstadoAnimo: () -> Unit,
   onOpenReflexionDelDia: () -> Unit,
   onRequestAdminAccess: () -> Unit,
+  onToggleDarkMode: () -> Unit,
   onCheckForUpdates: () -> Unit,
   onSelectFilter: (ScheduleFilter) -> Unit,
   onToggleExpand: (String) -> Unit,
@@ -555,8 +578,10 @@ private fun CasaDePazScreenSwitch(
           todayReflection = uiState.todayReflection,
           isCloudSyncActive = uiState.isCloudSyncActive,
           isAdminAuthenticated = uiState.adminSession.isAdminAuthenticated,
+          isDarkMode = uiState.isDarkMode,
           currentAppVersionLabel = uiState.currentAppVersionLabel,
           isCheckingForUpdate = uiState.isCheckingForUpdate,
+          onToggleDarkMode = onToggleDarkMode,
           onCheckForUpdates = onCheckForUpdates,
           onNavigate = onNavigate,
           onOpenPlanSalvacion = onOpenPlanSalvacion,

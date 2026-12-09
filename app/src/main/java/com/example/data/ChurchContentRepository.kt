@@ -3,6 +3,7 @@ package com.example.data
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -56,6 +57,16 @@ class ChurchContentRepository(
   private val keyFeaturedEvent = stringPreferencesKey("featured_event_json")
   private val keyWeeklySchedule = stringPreferencesKey("weekly_schedule_json")
   private val keyLocation = stringPreferencesKey("location_json")
+  private val keyDarkMode = booleanPreferencesKey("dark_mode_enabled")
+
+  val isDarkModeFlow: Flow<Boolean> =
+    context.churchDataStore.data.map { prefs -> prefs[keyDarkMode] ?: false }
+
+  suspend fun setDarkMode(enabled: Boolean) {
+    context.churchDataStore.edit { prefs ->
+      prefs[keyDarkMode] = enabled
+    }
+  }
 
   val contentFlow: Flow<ChurchContentConfig> =
     context.churchDataStore.data.map { prefs ->

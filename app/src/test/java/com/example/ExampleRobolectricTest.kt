@@ -151,4 +151,43 @@ class ExampleRobolectricTest {
       dummyApk.delete()
     }
   }
+
+  @Test
+  fun `dark mode preference persists in repository and viewmodel toggles state`() {
+    runBlocking {
+      val app = ApplicationProvider.getApplicationContext<Application>()
+      val repo = com.example.data.ChurchContentRepository(app)
+      repo.setDarkMode(false)
+      assertFalse(repo.isDarkModeFlow.first())
+
+      repo.setDarkMode(true)
+      assertTrue(repo.isDarkModeFlow.first())
+
+      repo.setDarkMode(false)
+      val viewModel = com.example.ui.ChurchViewModel(app)
+      assertFalse(viewModel.uiState.value.isDarkMode)
+      viewModel.toggleDarkMode()
+      assertTrue(viewModel.uiState.value.isDarkMode)
+    }
+  }
+
+  @Test
+  fun `openstreetmap location resolver builds valid interactive embed url`() {
+    val defaultCoords =
+      com.example.ui.screens.resolveCoordinatesForLocation(
+        "Calle Independencia 76, San Lorenzo Tepaltitlan, Toluca, Estado de Mexico"
+      )
+    assertEquals(19.316865, defaultCoords.latitude, 0.0001)
+    assertEquals(-99.626047, defaultCoords.longitude, 0.0001)
+
+    val osmUrl = com.example.ui.screens.buildOpenStreetMapEmbedUrl(defaultCoords)
+    assertTrue(osmUrl.startsWith("https://www.openstreetmap.org/export/embed.html?"))
+    assertTrue(osmUrl.contains("layer=mapnik"))
+    assertTrue(osmUrl.contains("marker=19.316865,-99.626047"))
+
+    val customCoords =
+      com.example.ui.screens.resolveCoordinatesForLocation("https://maps.google.com/?q=19.290100,-99.655200")
+    assertEquals(19.290100, customCoords.latitude, 0.0001)
+    assertEquals(-99.655200, customCoords.longitude, 0.0001)
+  }
 }

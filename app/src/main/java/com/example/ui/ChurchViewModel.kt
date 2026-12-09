@@ -80,6 +80,7 @@ data class ChurchUiState(
   val currentAppVersionLabel: String = BuildConfig.VERSION_NAME,
   val isCheckingForUpdate: Boolean = false,
   val updateDialogState: AppUpdateDialogState = AppUpdateDialogState.Hidden,
+  val isDarkMode: Boolean = false,
 ) {
   val todayReflection: DailyReflection
     get() = DailyReflectionCatalog.reflectionForOffset(0)
@@ -162,6 +163,11 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
     viewModelScope.launch {
       repository.contentFlow.collect { savedConfig ->
         _uiState.update { it.copy(contentConfig = savedConfig) }
+      }
+    }
+    viewModelScope.launch {
+      repository.isDarkModeFlow.collect { enabled ->
+        _uiState.update { it.copy(isDarkMode = enabled) }
       }
     }
     viewModelScope.launch {
@@ -393,6 +399,14 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
 
   fun selectDestination(destination: AppDestination) {
     _uiState.update { it.copy(currentDestination = destination) }
+  }
+
+  fun toggleDarkMode() {
+    val next = !_uiState.value.isDarkMode
+    _uiState.update { it.copy(isDarkMode = next) }
+    viewModelScope.launch {
+      repository.setDarkMode(next)
+    }
   }
 
   fun selectScheduleFilter(filter: ScheduleFilter) {

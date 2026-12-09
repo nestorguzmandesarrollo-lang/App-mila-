@@ -1,10 +1,15 @@
 package com.example.ui.theme
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 
-private val CasaDePazColorScheme =
+val LocalIsDarkTheme = staticCompositionLocalOf { false }
+
+private val CasaDePazLightColorScheme =
   lightColorScheme(
     primary = CrimsonPrimary,
     onPrimary = PureWhite,
@@ -30,11 +35,44 @@ private val CasaDePazColorScheme =
     outlineVariant = SubtleBorder,
   )
 
-@Composable
-fun CasaDePazTheme(content: @Composable () -> Unit) {
-  MaterialTheme(
-    colorScheme = CasaDePazColorScheme,
-    typography = AppTypography,
-    content = content,
+private val CasaDePazDarkColorScheme =
+  darkColorScheme(
+    primary = DarkCrimsonPrimary,
+    onPrimary = DarkCharcoalCanvas,
+    primaryContainer = DarkCrimsonTint,
+    onPrimaryContainer = DarkCrimsonPrimary,
+    secondary = WarmGoldAccent,
+    onSecondary = DarkCharcoalCanvas,
+    secondaryContainer = DarkGoldTint,
+    onSecondaryContainer = WarmGoldAccent,
+    tertiary = WarmGoldAccent,
+    onTertiary = DarkCharcoalCanvas,
+    background = DarkCharcoalCanvas,
+    onBackground = IvoryText,
+    surface = DarkCardSurface,
+    onSurface = IvoryText,
+    surfaceVariant = DarkElevatedSurface,
+    onSurfaceVariant = DarkSecondaryText,
+    surfaceContainerLowest = DarkCharcoalCanvas,
+    surfaceContainerLow = DarkCharcoalCanvas,
+    surfaceContainer = DarkCardSurface,
+    surfaceContainerHigh = DarkElevatedSurface,
+    outline = DarkSubtleBorder,
+    outlineVariant = DarkSubtleBorder,
   )
+
+@Composable
+fun CasaDePazTheme(
+  darkTheme: Boolean = false,
+  content: @Composable () -> Unit,
+) {
+  val colorScheme =
+    if (darkTheme) CasaDePazDarkColorScheme else CasaDePazLightColorScheme
+  CompositionLocalProvider(LocalIsDarkTheme provides darkTheme) {
+    MaterialTheme(
+      colorScheme = colorScheme,
+      typography = AppTypography,
+      content = content,
+    )
+  }
 }

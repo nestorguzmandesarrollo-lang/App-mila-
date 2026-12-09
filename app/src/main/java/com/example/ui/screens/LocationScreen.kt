@@ -6,11 +6,14 @@ import android.content.Intent
 import android.net.Uri
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.toArgb
+import java.util.Locale
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -101,7 +104,7 @@ fun LocationScreen(
     ) {
       PageTitleHeader(
         title = "Ubicación",
-        eyebrow = "Google Maps y Dirección",
+        eyebrow = "Mapa Interactivo y Dirección",
         modifier = Modifier.testTag("location_header"),
       )
 
@@ -116,7 +119,7 @@ fun LocationScreen(
             contentColor = MaterialTheme.colorScheme.onSurface,
           ),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
       ) {
         Row(
           modifier = Modifier.fillMaxWidth().padding(18.dp),
@@ -183,7 +186,7 @@ fun LocationScreen(
 
       Spacer(modifier = Modifier.height(16.dp))
 
-      GoogleMapsEmbedCard(
+      OpenStreetMapEmbedCard(
         locationConfig = locationConfig,
         height = mapHeight,
         onOpenMaps = { openGoogleMaps(context, locationConfig.mapsLinkOrQuery, isNavigation = false) },
@@ -332,9 +335,45 @@ private fun DirectionsButton(
   }
 }
 
+internal data class MapCoordinates(val latitude: Double, val longitude: Double)
+
+internal fun resolveCoordinatesForLocation(queryOrUrl: String): MapCoordinates {
+  // Calle Independencia No. 76, San Lorenzo Tepaltitlán, Toluca, Estado de México
+  val defaultCoords = MapCoordinates(19.316865, -99.626047)
+  val coordMatch =
+    Regex("""(-?\d{1,2}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})""").find(queryOrUrl)
+  if (coordMatch != null) {
+    val lat = coordMatch.groupValues[1].toDoubleOrNull()
+    val lon = coordMatch.groupValues[2].toDoubleOrNull()
+    if (lat != null && lon != null && lat in -90.0..90.0 && lon in -180.0..180.0) {
+      return MapCoordinates(lat, lon)
+    }
+  }
+  return defaultCoords
+}
+
+internal fun buildOpenStreetMapEmbedUrl(coords: MapCoordinates): String {
+  val deltaLon = 0.0045
+  val deltaLat = 0.0032
+  val minLon = coords.longitude - deltaLon
+  val minLat = coords.latitude - deltaLat
+  val maxLon = coords.longitude + deltaLon
+  val maxLat = coords.latitude + deltaLat
+  return String.format(
+    Locale.US,
+    "https://www.openstreetmap.org/export/embed.html?bbox=%.6f,%.6f,%.6f,%.6f&layer=mapnik&marker=%.6f,%.6f",
+    minLon,
+    minLat,
+    maxLon,
+    maxLat,
+    coords.latitude,
+    coords.longitude,
+  )
+}
+
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun GoogleMapsEmbedCard(
+private fun OpenStreetMapEmbedCard(
   locationConfig: LocationConfig,
   height: Dp,
   onOpenMaps: () -> Unit,
@@ -342,12 +381,14 @@ private fun GoogleMapsEmbedCard(
   var isLoading by remember { mutableStateOf(true) }
   var hasError by remember { mutableStateOf(false) }
   var reloadTrigger by remember { mutableIntStateOf(0) }
+  var lastAppliedTrigger by remember { mutableIntStateOf(0) }
 
+  val surfaceArgb = MaterialTheme.colorScheme.surface.toArgb()
   val queryOrUrl = locationConfig.mapsLinkOrQuery.trim()
   val embedUrl =
     remember(queryOrUrl) {
-      val encodedQuery = Uri.encode(queryOrUrl)
-      "https://maps.google.com/maps?q=$encodedQuery&t=&z=16&ie=UTF8&iwloc=&output=embed"
+      val coords = resolveCoordinatesForLocation(queryOrUrl)
+      buildOpenStreetMapEmbedUrl(coords)
     }
 
   Card(
@@ -355,17 +396,22 @@ private fun GoogleMapsEmbedCard(
     shape = RoundedCornerShape(20.dp),
     border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.outline),
     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+    elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
   ) {
     Box(modifier = Modifier.fillMaxSize()) {
       if (!hasError) {
         AndroidView(
           factory = { ctx ->
             WebView(ctx).apply {
+              setBackgroundColor(surfaceArgb)
               settings.javaScriptEnabled = true
               settings.domStorageEnabled = true
               settings.loadWithOverviewMode = true
               settings.useWideViewPort = true
+              settings.setSupportZoom(true)
+              settings.builtInZoomControls = true
+              settings.displayZoomControls = false
+              settings.userAgentString = "${settings.userAgentString} MilaToluca/1.0"
               webViewClient =
                 object : WebViewClient() {
                   override fun onPageFinished(view: WebView?, url: String?) {
@@ -383,14 +429,23 @@ private fun GoogleMapsEmbedCard(
                     }
                   }
 
+                  override fun onReceivedHttpError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    errorResponse: WebResourceResponse?,
+                  ) {
+                    if (request?.isForMainFrame == true && (errorResponse?.statusCode ?: 0) >= 400) {
+                      isLoading = false
+                      hasError = true
+                    }
+                  }
+
                   override fun shouldOverrideUrlLoading(
                     view: WebView?,
                     request: WebResourceRequest?,
                   ): Boolean {
                     val url = request?.url?.toString().orEmpty()
-                    return if (
-                      url.startsWith("https://maps.google.com/maps") && url.contains("output=embed")
-                    ) {
+                    return if (url.startsWith("https://www.openstreetmap.org/export/embed.html")) {
                       false
                     } else {
                       onOpenMaps()
@@ -402,7 +457,9 @@ private fun GoogleMapsEmbedCard(
             }
           },
           update = { webView ->
-            if (webView.url != embedUrl || reloadTrigger > 0) {
+            webView.setBackgroundColor(surfaceArgb)
+            if (webView.url != embedUrl || reloadTrigger != lastAppliedTrigger) {
+              lastAppliedTrigger = reloadTrigger
               webView.loadUrl(embedUrl)
             }
           },
@@ -413,7 +470,7 @@ private fun GoogleMapsEmbedCard(
       if (isLoading && !hasError) {
         Box(
           modifier =
-            Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+            Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),
           contentAlignment = Alignment.Center,
         ) {
           Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -423,7 +480,7 @@ private fun GoogleMapsEmbedCard(
             )
             Spacer(modifier = Modifier.height(10.dp))
             Text(
-              text = "Cargando mapa de Google Maps…",
+              text = "Cargando mapa de OpenStreetMap…",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -443,8 +500,32 @@ private fun GoogleMapsEmbedCard(
         )
       }
 
+      Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        shadowElevation = 3.dp,
+        modifier = Modifier.align(Alignment.TopEnd).padding(10.dp),
+      ) {
+        IconButton(
+          onClick = {
+            hasError = false
+            isLoading = true
+            reloadTrigger++
+          },
+          modifier = Modifier.size(48.dp).testTag("osm_recenter_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Filled.Refresh,
+            contentDescription = "Centrar y recargar mapa",
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(20.dp),
+          )
+        }
+      }
+
       InfoBadgePill(
-        text = locationConfig.neighborhood,
+        text = "${locationConfig.addressLine} • ${locationConfig.neighborhood}",
         icon = Icons.Filled.LocationOn,
         containerColor = MaterialTheme.colorScheme.primary,
         contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -461,7 +542,7 @@ private fun OfflineStyledMapFallback(
   onRetry: () -> Unit,
 ) {
   val gridColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
-  val roadColor = Color.White
+  val roadColor = MaterialTheme.colorScheme.surface
   val primaryColor = MaterialTheme.colorScheme.primary
 
   Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
