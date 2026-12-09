@@ -1,0 +1,1222 @@
+package com.example.ui.admin
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.LiveTv
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material.icons.filled.VolunteerActivism
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
+import com.example.auth.onGoogleSignInClicked
+import com.example.auth.signOutGoogle
+import com.example.data.SermonRepository
+import com.example.model.AdminConfigData
+import com.example.model.AdminSessionState
+import com.example.model.OfrendasConfig
+import com.example.model.PrayerRequestItem
+import com.example.model.SermonItem
+import com.example.model.buildEmbeddedVideoInfo
+import com.example.ui.components.InfoBadgePill
+
+private enum class PastoralTab(val label: String) {
+  PREDICAS("Prédicas"),
+  ORACION("Oración"),
+  IGLESIA("Iglesia y Acceso"),
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PredicasAdminScreen(
+  sermons: List<SermonItem>,
+  prayerRequests: List<PrayerRequestItem>,
+  prayerRequestsError: String?,
+  ofrendasConfig: OfrendasConfig,
+  adminSession: AdminSessionState,
+  adminConfig: AdminConfigData,
+  isSignedInWithGoogle: Boolean,
+  currentUserEmail: String?,
+  isMutating: Boolean,
+  onGoogleAuthChanged: () -> Unit,
+  onCreatePredica: (
+    titulo: String,
+    predicador: String,
+    serie: String,
+    urlOriginal: String,
+    notas: String,
+    esEnVivo: Boolean,
+    onDone: (Boolean, String) -> Unit,
+  ) -> Unit,
+  onToggleLive: (sermonId: String, esEnVivo: Boolean, onDone: (Boolean, String) -> Unit) -> Unit,
+  onUpdatePredica: (
+    sermonId: String,
+    titulo: String,
+    predicador: String,
+    serie: String,
+    urlOriginal: String,
+    notas: String,
+    onDone: (Boolean, String) -> Unit,
+  ) -> Unit,
+  onDeletePredica: (sermonId: String, onDone: (Boolean, String) -> Unit) -> Unit,
+  onDeletePrayerRequest: (peticionId: String, onDone: (Boolean, String) -> Unit) -> Unit,
+  onSaveOfrendasConfig: (OfrendasConfig, onDone: () -> Unit) -> Unit,
+  onSaveAdminAccessConfig: (pinMaestro: String, correos: List<String>, onDone: (Boolean, String) -> Unit) -> Unit,
+  onOpenGeneralChurchAdmin: () -> Unit,
+  onSignOutAdmin: () -> Unit,
+  onClose: () -> Unit,
+) {
+  BackHandler(onBack = onClose)
+
+  val context = LocalContext.current
+  val coroutineScope = rememberCoroutineScope()
+  val credentialManager = remember(context) { CredentialManager.create(context) }
+
+  var activeTab by rememberSaveable { mutableStateOf(PastoralTab.PREDICAS) }
+  var isSigningInGoogle by remember { mutableStateOf(false) }
+  var feedbackMessage by remember { mutableStateOf<String?>(null) }
+  var isFeedbackError by remember { mutableStateOf(false) }
+
+  var titulo by remember { mutableStateOf("") }
+  var predicador by remember { mutableStateOf("") }
+  var serie by remember { mutableStateOf("") }
+  var urlOriginal by remember { mutableStateOf("") }
+  var notas by remember { mutableStateOf("") }
+  var esEnVivo by remember { mutableStateOf(true) }
+
+  var editingSermon by remember { mutableStateOf<SermonItem?>(null) }
+  var deletingSermon by remember { mutableStateOf<SermonItem?>(null) }
+
+  var banco by remember(ofrendasConfig) { mutableStateOf(ofrendasConfig.banco) }
+  var beneficiario by remember(ofrendasConfig) { mutableStateOf(ofrendasConfig.beneficiario) }
+  var clabe by remember(ofrendasConfig) { mutableStateOf(ofrendasConfig.clabe) }
+  var numeroCuenta by remember(ofrendasConfig) { mutableStateOf(ofrendasConfig.numeroCuenta) }
+  var conceptoSugerido by remember(ofrendasConfig) { mutableStateOf(ofrendasConfig.conceptoSugerido) }
+
+  var pinMaestroInput by remember(adminConfig) { mutableStateOf(adminConfig.pinMaestro) }
+  var correosInput by remember(adminConfig) {
+    mutableStateOf(adminConfig.correosAutorizados.joinToString("\n"))
+  }
+
+  val embedPreview = remember(urlOriginal) { buildEmbeddedVideoInfo(urlOriginal) }
+
+  Scaffold(
+    containerColor = MaterialTheme.colorScheme.background,
+    contentWindowInsets = WindowInsets.safeDrawing,
+    topBar = {
+      TopAppBar(
+        title = {
+          Column {
+            Text(
+              text = "Panel Pastoral",
+              style = MaterialTheme.typography.titleLarge,
+              color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+              text =
+                listOfNotNull(
+                  adminSession.authMethod.takeIf { it.isNotBlank() },
+                  adminSession.adminEmail ?: currentUserEmail,
+                ).joinToString(" • ").ifBlank { "Sesión Admin Activa" },
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.primary,
+            )
+          }
+        },
+        navigationIcon = {
+          IconButton(onClick = onClose, modifier = Modifier.testTag("predicas_admin_back")) {
+            Icon(
+              imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+              contentDescription = "Volver a la app",
+              tint = MaterialTheme.colorScheme.primary,
+            )
+          }
+        },
+        actions = {
+          TextButton(
+            onClick = onSignOutAdmin,
+            modifier = Modifier.testTag("admin_logout_button"),
+          ) {
+            Icon(
+              imageVector = Icons.AutoMirrored.Filled.Logout,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.primary,
+              modifier = Modifier.size(16.dp),
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(
+              text = "Cerrar sesión Admin",
+              style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.primary,
+              fontWeight = FontWeight.Bold,
+            )
+          }
+        },
+        colors =
+          TopAppBarDefaults.topAppBarColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+          ),
+      )
+    },
+  ) { innerPadding ->
+    Box(
+      modifier = Modifier.fillMaxSize().padding(innerPadding),
+      contentAlignment = Alignment.TopCenter,
+    ) {
+      Column(
+        modifier =
+          Modifier.widthIn(max = 680.dp)
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+      ) {
+        // Pestañas exclusivas del Panel Pastoral
+        Row(
+          modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          PastoralTab.entries.forEach { tab ->
+            val selected = tab == activeTab
+            val labelText =
+              if (tab == PastoralTab.ORACION && prayerRequests.isNotEmpty()) {
+                "${tab.label} (${prayerRequests.size})"
+              } else {
+                tab.label
+              }
+            FilterChip(
+              selected = selected,
+              onClick = { activeTab = tab },
+              leadingIcon = {
+                Icon(
+                  imageVector =
+                    when (tab) {
+                      PastoralTab.PREDICAS -> Icons.Filled.LiveTv
+                      PastoralTab.ORACION -> Icons.Filled.VolunteerActivism
+                      PastoralTab.IGLESIA -> Icons.Filled.Settings
+                    },
+                  contentDescription = null,
+                  modifier = Modifier.size(16.dp),
+                )
+              },
+              label = { Text(labelText, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) },
+              colors =
+                FilterChipDefaults.filterChipColors(
+                  selectedContainerColor = MaterialTheme.colorScheme.primary,
+                  selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                  selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary,
+                  containerColor = MaterialTheme.colorScheme.surface,
+                  labelColor = MaterialTheme.colorScheme.onSurface,
+                  iconColor = MaterialTheme.colorScheme.primary,
+                ),
+              modifier = Modifier.testTag("pastoral_tab_${tab.name.lowercase()}"),
+            )
+          }
+        }
+
+        // Estado de conexión Google para operaciones en Firestore
+        Surface(
+          modifier = Modifier.fillMaxWidth(),
+          shape = RoundedCornerShape(16.dp),
+          color = MaterialTheme.colorScheme.surface,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        ) {
+          Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Filled.AdminPanelSettings,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp),
+              )
+              Text(
+                text =
+                  if (isSignedInWithGoogle) {
+                    "Nube conectada: ${currentUserEmail ?: "Cuenta Google"}"
+                  } else {
+                    "Conecta tu Google Autorizado para publicar en Firestore y leer peticiones en la nube"
+                  },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+              )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            if (!isSignedInWithGoogle) {
+              OutlinedButton(
+                onClick = {
+                  feedbackMessage = null
+                  isSigningInGoogle = true
+                  onGoogleSignInClicked(
+                    context = context,
+                    credentialManager = credentialManager,
+                    onAuthSuccess = {
+                      isSigningInGoogle = false
+                      onGoogleAuthChanged()
+                    },
+                    onAuthError = { err ->
+                      isSigningInGoogle = false
+                      isFeedbackError = true
+                      feedbackMessage = err
+                    },
+                    scope = coroutineScope,
+                    onAuthCancelled = { isSigningInGoogle = false },
+                  )
+                },
+                enabled = !isSigningInGoogle,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                modifier =
+                  Modifier.fillMaxWidth().height(48.dp).testTag("predicas_admin_google_signin"),
+              ) {
+                if (isSigningInGoogle) {
+                  CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                    strokeWidth = 2.dp,
+                  )
+                  Spacer(modifier = Modifier.width(8.dp))
+                  Text("Iniciando sesión...", color = MaterialTheme.colorScheme.primary)
+                } else {
+                  Text(
+                    text = "Conectar cuenta Google",
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold,
+                  )
+                }
+              }
+            } else {
+              TextButton(
+                onClick = {
+                  signOutGoogle(
+                    credentialManager = credentialManager,
+                    scope = coroutineScope,
+                    onSignOutComplete = onGoogleAuthChanged,
+                  )
+                },
+              ) {
+                Text("Cambiar cuenta de Google", color = MaterialTheme.colorScheme.primary)
+              }
+            }
+          }
+        }
+
+        if (feedbackMessage != null) {
+          Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp),
+            color =
+              if (isFeedbackError) MaterialTheme.colorScheme.surface
+              else MaterialTheme.colorScheme.primaryContainer,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+          ) {
+            Text(
+              text = feedbackMessage!!,
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.primary,
+              fontWeight = FontWeight.SemiBold,
+              modifier = Modifier.padding(12.dp),
+            )
+          }
+        }
+
+        when (activeTab) {
+          PastoralTab.PREDICAS -> {
+            // Formulario de creación
+            Card(
+              modifier = Modifier.fillMaxWidth(),
+              shape = RoundedCornerShape(20.dp),
+              colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            ) {
+              Column(modifier = Modifier.padding(18.dp)) {
+                Text(
+                  text = "Nueva Transmisión o Prédica",
+                  style = MaterialTheme.typography.titleMedium,
+                  color = MaterialTheme.colorScheme.primary,
+                  fontWeight = FontWeight.Bold,
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                  text = "Pega un enlace de YouTube o Facebook y la app generará el reproductor automáticamente.",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Spacer(modifier = Modifier.height(12.dp))
+
+                OutlinedTextField(
+                  value = titulo,
+                  onValueChange = { if (it.length <= SermonRepository.MAX_TITLE_LENGTH) titulo = it },
+                  label = { Text("Título de la prédica") },
+                  singleLine = true,
+                  shape = RoundedCornerShape(12.dp),
+                  colors =
+                    OutlinedTextFieldDefaults.colors(
+                      focusedBorderColor = MaterialTheme.colorScheme.primary,
+                      focusedLabelColor = MaterialTheme.colorScheme.primary,
+                    ),
+                  modifier = Modifier.fillMaxWidth().testTag("admin_predica_title_input"),
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+
+                OutlinedTextField(
+                  value = predicador,
+                  onValueChange = {
+                    if (it.length <= SermonRepository.MAX_PREACHER_LENGTH) predicador = it
+                  },
+                  label = { Text("Predicador") },
+                  singleLine = true,
+                  shape = RoundedCornerShape(12.dp),
+                  colors =
+                    OutlinedTextFieldDefaults.colors(
+                      focusedBorderColor = MaterialTheme.colorScheme.primary,
+                      focusedLabelColor = MaterialTheme.colorScheme.primary,
+                    ),
+                  modifier = Modifier.fillMaxWidth().testTag("admin_predica_preacher_input"),
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+
+                OutlinedTextField(
+                  value = serie,
+                  onValueChange = { if (it.length <= SermonRepository.MAX_SERIES_LENGTH) serie = it },
+                  label = { Text("Serie (opcional, ej. Casa de Paz)") },
+                  singleLine = true,
+                  shape = RoundedCornerShape(12.dp),
+                  colors =
+                    OutlinedTextFieldDefaults.colors(
+                      focusedBorderColor = MaterialTheme.colorScheme.primary,
+                      focusedLabelColor = MaterialTheme.colorScheme.primary,
+                    ),
+                  modifier = Modifier.fillMaxWidth().testTag("admin_predica_series_input"),
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+
+                OutlinedTextField(
+                  value = urlOriginal,
+                  onValueChange = {
+                    if (it.length <= SermonRepository.MAX_URL_LENGTH) urlOriginal = it
+                  },
+                  label = { Text("URL de YouTube o Facebook Live") },
+                  placeholder = { Text("https://youtu.be/... o https://www.facebook.com/...") },
+                  singleLine = true,
+                  shape = RoundedCornerShape(12.dp),
+                  colors =
+                    OutlinedTextFieldDefaults.colors(
+                      focusedBorderColor = MaterialTheme.colorScheme.primary,
+                      focusedLabelColor = MaterialTheme.colorScheme.primary,
+                    ),
+                  modifier = Modifier.fillMaxWidth().testTag("admin_predica_url_input"),
+                )
+
+                if (urlOriginal.isNotBlank()) {
+                  Spacer(modifier = Modifier.height(6.dp))
+                  InfoBadgePill(
+                    text =
+                      if (embedPreview.isValid) {
+                        "Detectado: ${if (embedPreview.plataforma == "facebook") "Facebook" else "YouTube"}"
+                      } else {
+                        "Enlace no reconocido"
+                      },
+                    icon = if (embedPreview.isValid) Icons.Filled.CheckCircle else null,
+                    containerColor =
+                      if (embedPreview.isValid) MaterialTheme.colorScheme.primaryContainer
+                      else MaterialTheme.colorScheme.background,
+                    contentColor = MaterialTheme.colorScheme.primary,
+                  )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                OutlinedTextField(
+                  value = notas,
+                  onValueChange = { if (it.length <= SermonRepository.MAX_NOTES_LENGTH) notas = it },
+                  label = { Text("Notas / Citas bíblicas (opcional)") },
+                  minLines = 3,
+                  maxLines = 8,
+                  shape = RoundedCornerShape(12.dp),
+                  colors =
+                    OutlinedTextFieldDefaults.colors(
+                      focusedBorderColor = MaterialTheme.colorScheme.primary,
+                      focusedLabelColor = MaterialTheme.colorScheme.primary,
+                    ),
+                  modifier = Modifier.fillMaxWidth().testTag("admin_predica_notes_input"),
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                  Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                      text = "Transmitiendo En Vivo Ahora",
+                      style = MaterialTheme.typography.titleSmall,
+                      color = MaterialTheme.colorScheme.onSurface,
+                      fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                      text =
+                        if (esEnVivo) "Se mostrará destacada arriba con indicador EN VIVO"
+                        else "Se guardará directamente en la Videoteca",
+                      style = MaterialTheme.typography.bodySmall,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                  }
+                  Switch(
+                    checked = esEnVivo,
+                    onCheckedChange = { esEnVivo = it },
+                    colors =
+                      SwitchDefaults.colors(
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary,
+                      ),
+                    modifier = Modifier.testTag("admin_predica_live_switch"),
+                  )
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Button(
+                  onClick = {
+                    when {
+                      !isSignedInWithGoogle -> {
+                        isFeedbackError = true
+                        feedbackMessage = "Conecta tu cuenta Google de administrador arriba."
+                      }
+                      titulo.isBlank() -> {
+                        isFeedbackError = true
+                        feedbackMessage = "Escribe un título para la prédica."
+                      }
+                      predicador.isBlank() -> {
+                        isFeedbackError = true
+                        feedbackMessage = "Escribe el nombre del predicador."
+                      }
+                      !embedPreview.isValid -> {
+                        isFeedbackError = true
+                        feedbackMessage = "Ingresa un enlace válido de YouTube o Facebook."
+                      }
+                      else -> {
+                        feedbackMessage = null
+                        onCreatePredica(
+                          titulo,
+                          predicador,
+                          serie,
+                          urlOriginal,
+                          notas,
+                          esEnVivo,
+                        ) { ok, msg ->
+                          isFeedbackError = !ok
+                          feedbackMessage = msg
+                          if (ok) {
+                            titulo = ""
+                            predicador = ""
+                            serie = ""
+                            urlOriginal = ""
+                            notas = ""
+                            esEnVivo = false
+                          }
+                        }
+                      }
+                    }
+                  },
+                  enabled = !isMutating,
+                  modifier =
+                    Modifier.fillMaxWidth().height(50.dp).testTag("admin_predica_publish_button"),
+                  shape = RoundedCornerShape(14.dp),
+                  colors =
+                    ButtonDefaults.buttonColors(
+                      containerColor = MaterialTheme.colorScheme.primary,
+                      contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ),
+                ) {
+                  if (isMutating) {
+                    CircularProgressIndicator(
+                      modifier = Modifier.size(18.dp),
+                      color = MaterialTheme.colorScheme.onPrimary,
+                      strokeWidth = 2.dp,
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Guardando...")
+                  } else {
+                    Icon(
+                      imageVector = Icons.Filled.CloudUpload,
+                      contentDescription = null,
+                      modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Publicar en Prédicas", fontWeight = FontWeight.Bold)
+                  }
+                }
+              }
+            }
+
+            // Lista de transmisiones y prédicas
+            Card(
+              modifier = Modifier.fillMaxWidth(),
+              shape = RoundedCornerShape(20.dp),
+              colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            ) {
+              Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+              ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                  Icon(
+                    imageVector = Icons.Filled.VideoLibrary,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                  )
+                  Spacer(modifier = Modifier.width(8.dp))
+                  Text(
+                    text = "Transmisiones y Videoteca (${sermons.size})",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold,
+                  )
+                }
+                Text(
+                  text = "Enciende o apaga el interruptor En Vivo al iniciar o terminar el servicio.",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                if (sermons.isEmpty()) {
+                  Text(
+                    text = "No hay prédicas registradas todavía.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                } else {
+                  sermons.forEach { item ->
+                    Surface(
+                      modifier = Modifier.fillMaxWidth(),
+                      shape = RoundedCornerShape(14.dp),
+                      color = MaterialTheme.colorScheme.background,
+                      border =
+                        BorderStroke(
+                          width = if (item.esEnVivo) 1.4.dp else 1.dp,
+                          color =
+                            if (item.esEnVivo) Color(0xFFC62828)
+                            else MaterialTheme.colorScheme.outline,
+                        ),
+                    ) {
+                      Column(modifier = Modifier.padding(12.dp)) {
+                        Row(
+                          modifier = Modifier.fillMaxWidth(),
+                          verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                          Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                              text =
+                                if (item.esEnVivo) "🔴 EN VIVO • ${item.platformDisplayName}"
+                                else "${item.platformDisplayName} • ${item.formattedDate}",
+                              style = MaterialTheme.typography.labelSmall,
+                              color =
+                                if (item.esEnVivo) Color(0xFFC62828)
+                                else MaterialTheme.colorScheme.primary,
+                              fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                              text = item.titulo,
+                              style = MaterialTheme.typography.titleSmall,
+                              color = MaterialTheme.colorScheme.onSurface,
+                              fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                              text =
+                                if (item.serie.isNotBlank()) "${item.predicador} • ${item.serie}"
+                                else item.predicador,
+                              style = MaterialTheme.typography.bodySmall,
+                              color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                          }
+                          Switch(
+                            checked = item.esEnVivo,
+                            onCheckedChange = { nextState ->
+                              onToggleLive(item.id, nextState) { ok, msg ->
+                                isFeedbackError = !ok
+                                feedbackMessage = msg
+                              }
+                            },
+                            colors =
+                              SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = Color(0xFFC62828),
+                              ),
+                            modifier = Modifier.testTag("admin_predica_switch_${item.id}"),
+                          )
+                        }
+
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                          modifier = Modifier.fillMaxWidth(),
+                          horizontalArrangement = Arrangement.End,
+                        ) {
+                          TextButton(
+                            onClick = { editingSermon = item },
+                            modifier = Modifier.testTag("admin_predica_edit_${item.id}"),
+                          ) {
+                            Icon(
+                              imageVector = Icons.Filled.Edit,
+                              contentDescription = null,
+                              tint = MaterialTheme.colorScheme.primary,
+                              modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Editar notas", color = MaterialTheme.colorScheme.primary)
+                          }
+                          TextButton(
+                            onClick = { deletingSermon = item },
+                            modifier = Modifier.testTag("admin_predica_delete_${item.id}"),
+                          ) {
+                            Icon(
+                              imageVector = Icons.Filled.Delete,
+                              contentDescription = null,
+                              tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                              modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Eliminar", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+
+            // Datos Bancarios
+            Card(
+              modifier = Modifier.fillMaxWidth(),
+              shape = RoundedCornerShape(20.dp),
+              colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            ) {
+              Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+              ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                  Icon(
+                    imageVector = Icons.Filled.AccountBalance,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                  )
+                  Spacer(modifier = Modifier.width(8.dp))
+                  Text(
+                    text = "Datos Bancarios (Dar Ofrenda)",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold,
+                  )
+                }
+                OutlinedTextField(
+                  value = beneficiario,
+                  onValueChange = { beneficiario = it },
+                  label = { Text("Beneficiario") },
+                  singleLine = true,
+                  shape = RoundedCornerShape(12.dp),
+                  modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                  value = banco,
+                  onValueChange = { banco = it },
+                  label = { Text("Banco / Institución") },
+                  singleLine = true,
+                  shape = RoundedCornerShape(12.dp),
+                  modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                  value = clabe,
+                  onValueChange = { clabe = it },
+                  label = { Text("CLABE interbancaria") },
+                  singleLine = true,
+                  shape = RoundedCornerShape(12.dp),
+                  modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                  value = numeroCuenta,
+                  onValueChange = { numeroCuenta = it },
+                  label = { Text("Número de cuenta / tarjeta (opcional)") },
+                  singleLine = true,
+                  shape = RoundedCornerShape(12.dp),
+                  modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                  value = conceptoSugerido,
+                  onValueChange = { conceptoSugerido = it },
+                  label = { Text("Concepto sugerido") },
+                  singleLine = true,
+                  shape = RoundedCornerShape(12.dp),
+                  modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedButton(
+                  onClick = {
+                    onSaveOfrendasConfig(
+                      ofrendasConfig.copy(
+                        beneficiario = beneficiario.trim().ifBlank { ofrendasConfig.beneficiario },
+                        banco = banco.trim().ifBlank { ofrendasConfig.banco },
+                        clabe = clabe.trim(),
+                        numeroCuenta = numeroCuenta.trim(),
+                        conceptoSugerido = conceptoSugerido.trim().ifBlank { "Ofrenda / Diezmo" },
+                      )
+                    ) {
+                      isFeedbackError = false
+                      feedbackMessage = "Datos de ofrenda guardados."
+                    }
+                  },
+                  shape = RoundedCornerShape(12.dp),
+                  border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                  modifier = Modifier.fillMaxWidth().height(48.dp),
+                ) {
+                  Text("Guardar datos de ofrenda", color = MaterialTheme.colorScheme.primary)
+                }
+              }
+            }
+          }
+
+          PastoralTab.ORACION -> {
+            Card(
+              modifier = Modifier.fillMaxWidth(),
+              shape = RoundedCornerShape(20.dp),
+              colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            ) {
+              Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+              ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                  Icon(
+                    imageVector = Icons.Filled.VolunteerActivism,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                  )
+                  Spacer(modifier = Modifier.width(8.dp))
+                  Text(
+                    text = "Peticiones de Oración (${prayerRequests.size})",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold,
+                  )
+                }
+                Text(
+                  text = "Lee las peticiones enviadas por los congregantes desde la app.",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                if (prayerRequestsError != null) {
+                  Text(
+                    text = prayerRequestsError,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold,
+                  )
+                } else if (prayerRequests.isEmpty()) {
+                  Text(
+                    text =
+                      if (isSignedInWithGoogle) {
+                        "No hay peticiones de oración registradas en este momento."
+                      } else {
+                        "Conecta tu cuenta Google de administrador arriba para leer las peticiones enviadas en la nube."
+                      },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                } else {
+                  prayerRequests.forEach { item ->
+                    Surface(
+                      modifier = Modifier.fillMaxWidth(),
+                      shape = RoundedCornerShape(14.dp),
+                      color = MaterialTheme.colorScheme.background,
+                      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    ) {
+                      Column(modifier = Modifier.padding(14.dp)) {
+                        Row(
+                          modifier = Modifier.fillMaxWidth(),
+                          horizontalArrangement = Arrangement.SpaceBetween,
+                          verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                          Text(
+                            text = item.nombre,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold,
+                          )
+                          Text(
+                            text = item.formattedDate,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                          )
+                        }
+                        if (item.sermonTitulo.isNotBlank()) {
+                          Spacer(modifier = Modifier.height(2.dp))
+                          Text(
+                            text = "Durante: ${item.sermonTitulo}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                          )
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                          text = item.mensaje,
+                          style = MaterialTheme.typography.bodyMedium,
+                          color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                          modifier = Modifier.fillMaxWidth(),
+                          horizontalArrangement = Arrangement.End,
+                        ) {
+                          TextButton(
+                            onClick = {
+                              onDeletePrayerRequest(item.id) { ok, msg ->
+                                isFeedbackError = !ok
+                                feedbackMessage = msg
+                              }
+                            },
+                          ) {
+                            Icon(
+                              imageVector = Icons.Filled.Delete,
+                              contentDescription = null,
+                              tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                              modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Marcar atendida", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+
+          PastoralTab.IGLESIA -> {
+            Card(
+              modifier = Modifier.fillMaxWidth(),
+              shape = RoundedCornerShape(20.dp),
+              colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            ) {
+              Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+              ) {
+                Text(
+                  text = "Avisos, Horarios y Ubicación",
+                  style = MaterialTheme.typography.titleMedium,
+                  color = MaterialTheme.colorScheme.primary,
+                  fontWeight = FontWeight.Bold,
+                )
+                Text(
+                  text = "Administra comunicados principales, tarjeta destacada de hoy, horarios semanales y ubicación.",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Button(
+                  onClick = onOpenGeneralChurchAdmin,
+                  modifier = Modifier.fillMaxWidth().height(48.dp).testTag("pastoral_open_church_admin"),
+                  shape = RoundedCornerShape(12.dp),
+                  colors =
+                    ButtonDefaults.buttonColors(
+                      containerColor = MaterialTheme.colorScheme.primary,
+                      contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ),
+                ) {
+                  Text("Abrir Editor de Iglesia y Comunicados", fontWeight = FontWeight.Bold)
+                }
+              }
+            }
+
+            Card(
+              modifier = Modifier.fillMaxWidth(),
+              shape = RoundedCornerShape(20.dp),
+              colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            ) {
+              Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+              ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                  Icon(
+                    imageVector = Icons.Filled.Lock,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                  )
+                  Spacer(modifier = Modifier.width(8.dp))
+                  Text(
+                    text = "Seguridad (configuracion/admin)",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold,
+                  )
+                }
+                OutlinedTextField(
+                  value = pinMaestroInput,
+                  onValueChange = { input ->
+                    val digits = input.filter { it.isDigit() }
+                    if (digits.length <= 6) pinMaestroInput = digits
+                  },
+                  label = { Text("PIN maestro de 6 dígitos") },
+                  singleLine = true,
+                  keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                  shape = RoundedCornerShape(12.dp),
+                  modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                  value = correosInput,
+                  onValueChange = { correosInput = it },
+                  label = { Text("Correos autorizados (uno por línea)") },
+                  minLines = 3,
+                  maxLines = 6,
+                  shape = RoundedCornerShape(12.dp),
+                  modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedButton(
+                  onClick = {
+                    val emails =
+                      correosInput
+                        .split("\n", ",", ";")
+                        .map { it.trim() }
+                        .filter { it.isNotBlank() }
+                    onSaveAdminAccessConfig(pinMaestroInput, emails) { ok, msg ->
+                      isFeedbackError = !ok
+                      feedbackMessage = msg
+                    }
+                  },
+                  shape = RoundedCornerShape(12.dp),
+                  border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                  modifier = Modifier.fillMaxWidth().height(48.dp),
+                ) {
+                  Text("Guardar PIN y correos en Firestore", color = MaterialTheme.colorScheme.primary)
+                }
+              }
+            }
+          }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+      }
+    }
+  }
+
+  val targetEdit = editingSermon
+  if (targetEdit != null) {
+    PredicaEditDialog(
+      initial = targetEdit,
+      onDismiss = { editingSermon = null },
+      onSave = { newTitulo, newPredicador, newSerie, newUrl, newNotas ->
+        onUpdatePredica(
+          targetEdit.id,
+          newTitulo,
+          newPredicador,
+          newSerie,
+          newUrl,
+          newNotas,
+        ) { ok, msg ->
+          isFeedbackError = !ok
+          feedbackMessage = msg
+          if (ok) editingSermon = null
+        }
+      },
+    )
+  }
+
+  val targetDelete = deletingSermon
+  if (targetDelete != null) {
+    AlertDialog(
+      onDismissRequest = { deletingSermon = null },
+      containerColor = MaterialTheme.colorScheme.surface,
+      title = { Text("Eliminar prédica") },
+      text = {
+        Text("¿Seguro que deseas eliminar \"${targetDelete.titulo}\" de la lista de prédicas?")
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            onDeletePredica(targetDelete.id) { ok, msg ->
+              isFeedbackError = !ok
+              feedbackMessage = msg
+              deletingSermon = null
+            }
+          },
+          colors =
+            ButtonDefaults.buttonColors(
+              containerColor = MaterialTheme.colorScheme.primary,
+              contentColor = MaterialTheme.colorScheme.onPrimary,
+            ),
+        ) {
+          Text("Eliminar")
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { deletingSermon = null }) { Text("Cancelar") }
+      },
+    )
+  }
+}
+
+@Composable
+private fun PredicaEditDialog(
+  initial: SermonItem,
+  onDismiss: () -> Unit,
+  onSave: (String, String, String, String, String) -> Unit,
+) {
+  var titulo by remember(initial) { mutableStateOf(initial.titulo) }
+  var predicador by remember(initial) { mutableStateOf(initial.predicador) }
+  var serie by remember(initial) { mutableStateOf(initial.serie) }
+  var urlOriginal by remember(initial) { mutableStateOf(initial.urlOriginal) }
+  var notas by remember(initial) { mutableStateOf(initial.notas) }
+
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    containerColor = MaterialTheme.colorScheme.surface,
+    title = { Text("Editar Prédica y Notas") },
+    text = {
+      Column(
+        modifier = Modifier.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        OutlinedTextField(
+          value = titulo,
+          onValueChange = { if (it.length <= SermonRepository.MAX_TITLE_LENGTH) titulo = it },
+          label = { Text("Título") },
+          singleLine = true,
+          modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+          value = predicador,
+          onValueChange = {
+            if (it.length <= SermonRepository.MAX_PREACHER_LENGTH) predicador = it
+          },
+          label = { Text("Predicador") },
+          singleLine = true,
+          modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+          value = serie,
+          onValueChange = { if (it.length <= SermonRepository.MAX_SERIES_LENGTH) serie = it },
+          label = { Text("Serie") },
+          singleLine = true,
+          modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+          value = urlOriginal,
+          onValueChange = { if (it.length <= SermonRepository.MAX_URL_LENGTH) urlOriginal = it },
+          label = { Text("URL YouTube / Facebook") },
+          singleLine = true,
+          modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+          value = notas,
+          onValueChange = { if (it.length <= SermonRepository.MAX_NOTES_LENGTH) notas = it },
+          label = { Text("Notas / Citas bíblicas") },
+          minLines = 4,
+          maxLines = 10,
+          modifier = Modifier.fillMaxWidth(),
+        )
+      }
+    },
+    confirmButton = {
+      Button(
+        onClick = { onSave(titulo, predicador, serie, urlOriginal, notas) },
+        colors =
+          ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+          ),
+      ) {
+        Text("Guardar cambios")
+      }
+    },
+    dismissButton = {
+      TextButton(onClick = onDismiss) { Text("Cancelar") }
+    },
+  )
+}

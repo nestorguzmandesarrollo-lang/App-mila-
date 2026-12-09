@@ -91,16 +91,30 @@ import com.example.model.ScheduleItem
 import java.util.UUID
 
 /**
- * Modal de seguridad protegido por PIN (clave por defecto: "2026").
+ * Modal de Acceso Pastoral / Admin con autenticación dual:
+ * 1) Cuenta de Google / Correo Autorizado en Firestore
+ * 2) PIN maestro de 6 dígitos guardado en configuracion/admin
  */
 @Composable
 fun AdminPinDialog(
   errorMessage: String?,
+  isSignedInWithGoogle: Boolean = false,
+  currentUserEmail: String? = null,
+  isVerifying: Boolean = false,
+  onGoogleAdminAuthSuccess: () -> Unit = {},
   onDismiss: () -> Unit,
   onSubmitPin: (String) -> Unit,
 ) {
+  val context = LocalContext.current
+  val coroutineScope = rememberCoroutineScope()
+  val credentialManager = remember(context) { CredentialManager.create(context) }
+
   var pin by remember { mutableStateOf("") }
   var showPin by remember { mutableStateOf(false) }
+  var googleLoading by remember { mutableStateOf(false) }
+  var localGoogleError by remember { mutableStateOf<String?>(null) }
+
+  val combinedError = localGoogleError ?: errorMessage
 
   AlertDialog(
     onDismissRequest = onDismiss,
@@ -123,32 +137,131 @@ fun AdminPinDialog(
     },
     title = {
       Text(
-        text = "Acceso Administrativo",
+        text = "Acceso Pastoral / Admin",
         style = MaterialTheme.typography.headlineSmall,
         color = MaterialTheme.colorScheme.onSurface,
       )
     },
     text = {
-      Column {
+      Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
         Text(
-          text = "Ingresa la clave de seguridad para administrar el contenido de la iglesia.",
-          style = MaterialTheme.typography.bodyMedium,
+          text = "Ingresa con un correo administrador autorizado en Google o usando el PIN maestro de 6 dígitos.",
+          style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Spacer(modifier = Modifier.height(14.dp))
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        OutlinedButton(
+          onClick = {
+            localGoogleError = null
+            if (isSignedInWithGoogle) {
+              onGoogleAdminAuthSuccess()
+            } else {
+              googleLoading = true
+              onGoogleSignInClicked(
+                context = context,
+                credentialManager = credentialManager,
+                onAuthSuccess = {
+                  googleLoading = false
+                  onGoogleAdminAuthSuccess()
+                },
+                onAuthError = { msg ->
+                  googleLoading = false
+                  localGoogleError = msg
+                },
+                scope = coroutineScope,
+                onAuthCancelled = { googleLoading = false },
+              )
+            }
+          },
+          enabled = !googleLoading && !isVerifying,
+          shape = RoundedCornerShape(12.dp),
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+          modifier = Modifier.fillMaxWidth().height(48.dp).testTag("admin_auth_google_button"),
+        ) {
+          if (googleLoading) {
+            CircularProgressIndicator(
+              modifier = Modifier.size(18.dp),
+              color = MaterialTheme.colorScheme.primary,
+              strokeWidth = 2.dp,
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Conectando Google...", color = MaterialTheme.colorScheme.primary)
+          } else {
+            Text(
+              text =
+                if (isSignedInWithGoogle && !currentUserEmail.isNullOrBlank()) {
+                  "Entrar con $currentUserEmail"
+                } else {
+                  "Validar con Google Autorizado"
+                },
+              color = MaterialTheme.colorScheme.primary,
+              fontWeight = FontWeight.SemiBold,
+            )
+          }
+        }
+
+        if (isSignedInWithGoogle) {
+          TextButton(
+            onClick = {
+              localGoogleError = null
+              googleLoading = true
+              signOutGoogle(
+                credentialManager = credentialManager,
+                scope = coroutineScope,
+                onSignOutComplete = {
+                  onGoogleSignInClicked(
+                    context = context,
+                    credentialManager = credentialManager,
+                    onAuthSuccess = {
+                      googleLoading = false
+                      onGoogleAdminAuthSuccess()
+                    },
+                    onAuthError = { msg ->
+                      googleLoading = false
+                      localGoogleError = msg
+                    },
+                    scope = coroutineScope,
+                    onAuthCancelled = { googleLoading = false },
+                  )
+                },
+              )
+            },
+            modifier = Modifier.align(Alignment.End),
+          ) {
+            Text(
+              text = "Usar otro correo de Google",
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.primary,
+            )
+          }
+        } else {
+          Spacer(modifier = Modifier.height(10.dp))
+        }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Spacer(modifier = Modifier.height(10.dp))
+
         OutlinedTextField(
           value = pin,
-          onValueChange = { if (it.length <= 12) pin = it },
-          label = { Text("Clave / PIN") },
+          onValueChange = { input ->
+            val digits = input.filter { it.isDigit() }
+            if (digits.length <= 6) {
+              pin = digits
+              localGoogleError = null
+            }
+          },
+          label = { Text("PIN maestro de 6 dígitos") },
           singleLine = true,
-          isError = errorMessage != null,
+          isError = combinedError != null,
           visualTransformation =
             if (showPin) VisualTransformation.None else PasswordVisualTransformation(),
           trailingIcon = {
             IconButton(onClick = { showPin = !showPin }) {
               Icon(
                 imageVector = if (showPin) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                contentDescription = if (showPin) "Ocultar clave" else "Mostrar clave",
+                contentDescription = if (showPin) "Ocultar PIN" else "Mostrar PIN",
               )
             }
           },
@@ -165,10 +278,10 @@ fun AdminPinDialog(
             ),
           modifier = Modifier.fillMaxWidth().testTag("admin_pin_input"),
         )
-        if (errorMessage != null) {
+        if (combinedError != null) {
           Spacer(modifier = Modifier.height(6.dp))
           Text(
-            text = errorMessage,
+            text = combinedError,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.primary,
             fontWeight = FontWeight.SemiBold,
@@ -179,6 +292,7 @@ fun AdminPinDialog(
     confirmButton = {
       Button(
         onClick = { onSubmitPin(pin) },
+        enabled = !isVerifying && !googleLoading,
         colors =
           ButtonDefaults.buttonColors(
             containerColor = MaterialTheme.colorScheme.primary,
@@ -186,7 +300,7 @@ fun AdminPinDialog(
           ),
         modifier = Modifier.testTag("admin_pin_confirm"),
       ) {
-        Text("Ingresar")
+        Text(if (isVerifying) "Validando..." else "Ingresar con PIN")
       }
     },
     dismissButton = {

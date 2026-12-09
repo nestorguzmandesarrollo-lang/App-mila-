@@ -96,4 +96,138 @@ class ExampleUnitTest {
     val feMatches = com.example.bible.BibleOfflineSeed.searchMatches("fe")
     assertTrue(feMatches.firstOrNull()?.let { it.bookName == "Hebreos" || it.bookName == "Romanos" || it.bookName == "Gálatas" || it.bookName == "Marcos" || it.bookName == "1 Corintios" } == true)
   }
+
+  @Test
+  fun moodOfflineFallback_prioritizesCustomTextKeywordsAndAvoidsConsecutiveRepeats() {
+    val store = com.example.model.MoodOfflineFallbackStore
+
+    // Prioridad al texto escrito incluso si se pasa una emoción distinta
+    val angryResult = store.forEmotion(com.example.model.MoodEmotion.AGRADECIDO, "Tengo mucha ira y estoy enojado")
+    assertEquals(com.example.model.MoodEmotion.ENOJADO.label, angryResult.emotionLabel)
+
+    val forgivenessResult = store.forEmotion(null, "Necesito perdón en mi corazón")
+    assertEquals("Perdón y Gracia", forgivenessResult.emotionLabel)
+
+    val familyResult = store.forEmotion(null, "Oro por mi familia y mis hijos")
+    assertEquals("Familia y Hogar", familyResult.emotionLabel)
+
+    val sickResult = store.forEmotion(null, "Me siento muy enfermo hoy")
+    assertEquals(com.example.model.MoodEmotion.ENFERMO.label, sickResult.emotionLabel)
+
+    val sadResult = store.forEmotion(null, "Estoy triste y llorando")
+    assertEquals(com.example.model.MoodEmotion.TRISTE.label, sadResult.emotionLabel)
+
+    val fearResult = store.forEmotion(null, "Siento mucho miedo")
+    assertEquals(com.example.model.MoodEmotion.MIEDO.label, fearResult.emotionLabel)
+
+    val tiredResult = store.forEmotion(null, "Estoy muy cansado")
+    assertEquals(com.example.model.MoodEmotion.CANSADO.label, tiredResult.emotionLabel)
+
+    val gratefulResult = store.forEmotion(null, "Hoy estoy muy agradecido con Dios")
+    assertEquals(com.example.model.MoodEmotion.AGRADECIDO.label, gratefulResult.emotionLabel)
+
+    // No repetir versículo consecutivo
+    val first = store.forEmotion(com.example.model.MoodEmotion.ANSIOSO, "")
+    val second = store.forEmotion(
+      emotion = com.example.model.MoodEmotion.ANSIOSO,
+      customText = "",
+      excludeCitation = first.versiculoCita,
+    )
+    assertNotEquals(first.versiculoCita, second.versiculoCita)
+  }
+
+  @Test
+  fun convertirUrlEmbed_handlesYoutubeAndFacebookUrls() {
+    assertEquals(
+      "https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=0&rel=0",
+      com.example.model.convertirUrlEmbed("https://www.youtube.com/watch?v=dQw4w9WgXcQ"),
+    )
+    assertEquals(
+      "https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=0&rel=0",
+      com.example.model.convertirUrlEmbed("https://youtu.be/dQw4w9WgXcQ?si=123"),
+    )
+    assertEquals(
+      "https://www.youtube.com/embed/abc123XYZ00?autoplay=0&rel=0",
+      com.example.model.convertirUrlEmbed("https://www.youtube.com/live/abc123XYZ00?feature=share"),
+    )
+
+    val fbEmbed =
+      com.example.model.convertirUrlEmbed("https://www.facebook.com/MilaToluca/videos/123456789/")
+    assertTrue(fbEmbed.startsWith("https://www.facebook.com/plugins/video.php?href="))
+    assertTrue(fbEmbed.endsWith("&show_text=false&width=560"))
+
+    val fbWatch = com.example.model.convertirUrlEmbed("https://fb.watch/xyz987/")
+    assertTrue(fbWatch.startsWith("https://www.facebook.com/plugins/video.php?href="))
+    assertEquals("facebook", com.example.model.detectarPlataformaVideo("https://fb.watch/xyz987/"))
+  }
+
+  @Test
+  fun filterArchivedSermons_excludesLiveFiltersBySeriesAndNormalizesAccents() {
+    val sermons =
+      listOf(
+        com.example.model.SermonItem(
+          id = "1",
+          titulo = "Culto En Vivo Hoy",
+          predicador = "Pastor Néstor",
+          serie = "Casa de Paz",
+          fechaMillis = 3000L,
+          plataforma = "youtube",
+          urlOriginal = "https://youtu.be/abc123XYZ00",
+          urlEmbed = "https://www.youtube.com/embed/abc123XYZ00?autoplay=0&rel=0",
+          esEnVivo = true,
+          notas = "",
+        ),
+        com.example.model.SermonItem(
+          id = "2",
+          titulo = "La Fe y el Corazón",
+          predicador = "Pastor José",
+          serie = "Fundamentos",
+          fechaMillis = 2000L,
+          plataforma = "youtube",
+          urlOriginal = "https://youtu.be/def456UVW00",
+          urlEmbed = "https://www.youtube.com/embed/def456UVW00?autoplay=0&rel=0",
+          esEnVivo = false,
+          notas = "",
+        ),
+        com.example.model.SermonItem(
+          id = "3",
+          titulo = "Caminando en Paz",
+          predicador = "Pastora Ana",
+          serie = "Casa de Paz",
+          fechaMillis = 2500L,
+          plataforma = "facebook",
+          urlOriginal = "https://fb.watch/xyz/",
+          urlEmbed = "https://www.facebook.com/plugins/video.php?href=test&show_text=false&width=560",
+          esEnVivo = false,
+          notas = "",
+        ),
+      )
+
+    val series = com.example.model.extractSeriesOptions(sermons)
+    assertEquals(listOf("Fundamentos", "Casa de Paz"), series)
+
+    val allArchived = com.example.model.filterArchivedSermons(sermons, "", null)
+    assertEquals(listOf("3", "2"), allArchived.map { it.id })
+
+    val byAccentInsensitive = com.example.model.filterArchivedSermons(sermons, "corazon jose", null)
+    assertEquals(listOf("2"), byAccentInsensitive.map { it.id })
+
+    val bySeries = com.example.model.filterArchivedSermons(sermons, "", "Casa de Paz")
+    assertEquals(listOf("3"), bySeries.map { it.id })
+
+    assertTrue(
+      com.example.model.AdminConfigFirestoreDto.DEFAULT_MASTER_PIN_6_DIGITS.matches(
+        Regex("^[0-9]{6}$")
+      )
+    )
+  }
+
+  @Test
+  fun githubReleaseParser_comparesTagVersionsAccurately() {
+    assertTrue(com.example.model.GitHubReleaseParser.isRemoteVersionNewer("v1.0.15", "1.0"))
+    assertTrue(com.example.model.GitHubReleaseParser.isRemoteVersionNewer("v1.0.15", "v1.0.2"))
+    assertTrue(com.example.model.GitHubReleaseParser.isRemoteVersionNewer("v2.0.0", "v1.9.99"))
+    assertTrue(!com.example.model.GitHubReleaseParser.isRemoteVersionNewer("v1.0.15", "v1.0.15"))
+    assertTrue(!com.example.model.GitHubReleaseParser.isRemoteVersionNewer("v1.0.2", "v1.0.15"))
+  }
 }

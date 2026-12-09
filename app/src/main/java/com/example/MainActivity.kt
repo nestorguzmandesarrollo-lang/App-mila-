@@ -38,6 +38,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -54,6 +55,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.auth.attemptAutoSignIn
@@ -66,6 +70,8 @@ import com.example.ui.ChurchViewModel
 import com.example.ui.MoodWordViewModel
 import com.example.ui.admin.AdminPanelScreen
 import com.example.ui.admin.AdminPinDialog
+import com.example.ui.admin.PredicasAdminScreen
+import com.example.ui.components.AppUpdateDialog
 import com.example.ui.components.ChurchEmblemImage
 import com.example.ui.screens.AvisosComunicadosScreen
 import com.example.ui.screens.CasasDePazScreen
@@ -78,11 +84,17 @@ import com.example.ui.screens.ReflexionDelDiaScreen
 import com.example.ui.screens.SemilleroScreen
 import com.example.ui.screens.ServicesScreen
 import com.example.ui.theme.CasaDePazTheme
+import com.google.firebase.FirebaseApp
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    runCatching {
+      if (FirebaseApp.getApps(this).isEmpty()) {
+        FirebaseApp.initializeApp(this)
+      }
+    }
     enableEdgeToEdge(
       statusBarStyle = SystemBarStyle.light(Color(0xFFF8F9FA).toArgb(), Color(0xFFF8F9FA).toArgb()),
       navigationBarStyle = SystemBarStyle.light(Color.White.toArgb(), Color.White.toArgb()),
@@ -102,17 +114,31 @@ fun CasaDePazApp(
   moodWordViewModel: MoodWordViewModel = viewModel(),
 ) {
   val context = LocalContext.current
+  val lifecycleOwner = LocalLifecycleOwner.current
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
   val moodUiState by moodWordViewModel.uiState.collectAsStateWithLifecycle()
   val destinations = AppDestination.entries
 
   LaunchedEffect(Unit) {
+    viewModel.checkForUpdates(manual = false)
     val credentialManager = CredentialManager.create(context)
     attemptAutoSignIn(context, credentialManager)
     viewModel.refreshAuthState()
   }
 
-  // Navegación por estado local persistente ante rotación (Inicio, Misión, Servicios, Ubicación, Biblia)
+  DisposableEffect(lifecycleOwner) {
+    val observer =
+      LifecycleEventObserver { _, event ->
+        if (event == Lifecycle.Event.ON_RESUME) {
+          viewModel.onAppResumedForUpdateInstall { intent ->
+            runCatching { context.startActivity(intent) }
+          }
+        }
+      }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+  }
+
   var currentDestination by rememberSaveable { mutableStateOf(AppDestination.INICIO) }
   val coroutineScope = rememberCoroutineScope()
   val snackbarHostState = remember { SnackbarHostState() }
@@ -169,6 +195,38 @@ fun CasaDePazApp(
           }
         }
       },
+    )
+    return
+  }
+
+  if (uiState.isPanelPastoralOpen) {
+    PredicasAdminScreen(
+      sermons = uiState.sermons,
+      prayerRequests = uiState.prayerRequests,
+      prayerRequestsError = uiState.prayerRequestsError,
+      ofrendasConfig = uiState.ofrendasConfig,
+      adminSession = uiState.adminSession,
+      adminConfig = uiState.adminConfig,
+      isSignedInWithGoogle = uiState.isSignedInWithGoogle,
+      currentUserEmail = uiState.currentUserEmail,
+      isMutating = uiState.isMutatingSermon,
+      onGoogleAuthChanged = viewModel::refreshAuthState,
+      onCreatePredica = viewModel::createSermon,
+      onToggleLive = viewModel::toggleSermonLive,
+      onUpdatePredica = viewModel::updateSermonDetails,
+      onDeletePredica = viewModel::deleteSermon,
+      onDeletePrayerRequest = viewModel::deletePrayerRequest,
+      onSaveOfrendasConfig = viewModel::saveOfrendasConfig,
+      onSaveAdminAccessConfig = viewModel::saveAdminAccessConfig,
+      onOpenGeneralChurchAdmin = viewModel::openAdminPanel,
+      onSignOutAdmin = {
+        viewModel.signOutAdminSession {
+          coroutineScope.launch {
+            snackbarHostState.showSnackbar("Sesión de administrador cerrada")
+          }
+        }
+      },
+      onClose = viewModel::closePanelPastoral,
     )
     return
   }
@@ -320,9 +378,16 @@ fun CasaDePazApp(
               onOpenAvisos = viewModel::openAvisos,
               onOpenEstadoAnimo = viewModel::openEstadoAnimo,
               onOpenReflexionDelDia = viewModel::openReflexionDelDia,
-              onRequestAdminAccess = viewModel::openAdminPinDialog,
+              onRequestAdminAccess = viewModel::openAdminAuthOrPastoralPanel,
+              onCheckForUpdates = {
+                viewModel.checkForUpdates(manual = true) { message ->
+                  coroutineScope.launch { snackbarHostState.showSnackbar(message) }
+                }
+              },
               onSelectFilter = viewModel::selectScheduleFilter,
               onToggleExpand = viewModel::toggleScheduleExpanded,
+              onGoogleAuthSuccess = viewModel::refreshAuthState,
+              onSubmitPrayerRequest = viewModel::submitPrayerRequest,
               onShowMessage = { message ->
                 coroutineScope.launch { snackbarHostState.showSnackbar(message) }
               },
@@ -396,13 +461,20 @@ fun CasaDePazApp(
             onOpenAvisos = viewModel::openAvisos,
             onOpenEstadoAnimo = viewModel::openEstadoAnimo,
             onOpenReflexionDelDia = viewModel::openReflexionDelDia,
-            onRequestAdminAccess = viewModel::openAdminPinDialog,
-            onSelectFilter = viewModel::selectScheduleFilter,
-            onToggleExpand = viewModel::toggleScheduleExpanded,
-            onShowMessage = { message ->
-              coroutineScope.launch { snackbarHostState.showSnackbar(message) }
-            },
-          )
+              onRequestAdminAccess = viewModel::openAdminAuthOrPastoralPanel,
+              onCheckForUpdates = {
+                viewModel.checkForUpdates(manual = true) { message ->
+                  coroutineScope.launch { snackbarHostState.showSnackbar(message) }
+                }
+              },
+              onSelectFilter = viewModel::selectScheduleFilter,
+              onToggleExpand = viewModel::toggleScheduleExpanded,
+              onGoogleAuthSuccess = viewModel::refreshAuthState,
+              onSubmitPrayerRequest = viewModel::submitPrayerRequest,
+              onShowMessage = { message ->
+                coroutineScope.launch { snackbarHostState.showSnackbar(message) }
+              },
+            )
         }
       }
     }
@@ -411,10 +483,41 @@ fun CasaDePazApp(
   if (uiState.isPinDialogVisible) {
     AdminPinDialog(
       errorMessage = uiState.pinError,
+      isSignedInWithGoogle = uiState.isSignedInWithGoogle,
+      currentUserEmail = uiState.currentUserEmail,
+      isVerifying = uiState.isVerifyingAdminAuth,
+      onGoogleAdminAuthSuccess = viewModel::verifyAdminGoogleSignIn,
       onDismiss = viewModel::dismissAdminPinDialog,
       onSubmitPin = viewModel::verifyAdminPin,
     )
   }
+
+  AppUpdateDialog(
+    state = uiState.updateDialogState,
+    onStartDownload = {
+      viewModel.startUpdateDownload { intent ->
+        runCatching { context.startActivity(intent) }
+          .onFailure {
+            coroutineScope.launch {
+              snackbarHostState.showSnackbar("No se pudo abrir el instalador de Android.")
+            }
+          }
+      }
+    },
+    onCancelDownload = viewModel::cancelUpdateDownload,
+    onOpenInstallPermissionSettings = {
+      viewModel.openUnknownAppSourcesSettings { intent ->
+        runCatching { context.startActivity(intent) }
+      }
+    },
+    onRetryInstallApk = {
+      viewModel.retryInstallDownloadedApk { intent ->
+        runCatching { context.startActivity(intent) }
+      }
+    },
+    onMarkAlreadyInstalled = viewModel::markCurrentUpdateAlreadyInstalled,
+    onDismiss = viewModel::dismissUpdateDialog,
+  )
 }
 
 @Composable
@@ -430,8 +533,11 @@ private fun CasaDePazScreenSwitch(
   onOpenEstadoAnimo: () -> Unit,
   onOpenReflexionDelDia: () -> Unit,
   onRequestAdminAccess: () -> Unit,
+  onCheckForUpdates: () -> Unit,
   onSelectFilter: (ScheduleFilter) -> Unit,
   onToggleExpand: (String) -> Unit,
+  onGoogleAuthSuccess: () -> Unit,
+  onSubmitPrayerRequest: (String, String, String, (Boolean, String) -> Unit) -> Unit,
   onShowMessage: (String) -> Unit,
 ) {
   Crossfade(
@@ -448,6 +554,10 @@ private fun CasaDePazScreenSwitch(
           comunicado = uiState.comunicado,
           todayReflection = uiState.todayReflection,
           isCloudSyncActive = uiState.isCloudSyncActive,
+          isAdminAuthenticated = uiState.adminSession.isAdminAuthenticated,
+          currentAppVersionLabel = uiState.currentAppVersionLabel,
+          isCheckingForUpdate = uiState.isCheckingForUpdate,
+          onCheckForUpdates = onCheckForUpdates,
           onNavigate = onNavigate,
           onOpenPlanSalvacion = onOpenPlanSalvacion,
           onOpenCasasDePaz = onOpenCasasDePaz,
@@ -469,8 +579,18 @@ private fun CasaDePazScreenSwitch(
           selectedFilter = uiState.selectedFilter,
           expandedScheduleId = uiState.expandedScheduleId,
           todayDayOfWeek = uiState.todayDayOfWeek,
+          sermons = uiState.sermons,
+          ofrendasConfig = uiState.ofrendasConfig,
+          isSignedInWithGoogle = uiState.isSignedInWithGoogle,
+          isSermonsSyncActive = uiState.isSermonsSyncActive,
+          sermonsSyncError = uiState.sermonsSyncError,
+          isSubmittingPrayer = uiState.isSubmittingPrayer,
+          isAdminAuthenticated = uiState.adminSession.isAdminAuthenticated,
           onSelectFilter = onSelectFilter,
           onToggleExpand = onToggleExpand,
+          onGoogleAuthSuccess = onGoogleAuthSuccess,
+          onOpenSermonAdmin = onRequestAdminAccess,
+          onSubmitPrayerRequest = onSubmitPrayerRequest,
         )
       AppDestination.UBICACION ->
         LocationScreen(

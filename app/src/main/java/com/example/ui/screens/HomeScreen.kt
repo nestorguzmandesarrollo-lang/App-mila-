@@ -42,6 +42,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -79,6 +80,10 @@ fun HomeScreen(
   comunicado: ComunicadoUi,
   todayReflection: DailyReflection,
   isCloudSyncActive: Boolean,
+  isAdminAuthenticated: Boolean = false,
+  currentAppVersionLabel: String = "1.0",
+  isCheckingForUpdate: Boolean = false,
+  onCheckForUpdates: () -> Unit = {},
   onNavigate: (AppDestination) -> Unit,
   onOpenPlanSalvacion: () -> Unit,
   onOpenCasasDePaz: () -> Unit,
@@ -284,8 +289,8 @@ fun HomeScreen(
         )
 
         HomeNavigationCard(
-          title = "Servicios y Discipulados",
-          subtitle = "Horarios semanales de Lunes a Domingo",
+          title = "Servicios y Prédicas",
+          subtitle = "Transmisiones en vivo, videoteca y horarios",
           icon = Icons.Filled.CalendarMonth,
           testTag = "home_card_servicios",
           onClick = { onNavigate(AppDestination.SERVICIOS) },
@@ -321,6 +326,47 @@ fun HomeScreen(
           icon = Icons.Filled.LocationOn,
           testTag = "home_card_ubicacion",
           onClick = { onNavigate(AppDestination.UBICACION) },
+        )
+      }
+
+      Spacer(modifier = Modifier.height(18.dp))
+
+      TextButton(
+        onClick = onCheckForUpdates,
+        enabled = !isCheckingForUpdate,
+        modifier = Modifier.testTag("home_check_updates_button"),
+      ) {
+        Text(
+          text =
+            if (isCheckingForUpdate) "🔄 Buscando actualizaciones..."
+            else "🔄 Buscar actualizaciones",
+          style = MaterialTheme.typography.labelMedium,
+          color = MaterialTheme.colorScheme.primary,
+          fontWeight = FontWeight.SemiBold,
+        )
+      }
+
+      Text(
+        text = "Versión instalada: $currentAppVersionLabel",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+
+      Spacer(modifier = Modifier.height(4.dp))
+
+      TextButton(
+        onClick = onRequestAdminAccess,
+        modifier = Modifier.testTag("home_pastoral_admin_button"),
+      ) {
+        Text(
+          text =
+            if (isAdminAuthenticated) "🔓 Panel Pastoral (Sesión Admin Activa)"
+            else "🔒 Acceso Pastoral / Admin",
+          style = MaterialTheme.typography.labelMedium,
+          color =
+            if (isAdminAuthenticated) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.onSurfaceVariant,
+          fontWeight = FontWeight.SemiBold,
         )
       }
 

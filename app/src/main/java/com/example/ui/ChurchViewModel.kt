@@ -1,12 +1,20 @@
 package com.example.ui
 
 import android.app.Application
+import android.content.Intent
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.auth.authStateFlow
+import com.example.data.AppUpdateRepository
 import com.example.data.ChurchContentRepository
 import com.example.data.ComunicadoRepository
+import com.example.data.SermonRepository
+import com.example.data.UpdateCheckResult
+import com.example.model.AdminConfigData
+import com.example.model.AdminSessionState
 import com.example.model.AppDestination
+import com.example.model.AppUpdateDialogState
 import com.example.model.ChurchContentConfig
 import com.example.model.ChurchData
 import com.example.model.ComunicadoUi
@@ -14,8 +22,11 @@ import com.example.model.DailyReflection
 import com.example.model.DailyReflectionCatalog
 import com.example.model.FeaturedEventConfig
 import com.example.model.LocationConfig
+import com.example.model.OfrendasConfig
+import com.example.model.PrayerRequestItem
 import com.example.model.ScheduleFilter
 import com.example.model.ScheduleItem
+import com.example.model.SermonItem
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.auth
@@ -45,15 +56,30 @@ data class ChurchUiState(
   val isCloudSyncActive: Boolean = false,
   val cloudSyncError: String? = null,
   val isPublishingComunicado: Boolean = false,
+  val sermons: List<SermonItem> = emptyList(),
+  val ofrendasConfig: OfrendasConfig = OfrendasConfig(),
+  val isSermonsSyncActive: Boolean = false,
+  val sermonsSyncError: String? = null,
+  val isMutatingSermon: Boolean = false,
+  val isSubmittingPrayer: Boolean = false,
+  val prayerRequests: List<PrayerRequestItem> = emptyList(),
+  val prayerRequestsError: String? = null,
+  val adminSession: AdminSessionState = AdminSessionState(),
+  val adminConfig: AdminConfigData = AdminConfigData(),
+  val isVerifyingAdminAuth: Boolean = false,
   val isPinDialogVisible: Boolean = false,
   val pinError: String? = null,
   val isAdminPanelOpen: Boolean = false,
+  val isPanelPastoralOpen: Boolean = false,
   val isPlanSalvacionOpen: Boolean = false,
   val isCasasDePazOpen: Boolean = false,
   val isSemilleroOpen: Boolean = false,
   val isAvisosOpen: Boolean = false,
   val isEstadoAnimoOpen: Boolean = false,
   val isReflexionDelDiaOpen: Boolean = false,
+  val currentAppVersionLabel: String = BuildConfig.VERSION_NAME,
+  val isCheckingForUpdate: Boolean = false,
+  val updateDialogState: AppUpdateDialogState = AppUpdateDialogState.Hidden,
 ) {
   val todayReflection: DailyReflection
     get() = DailyReflectionCatalog.reflectionForOffset(0)
@@ -76,11 +102,6 @@ data class ChurchUiState(
           }
       }
 
-  /**
-   * Evento mostrado en la tarjeta roja destacada de Inicio.
-   * Si el administrador configuró un evento personalizado, se muestra ese;
-   * de lo contrario, se calcula automáticamente el evento del día actual.
-   */
   val activeFeaturedDisplay: FeaturedEventDisplay
     get() {
       val custom = contentConfig.featuredEvent
@@ -114,14 +135,28 @@ private sealed interface ComunicadoSyncEvent {
   data class Error(val message: String) : ComunicadoSyncEvent
 }
 
+private sealed interface SermonsSyncEvent {
+  data class Synced(val items: List<SermonItem>) : SermonsSyncEvent
+  data class Error(val message: String) : SermonsSyncEvent
+}
+
+private sealed interface PrayerSyncEvent {
+  data class Synced(val items: List<PrayerRequestItem>) : PrayerSyncEvent
+  data class Error(val message: String) : PrayerSyncEvent
+}
+
 class ChurchViewModel(application: Application) : AndroidViewModel(application) {
   private val repository = ChurchContentRepository(application.applicationContext)
   private val comunicadoRepository = ComunicadoRepository(application.applicationContext)
+  private val sermonRepository = SermonRepository(application.applicationContext)
+  private val updateRepository = AppUpdateRepository(application.applicationContext)
 
   private val _uiState = MutableStateFlow(ChurchUiState())
   val uiState: StateFlow<ChurchUiState> = _uiState.asStateFlow()
 
   private var authObserverJob: Job? = null
+  private var prayerObserverJob: Job? = null
+  private var updateDownloadJob: Job? = null
 
   init {
     viewModelScope.launch {
@@ -129,10 +164,31 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(contentConfig = savedConfig) }
       }
     }
-    observeAuthAndComunicado()
+    viewModelScope.launch {
+      updateRepository.observeCurrentVersionLabel().collect { versionLabel ->
+        _uiState.update { it.copy(currentAppVersionLabel = versionLabel) }
+      }
+    }
+    viewModelScope.launch {
+      sermonRepository.observeOfrendasConfig().collect { ofrendas ->
+        _uiState.update { it.copy(ofrendasConfig = ofrendas) }
+      }
+    }
+    viewModelScope.launch {
+      sermonRepository.observeAdminSession().collect { session ->
+        _uiState.update { it.copy(adminSession = session) }
+        if (session.isAdminAuthenticated) {
+          observePrayerRequestsIfAuthorized()
+        } else {
+          prayerObserverJob?.cancel()
+          _uiState.update { it.copy(prayerRequests = emptyList(), prayerRequestsError = null) }
+        }
+      }
+    }
+    observeAuthAndCloudCollections()
   }
 
-  private fun observeAuthAndComunicado() {
+  private fun observeAuthAndCloudCollections() {
     authObserverJob?.cancel()
     authObserverJob =
       viewModelScope.launch {
@@ -141,6 +197,18 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
             _uiState.update { state ->
               if (!state.isCloudSyncActive || !state.comunicado.isFromCloud) {
                 state.copy(comunicado = local)
+              } else {
+                state
+              }
+            }
+          }
+        }
+
+        launch {
+          sermonRepository.observeLocalSermons().collect { localSermons ->
+            _uiState.update { state ->
+              if (!state.isSermonsSyncActive || state.sermons.isEmpty()) {
+                state.copy(sermons = localSermons)
               } else {
                 state
               }
@@ -167,55 +235,147 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
                   isSignedInWithGoogle = user != null,
                   currentUserEmail = user?.email,
                   cloudSyncError = null,
+                  sermonsSyncError = null,
                 )
               }
               if (user == null) {
-                _uiState.update { it.copy(isCloudSyncActive = false) }
+                _uiState.update {
+                  it.copy(
+                    isCloudSyncActive = false,
+                    isSermonsSyncActive = false,
+                  )
+                }
+                prayerObserverJob?.cancel()
               } else {
-                comunicadoRepository
-                  .observeCloudComunicado()
-                  .map<ComunicadoUi?, ComunicadoSyncEvent> { cloud ->
-                    ComunicadoSyncEvent.Synced(cloud)
-                  }
-                  .catch { error ->
-                    val firestoreError =
-                      generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val rootError = firestoreError ?: error
-                    emit(
-                      ComunicadoSyncEvent.Error(
-                        rootError.localizedMessage ?: "No se pudo sincronizar con la nube"
+                launch {
+                  val adminConfig = sermonRepository.fetchAdminConfig()
+                  _uiState.update { it.copy(adminConfig = adminConfig) }
+                }
+                if (_uiState.value.adminSession.isAdminAuthenticated) {
+                  observePrayerRequestsIfAuthorized()
+                }
+
+                launch {
+                  comunicadoRepository
+                    .observeCloudComunicado()
+                    .map<ComunicadoUi?, ComunicadoSyncEvent> { cloud ->
+                      ComunicadoSyncEvent.Synced(cloud)
+                    }
+                    .catch { error ->
+                      val firestoreError = unwrapFirestoreException(error)
+                      if (firestoreError == null && error is CancellationException) throw error
+                      val rootError = firestoreError ?: error
+                      emit(
+                        ComunicadoSyncEvent.Error(
+                          rootError.localizedMessage ?: "No se pudo sincronizar con la nube"
+                        )
                       )
-                    )
-                  }
-                  .collect { event ->
-                    when (event) {
-                      is ComunicadoSyncEvent.Synced -> {
-                        _uiState.update { state ->
-                          state.copy(
-                            comunicado = event.comunicado ?: state.comunicado,
-                            isCloudSyncActive = true,
-                            cloudSyncError = null,
-                          )
+                    }
+                    .collect { event ->
+                      when (event) {
+                        is ComunicadoSyncEvent.Synced -> {
+                          _uiState.update { state ->
+                            state.copy(
+                              comunicado = event.comunicado ?: state.comunicado,
+                              isCloudSyncActive = true,
+                              cloudSyncError = null,
+                            )
+                          }
                         }
-                      }
-                      is ComunicadoSyncEvent.Error -> {
-                        _uiState.update { state ->
-                          state.copy(
-                            isCloudSyncActive = false,
-                            cloudSyncError = event.message,
-                          )
+                        is ComunicadoSyncEvent.Error -> {
+                          _uiState.update { state ->
+                            state.copy(
+                              isCloudSyncActive = false,
+                              cloudSyncError = event.message,
+                            )
+                          }
                         }
                       }
                     }
-                  }
+                }
+
+                launch {
+                  sermonRepository
+                    .observeCloudSermons()
+                    .map<List<SermonItem>, SermonsSyncEvent> { items ->
+                      SermonsSyncEvent.Synced(items)
+                    }
+                    .catch { error ->
+                      val firestoreError = unwrapFirestoreException(error)
+                      if (firestoreError == null && error is CancellationException) throw error
+                      val rootError = firestoreError ?: error
+                      emit(
+                        SermonsSyncEvent.Error(
+                          rootError.localizedMessage ?: "No se pudieron sincronizar las prédicas"
+                        )
+                      )
+                    }
+                    .collect { event ->
+                      when (event) {
+                        is SermonsSyncEvent.Synced -> {
+                          _uiState.update { state ->
+                            state.copy(
+                              sermons = event.items,
+                              isSermonsSyncActive = true,
+                              sermonsSyncError = null,
+                            )
+                          }
+                        }
+                        is SermonsSyncEvent.Error -> {
+                          _uiState.update { state ->
+                            state.copy(
+                              isSermonsSyncActive = false,
+                              sermonsSyncError = event.message,
+                            )
+                          }
+                        }
+                      }
+                    }
+                }
               }
             }
         }
       }
   }
+
+  private fun observePrayerRequestsIfAuthorized() {
+    prayerObserverJob?.cancel()
+    prayerObserverJob =
+      viewModelScope.launch {
+        sermonRepository
+          .observeAllPrayerRequests()
+          .map<List<PrayerRequestItem>, PrayerSyncEvent> { PrayerSyncEvent.Synced(it) }
+          .catch { error ->
+            val firestoreError = unwrapFirestoreException(error)
+            if (firestoreError == null && error is CancellationException) throw error
+            val rootError = firestoreError ?: error
+            val msg =
+              if (rootError is FirebaseFirestoreException &&
+                rootError.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
+              ) {
+                "Conecta un correo autorizado en Firebase para leer peticiones de oración."
+              } else {
+                rootError.localizedMessage ?: "Sin conexión a peticiones de oración."
+              }
+            emit(PrayerSyncEvent.Error(msg))
+          }
+          .collect { event ->
+            when (event) {
+              is PrayerSyncEvent.Synced ->
+                _uiState.update {
+                  it.copy(prayerRequests = event.items, prayerRequestsError = null)
+                }
+              is PrayerSyncEvent.Error ->
+                _uiState.update { it.copy(prayerRequestsError = event.message) }
+            }
+          }
+      }
+  }
+
+  private fun unwrapFirestoreException(error: Throwable): FirebaseFirestoreException? =
+    generateSequence(error) { it.cause }
+      .filterIsInstance<FirebaseFirestoreException>()
+      .firstOrNull()
 
   fun refreshAuthState() {
     val user =
@@ -246,8 +406,16 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
     }
   }
 
+  fun openAdminAuthOrPastoralPanel() {
+    if (_uiState.value.adminSession.isAdminAuthenticated) {
+      openPanelPastoral()
+    } else {
+      _uiState.update { it.copy(isPinDialogVisible = true, pinError = null) }
+    }
+  }
+
   fun openAdminPinDialog() {
-    _uiState.update { it.copy(isPinDialogVisible = true, pinError = null) }
+    openAdminAuthOrPastoralPanel()
   }
 
   fun dismissAdminPinDialog() {
@@ -255,13 +423,95 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
   }
 
   fun verifyAdminPin(pin: String) {
-    if (pin.trim() == ChurchData.ADMIN_DEFAULT_PIN) {
-      _uiState.update {
-        it.copy(isPinDialogVisible = false, pinError = null, isAdminPanelOpen = true)
-      }
-    } else {
-      _uiState.update { it.copy(pinError = "Clave incorrecta. Intenta nuevamente.") }
+    if (_uiState.value.isVerifyingAdminAuth) return
+    viewModelScope.launch {
+      _uiState.update { it.copy(isVerifyingAdminAuth = true, pinError = null) }
+      val result = sermonRepository.verifyAdminMasterPin(pin)
+      result.fold(
+        onSuccess = { session ->
+          _uiState.update {
+            it.copy(
+              isVerifyingAdminAuth = false,
+              isPinDialogVisible = false,
+              pinError = null,
+              adminSession = session,
+              isPanelPastoralOpen = true,
+            )
+          }
+          observePrayerRequestsIfAuthorized()
+        },
+        onFailure = { err ->
+          _uiState.update {
+            it.copy(
+              isVerifyingAdminAuth = false,
+              pinError = err.localizedMessage ?: "PIN maestro incorrecto.",
+            )
+          }
+        },
+      )
     }
+  }
+
+  fun verifyAdminGoogleSignIn() {
+    refreshAuthState()
+    viewModelScope.launch {
+      _uiState.update { it.copy(isVerifyingAdminAuth = true, pinError = null) }
+      val result = sermonRepository.verifyCurrentGoogleUserAsAdmin()
+      result.fold(
+        onSuccess = { session ->
+          val config = sermonRepository.fetchAdminConfig()
+          _uiState.update {
+            it.copy(
+              isVerifyingAdminAuth = false,
+              isPinDialogVisible = false,
+              pinError = null,
+              adminSession = session,
+              adminConfig = config,
+              isPanelPastoralOpen = true,
+            )
+          }
+          observePrayerRequestsIfAuthorized()
+        },
+        onFailure = { err ->
+          _uiState.update {
+            it.copy(
+              isVerifyingAdminAuth = false,
+              pinError = err.localizedMessage ?: "Correo no autorizado para Panel Pastoral.",
+            )
+          }
+        },
+      )
+    }
+  }
+
+  fun signOutAdminSession(onCompleted: () -> Unit = {}) {
+    viewModelScope.launch {
+      sermonRepository.clearAdminSession()
+      prayerObserverJob?.cancel()
+      _uiState.update {
+        it.copy(
+          adminSession = AdminSessionState(isAdminAuthenticated = false),
+          isPanelPastoralOpen = false,
+          isAdminPanelOpen = false,
+          prayerRequests = emptyList(),
+          prayerRequestsError = null,
+        )
+      }
+      onCompleted()
+    }
+  }
+
+  fun openPanelPastoral() {
+    _uiState.update { it.copy(isPanelPastoralOpen = true) }
+    observePrayerRequestsIfAuthorized()
+  }
+
+  fun closePanelPastoral() {
+    _uiState.update { it.copy(isPanelPastoralOpen = false) }
+  }
+
+  fun openAdminPanel() {
+    _uiState.update { it.copy(isAdminPanelOpen = true) }
   }
 
   fun closeAdminPanel() {
@@ -316,6 +566,184 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
     _uiState.update { it.copy(isReflexionDelDiaOpen = false) }
   }
 
+  fun createSermon(
+    titulo: String,
+    predicador: String,
+    serie: String,
+    urlOriginal: String,
+    notas: String,
+    esEnVivo: Boolean,
+    onResult: (Boolean, String) -> Unit,
+  ) {
+    if (_uiState.value.isMutatingSermon) return
+    viewModelScope.launch {
+      _uiState.update { it.copy(isMutatingSermon = true) }
+      val result =
+        sermonRepository.createSermon(
+          titulo = titulo,
+          predicador = predicador,
+          serie = serie,
+          urlOriginal = urlOriginal,
+          notas = notas,
+          esEnVivo = esEnVivo,
+        )
+      result.fold(
+        onSuccess = { created ->
+          _uiState.update { state ->
+            val merged = (listOf(created) + state.sermons.filterNot { it.id == created.id })
+            state.copy(isMutatingSermon = false, sermons = merged)
+          }
+          onResult(
+            true,
+            if (esEnVivo) "Transmisión en vivo publicada." else "Prédica guardada en la videoteca.",
+          )
+        },
+        onFailure = { err ->
+          _uiState.update { it.copy(isMutatingSermon = false) }
+          onResult(false, mapFirestoreWriteError(err, "No se pudo guardar la prédica."))
+        },
+      )
+    }
+  }
+
+  fun toggleSermonLive(
+    sermonId: String,
+    esEnVivo: Boolean,
+    onResult: (Boolean, String) -> Unit,
+  ) {
+    viewModelScope.launch {
+      val result = sermonRepository.toggleLiveStatus(sermonId = sermonId, esEnVivo = esEnVivo)
+      result.fold(
+        onSuccess = {
+          onResult(
+            true,
+            if (esEnVivo) "Transmisión marcada EN VIVO."
+            else "Transmisión finalizada y movida a la videoteca.",
+          )
+        },
+        onFailure = { err ->
+          onResult(false, mapFirestoreWriteError(err, "No se pudo cambiar el estado En Vivo."))
+        },
+      )
+    }
+  }
+
+  fun updateSermonDetails(
+    sermonId: String,
+    titulo: String,
+    predicador: String,
+    serie: String,
+    urlOriginal: String,
+    notas: String,
+    onResult: (Boolean, String) -> Unit,
+  ) {
+    if (_uiState.value.isMutatingSermon) return
+    viewModelScope.launch {
+      _uiState.update { it.copy(isMutatingSermon = true) }
+      val result =
+        sermonRepository.updateSermonDetails(
+          sermonId = sermonId,
+          titulo = titulo,
+          predicador = predicador,
+          serie = serie,
+          urlOriginal = urlOriginal,
+          notas = notas,
+        )
+      result.fold(
+        onSuccess = {
+          _uiState.update { it.copy(isMutatingSermon = false) }
+          onResult(true, "Notas y detalles actualizados correctamente.")
+        },
+        onFailure = { err ->
+          _uiState.update { it.copy(isMutatingSermon = false) }
+          onResult(false, mapFirestoreWriteError(err, "No se pudieron actualizar los cambios."))
+        },
+      )
+    }
+  }
+
+  fun deleteSermon(sermonId: String, onResult: (Boolean, String) -> Unit) {
+    viewModelScope.launch {
+      val result = sermonRepository.deleteSermon(sermonId)
+      result.fold(
+        onSuccess = { onResult(true, "Prédica eliminada.") },
+        onFailure = { err ->
+          onResult(false, mapFirestoreWriteError(err, "No se pudo eliminar la prédica."))
+        },
+      )
+    }
+  }
+
+  fun deletePrayerRequest(peticionId: String, onResult: (Boolean, String) -> Unit) {
+    viewModelScope.launch {
+      val result = sermonRepository.deletePrayerRequest(peticionId)
+      result.fold(
+        onSuccess = { onResult(true, "Petición atendida y archivada.") },
+        onFailure = { err ->
+          onResult(false, mapFirestoreWriteError(err, "No se pudo eliminar la petición."))
+        },
+      )
+    }
+  }
+
+  fun saveOfrendasConfig(config: OfrendasConfig, onCompleted: () -> Unit) {
+    viewModelScope.launch {
+      sermonRepository.saveOfrendasConfig(config)
+      _uiState.update { it.copy(ofrendasConfig = config) }
+      onCompleted()
+    }
+  }
+
+  fun saveAdminAccessConfig(
+    pinMaestro: String,
+    correosAutorizados: List<String>,
+    onResult: (Boolean, String) -> Unit,
+  ) {
+    viewModelScope.launch {
+      val result = sermonRepository.saveAdminConfig(pinMaestro, correosAutorizados)
+      result.fold(
+        onSuccess = {
+          _uiState.update {
+            it.copy(
+              adminConfig =
+                AdminConfigData(
+                  pinMaestro = pinMaestro.trim(),
+                  correosAutorizados = correosAutorizados,
+                )
+            )
+          }
+          onResult(true, "Configuración de acceso pastoral guardada.")
+        },
+        onFailure = { err ->
+          onResult(false, mapFirestoreWriteError(err, "No se pudo guardar la configuración pastoral."))
+        },
+      )
+    }
+  }
+
+  fun submitPrayerRequest(
+    nombre: String,
+    mensaje: String,
+    sermonTitulo: String,
+    onResult: (Boolean, String) -> Unit,
+  ) {
+    if (_uiState.value.isSubmittingPrayer) return
+    viewModelScope.launch {
+      _uiState.update { it.copy(isSubmittingPrayer = true) }
+      val result = sermonRepository.submitPrayerRequest(nombre, mensaje, sermonTitulo)
+      result.fold(
+        onSuccess = {
+          _uiState.update { it.copy(isSubmittingPrayer = false) }
+          onResult(true, "Tu petición de oración fue enviada al equipo pastoral.")
+        },
+        onFailure = { err ->
+          _uiState.update { it.copy(isSubmittingPrayer = false) }
+          onResult(false, mapFirestoreWriteError(err, "No se pudo enviar tu petición de oración."))
+        },
+      )
+    }
+  }
+
   fun publishComunicado(
     titulo: String,
     contenido: String,
@@ -346,14 +774,7 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
         },
         onFailure = { err ->
           _uiState.update { it.copy(isPublishingComunicado = false) }
-          val message =
-            when {
-              err is FirebaseFirestoreException &&
-                err.code == FirebaseFirestoreException.Code.PERMISSION_DENIED ->
-                "Tu cuenta actual de Google no tiene permisos de administrador en Firestore."
-              else -> err.localizedMessage ?: "No se pudo publicar el comunicado."
-            }
-          onError(message)
+          onError(mapFirestoreWriteError(err, "No se pudo publicar el comunicado."))
         },
       )
     }
@@ -384,4 +805,202 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
       onCompleted()
     }
   }
+
+  fun checkForUpdates(
+    manual: Boolean,
+    onFeedbackMessage: (String) -> Unit = {},
+  ) {
+    if (_uiState.value.isCheckingForUpdate ||
+      _uiState.value.updateDialogState is AppUpdateDialogState.Downloading
+    ) {
+      return
+    }
+    viewModelScope.launch {
+      _uiState.update { it.copy(isCheckingForUpdate = true) }
+      when (val result = updateRepository.checkForUpdate(ignoreSkipped = manual)) {
+        is UpdateCheckResult.UpdateAvailable -> {
+          _uiState.update {
+            it.copy(
+              isCheckingForUpdate = false,
+              currentAppVersionLabel = result.currentVersionLabel,
+              updateDialogState =
+                AppUpdateDialogState.UpdateAvailable(
+                  release = result.release,
+                  currentVersionLabel = result.currentVersionLabel,
+                ),
+            )
+          }
+        }
+        is UpdateCheckResult.UpToDate -> {
+          _uiState.update {
+            it.copy(
+              isCheckingForUpdate = false,
+              currentAppVersionLabel = result.currentVersionLabel,
+            )
+          }
+          if (manual) {
+            onFeedbackMessage("Tu app está actualizada (${result.currentVersionLabel}).")
+          }
+        }
+        is UpdateCheckResult.Error -> {
+          _uiState.update { it.copy(isCheckingForUpdate = false) }
+          if (manual) {
+            onFeedbackMessage(result.message)
+          }
+        }
+      }
+    }
+  }
+
+  fun startUpdateDownload(onLaunchIntent: (Intent) -> Unit) {
+    val release =
+      when (val dialog = _uiState.value.updateDialogState) {
+        is AppUpdateDialogState.UpdateAvailable -> dialog.release
+        is AppUpdateDialogState.Error -> dialog.release
+        else -> null
+      } ?: return
+
+    updateDownloadJob?.cancel()
+    updateDownloadJob =
+      viewModelScope.launch {
+        _uiState.update {
+          it.copy(
+            updateDialogState =
+              AppUpdateDialogState.Downloading(
+                release = release,
+                progress = 0f,
+                percent = 0,
+                downloadedBytes = 0L,
+                totalBytes = release.apkSizeBytes,
+              )
+          )
+        }
+
+        val downloadResult =
+          updateRepository.downloadApk(release) { progress, percent, downloadedBytes, totalBytes ->
+            _uiState.update {
+              it.copy(
+                updateDialogState =
+                  AppUpdateDialogState.Downloading(
+                    release = release,
+                    progress = progress,
+                    percent = percent,
+                    downloadedBytes = downloadedBytes,
+                    totalBytes = totalBytes,
+                  )
+              )
+            }
+          }
+
+        downloadResult.fold(
+          onSuccess = { apkFile ->
+            if (updateRepository.canRequestPackageInstalls()) {
+              updateRepository.recordPendingInstallation(release.tagName)
+              _uiState.update {
+                it.copy(updateDialogState = AppUpdateDialogState.ReadyToInstall(release))
+              }
+              onLaunchIntent(updateRepository.createInstallApkIntent(apkFile))
+            } else {
+              _uiState.update {
+                it.copy(updateDialogState = AppUpdateDialogState.NeedsInstallPermission(release))
+              }
+              onLaunchIntent(updateRepository.createManageUnknownAppSourcesIntent())
+            }
+          },
+          onFailure = { err ->
+            _uiState.update {
+              it.copy(
+                updateDialogState =
+                  AppUpdateDialogState.Error(
+                    release = release,
+                    message = err.localizedMessage ?: "Error al descargar la actualización.",
+                  )
+              )
+            }
+          },
+        )
+      }
+  }
+
+  fun cancelUpdateDownload() {
+    updateDownloadJob?.cancel()
+    updateDownloadJob = null
+    _uiState.update { it.copy(updateDialogState = AppUpdateDialogState.Hidden) }
+  }
+
+  fun openUnknownAppSourcesSettings(onLaunchIntent: (Intent) -> Unit) {
+    onLaunchIntent(updateRepository.createManageUnknownAppSourcesIntent())
+  }
+
+  fun retryInstallDownloadedApk(onLaunchIntent: (Intent) -> Unit) {
+    val release =
+      when (val dialog = _uiState.value.updateDialogState) {
+        is AppUpdateDialogState.NeedsInstallPermission -> dialog.release
+        is AppUpdateDialogState.ReadyToInstall -> dialog.release
+        else -> null
+      } ?: return
+
+    val apkFile = updateRepository.targetApkFile
+    if (!apkFile.exists() || apkFile.length() <= 0L) {
+      _uiState.update {
+        it.copy(
+          updateDialogState =
+            AppUpdateDialogState.Error(
+              release = release,
+              message = "El archivo APK ya no está en caché. Pulsa Reintentar.",
+            )
+        )
+      }
+      return
+    }
+
+    if (updateRepository.canRequestPackageInstalls()) {
+      viewModelScope.launch {
+        updateRepository.recordPendingInstallation(release.tagName)
+        _uiState.update {
+          it.copy(updateDialogState = AppUpdateDialogState.ReadyToInstall(release))
+        }
+        onLaunchIntent(updateRepository.createInstallApkIntent(apkFile))
+      }
+    } else {
+      _uiState.update {
+        it.copy(updateDialogState = AppUpdateDialogState.NeedsInstallPermission(release))
+      }
+      onLaunchIntent(updateRepository.createManageUnknownAppSourcesIntent())
+    }
+  }
+
+  fun onAppResumedForUpdateInstall(onLaunchIntent: (Intent) -> Unit) {
+    val state = _uiState.value.updateDialogState
+    if (state is AppUpdateDialogState.NeedsInstallPermission &&
+      updateRepository.canRequestPackageInstalls()
+    ) {
+      retryInstallDownloadedApk(onLaunchIntent)
+    } else {
+      viewModelScope.launch { updateRepository.reconcilePendingInstallIfUpdated() }
+    }
+  }
+
+  fun markCurrentUpdateAlreadyInstalled() {
+    val release =
+      (_uiState.value.updateDialogState as? AppUpdateDialogState.UpdateAvailable)?.release ?: return
+    viewModelScope.launch {
+      updateRepository.markVersionSkipped(release.tagName)
+      _uiState.update { it.copy(updateDialogState = AppUpdateDialogState.Hidden) }
+    }
+  }
+
+  fun dismissUpdateDialog() {
+    if (_uiState.value.updateDialogState !is AppUpdateDialogState.Downloading) {
+      _uiState.update { it.copy(updateDialogState = AppUpdateDialogState.Hidden) }
+    }
+  }
+
+  private fun mapFirestoreWriteError(err: Throwable, fallback: String): String =
+    when {
+      err is FirebaseFirestoreException &&
+        err.code == FirebaseFirestoreException.Code.PERMISSION_DENIED ->
+        "Tu cuenta actual de Google no tiene permisos de administrador en Firestore."
+      else -> err.localizedMessage ?: fallback
+    }
 }

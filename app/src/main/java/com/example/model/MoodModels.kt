@@ -4,10 +4,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Air
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Healing
 import androidx.compose.material.icons.filled.HeartBroken
+import androidx.compose.material.icons.filled.MoodBad
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.ui.graphics.vector.ImageVector
+import com.example.bible.BibleCatalog
+import com.example.bible.BibleSearchNormalizer
 
 enum class MoodEmotion(
   val id: String,
@@ -33,23 +37,35 @@ enum class MoodEmotion(
     shortDescription = "Anhelo descanso y vigor",
     icon = Icons.Filled.BatteryChargingFull,
   ),
-  MIEDO(
-    id = "miedo",
-    label = "Con miedo / Incertidumbre",
-    shortDescription = "Quiero recordar que Dios cuida",
-    icon = Icons.Filled.Shield,
-  ),
   AGRADECIDO(
     id = "agradecido",
     label = "Agradecido / Feliz",
     shortDescription = "Deseo dar gracias a Dios",
     icon = Icons.Filled.WbSunny,
   ),
+  MIEDO(
+    id = "miedo",
+    label = "Con miedo / Incertidumbre",
+    shortDescription = "Quiero recordar que Dios cuida",
+    icon = Icons.Filled.Shield,
+  ),
+  ENOJADO(
+    id = "enojado",
+    label = "Enojado / Frustrado",
+    shortDescription = "Necesito calma y dominio propio",
+    icon = Icons.Filled.MoodBad,
+  ),
   SABIDURIA(
     id = "sabiduria",
-    label = "Necesito sabiduría / Dirección",
+    label = "Necesito sabiduría",
     shortDescription = "Busco guía para decidir",
     icon = Icons.Filled.Explore,
+  ),
+  ENFERMO(
+    id = "enfermo",
+    label = "Enfermo / Dolor",
+    shortDescription = "Pido sanidad y fortaleza",
+    icon = Icons.Filled.Healing,
   ),
 }
 
@@ -59,105 +75,912 @@ data class PastoralWordResult(
   val versiculoCita: String,
   val reflexion: String,
   val oracion: String,
+  val bookId: Int,
+  val chapter: Int,
+  val verse: Int,
   val isOfflineFallback: Boolean = false,
 )
 
+object MoodCitationResolver {
+  private val VERSION_TAG_REGEX = Regex("\\((?:RVR?1960|RV1960|RVR)\\)", RegexOption.IGNORE_CASE)
+  private val VERSE_RANGE_REGEX = Regex(":(\\d+)\\s*[-–]\\s*\\d+")
+
+  fun resolve(
+    citation: String,
+    fallbackBookId: Int = 19,
+    fallbackChapter: Int = 23,
+    fallbackVerse: Int = 1,
+  ): Triple<Int, Int, Int> {
+    val cleaned =
+      VERSION_TAG_REGEX
+        .replace(citation, "")
+        .replace(VERSE_RANGE_REGEX, ":$1")
+        .trim()
+    val parsed = BibleCatalog.parseReference(cleaned)
+    return if (parsed != null) {
+      Triple(parsed.book.id, parsed.chapter ?: 1, parsed.verse ?: 1)
+    } else {
+      Triple(fallbackBookId, fallbackChapter, fallbackVerse)
+    }
+  }
+}
+
 object MoodOfflineFallbackStore {
-  private val fallbackByEmotion: Map<MoodEmotion, PastoralWordResult> =
+  private val fallbackPoolByEmotion: Map<MoodEmotion, List<PastoralWordResult>> =
     mapOf(
       MoodEmotion.ANSIOSO to
-        PastoralWordResult(
-          emotionLabel = MoodEmotion.ANSIOSO.label,
-          versiculoTexto =
-            "Por nada estéis afanosos, sino sean conocidas vuestras peticiones delante de Dios en toda oración y ruego, con acción de gracias. Y la paz de Dios, que sobrepasa todo entendimiento, guardará vuestros corazones y vuestros pensamientos en Cristo Jesús.",
-          versiculoCita = "Filipenses 4:6-7 (RVR1960)",
-          reflexion =
-            "No tienes que cargar tus preocupaciones a solas. Cuando entregas cada inquietud en oración con gratitud, Dios envuelve tu corazón con una paz real que calma cualquier tormenta interior.",
-          oracion =
-            "Señor Jesús, deposito hoy mis cargas y pensamientos en tus manos; llena mi corazón con tu paz que sobrepasa todo entendimiento. Amén.",
-          isOfflineFallback = true,
+        listOf(
+          PastoralWordResult(
+            emotionLabel = MoodEmotion.ANSIOSO.label,
+            versiculoTexto =
+              "Por nada estéis afanosos, sino sean conocidas vuestras peticiones delante de Dios en toda oración y ruego, con acción de gracias. Y la paz de Dios, que sobrepasa todo entendimiento, guardará vuestros corazones y vuestros pensamientos en Cristo Jesús.",
+            versiculoCita = "Filipenses 4:6-7 (RVR1960)",
+            reflexion =
+              "No tienes que cargar tus preocupaciones a solas ni resolverlo todo hoy.\n" +
+                "Cuando entregas cada inquietud en oración con gratitud, Dios envuelve tu corazón con una paz real que sobrepasa la lógica y calma tu mente.",
+            oracion =
+              "Señor Jesús, deposito hoy mis cargas y pensamientos en tus manos; llena mi corazón con tu paz que sobrepasa todo entendimiento. Amén.",
+            bookId = 50,
+            chapter = 4,
+            verse = 6,
+            isOfflineFallback = true,
+          ),
+          PastoralWordResult(
+            emotionLabel = MoodEmotion.ANSIOSO.label,
+            versiculoTexto = "Echando toda vuestra ansiedad sobre él, porque él tiene cuidado de vosotros.",
+            versiculoCita = "1 Pedro 5:7 (RVR1960)",
+            reflexion =
+              "Dios no te pide que disimules lo que te preocupa, sino que lo pongas directamente en sus manos.\n" +
+                "Él cuida cada detalle de tu vida con amor de Padre, así que puedes soltar el peso sabiendo que Él vela por ti.",
+            oracion =
+              "Padre amado, echo sobre ti toda mi ansiedad y descanso sabiendo que tú tienes cuidado de mí. Amén.",
+            bookId = 60,
+            chapter = 5,
+            verse = 7,
+            isOfflineFallback = true,
+          ),
+          PastoralWordResult(
+            emotionLabel = MoodEmotion.ANSIOSO.label,
+            versiculoTexto =
+              "Así que, no os afanéis por el día de mañana, porque el día de mañana traerá su afán. Basta a cada día su propio mal.",
+            versiculoCita = "Mateo 6:34 (RVR1960)",
+            reflexion =
+              "Muchas veces la ansiedad nace de querer vivir hoy las batallas de mañana.\n" +
+                "Jesús te invita a respirar y vivir un día a la vez, confiando en que su provisión y gracia ya están listas para hoy.",
+            oracion =
+              "Señor, ayúdame a soltar la preocupación por el mañana y a confiar en tu fidelidad para el día de hoy. Amén.",
+            bookId = 40,
+            chapter = 6,
+            verse = 34,
+            isOfflineFallback = true,
+          ),
+          PastoralWordResult(
+            emotionLabel = MoodEmotion.ANSIOSO.label,
+            versiculoTexto =
+              "En la multitud de mis pensamientos dentro de mí, tus consolaciones alegraban mi alma.",
+            versiculoCita = "Salmos 94:19 (RVR1960)",
+            reflexion =
+              "Cuando la mente no deja de dar vueltas y los pensamientos abrumadores se multiplican, la Palabra de Dios trae quietud.\n" +
+                "Permite que el consuelo del Señor sea más fuerte que el ruido interior que hoy sientes.",
+            oracion =
+              "Dios de paz, acalla la multitud de pensamientos en mi mente y alegra mi alma con tu consuelo. Amén.",
+            bookId = 19,
+            chapter = 94,
+            verse = 19,
+            isOfflineFallback = true,
+          ),
+          PastoralWordResult(
+            emotionLabel = MoodEmotion.ANSIOSO.label,
+            versiculoTexto =
+              "Tú guardarás en completa paz a aquel cuyo pensamiento en ti persevera; porque en ti ha confiado.",
+            versiculoCita = "Isaías 26:3 (RVR1960)",
+            reflexion =
+              "La paz completa no depende de que todo alrededor esté perfecto, sino de dónde fijamos nuestros pensamientos.\n" +
+                "Al volver tu mirada hacia el Señor en medio del día, Él guarda tu corazón en serenidad.",
+            oracion =
+              "Señor, enfoco hoy mis pensamientos en ti; guarda mi mente y mi corazón en tu completa paz. Amén.",
+            bookId = 23,
+            chapter = 26,
+            verse = 3,
+            isOfflineFallback = true,
+          ),
         ),
       MoodEmotion.TRISTE to
-        PastoralWordResult(
-          emotionLabel = MoodEmotion.TRISTE.label,
-          versiculoTexto =
-            "Cercano está Jehová a los quebrantados de corazón; y salva a los contritos de espíritu.",
-          versiculoCita = "Salmos 34:18 (RVR1960)",
-          reflexion =
-            "En medio del desánimo, Dios no se aleja de ti; al contrario, se acerca con ternura a tu dolor. Su abrazo restaura el alma herida y renueva la esperanza paso a paso.",
-          oracion =
-            "Padre amoroso, abrázame en este momento de tristeza, sana mi corazón y renueva mi alegría con tu presencia. Amén.",
-          isOfflineFallback = true,
+        listOf(
+          PastoralWordResult(
+            emotionLabel = MoodEmotion.TRISTE.label,
+            versiculoTexto =
+              "Cercano está Jehová a los quebrantados de corazón; y salva a los contritos de espíritu.",
+            versiculoCita = "Salmos 34:18 (RVR1960)",
+            reflexion =
+              "En medio del desánimo, Dios no se aleja ni te juzga por llorar; al contrario, se acerca con ternura a tu dolor.\n" +
+                "Su presencia abraza el corazón herido y comienza a restaurar tu esperanza paso a paso.",
+            oracion =
+              "Padre amoroso, abrázame en este momento de tristeza, sana mi corazón y renueva mi esperanza con tu presencia. Amén.",
+            bookId = 19,
+            chapter = 34,
+            verse = 18,
+            isOfflineFallback = true,
+          ),
+          PastoralWordResult(
+            emotionLabel = MoodEmotion.TRISTE.label,
+            versiculoTexto =
+              "¿Por qué te abates, oh alma mía, y por qué te turbas dentro de mí? Espera en Dios; porque aún he de alabarle, salvación mía y Dios mío.",
+            versiculoCita = "Salmos 42:11 (RVR1960)",
+            reflexion =
+              "El salmista también atravesó días grises y habló verdad a su propia alma en medio del llanto.\n" +
+                "Aunque hoy sientas el corazón pesado, esta temporada no es el final de tu historia: volverás a ver la bondad de Dios.",
+            oracion =
+              "Señor, sostén mi alma cuando se siente abatida y ayúdame a esperar con fe en tu salvación. Amén.",
+            bookId = 19,
+            chapter = 42,
+            verse = 11,
+            isOfflineFallback = true,
+          ),
+          PastoralWordResult(
+            emotionLabel = MoodEmotion.TRISTE.label,
+            versiculoTexto =
+              "Bendito sea el Dios y Padre de nuestro Señor Jesucristo, Padre de misericordias y Dios de toda consolación, el cual nos consuela en todas nuestras tribulaciones.",
+            versiculoCita = "2 Corintios 1:3-4 (RVR1960)",
+            reflexion =
+              "Nuestro Dios es el Padre de toda consolación, y conoce cada lágrima que has derramado en silencio.\n" +
+                "Su misericordia te sostiene hoy y te dará fuerzas para volver a levantarte con un corazón consolado.",
+            oracion =
+              "Padre de misericordias, derrama tu consuelo sobre mi vida en medio de esta aflicción. Amén.",
+            bookId = 47,
+            chapter = 1,
+            verse = 3,
+            isOfflineFallback = true,
+          ),
+          PastoralWordResult(
+            emotionLabel = MoodEmotion.TRISTE.label,
+            versiculoTexto = "Él sana a los quebrantados de corazón, y venda sus heridas.",
+            versiculoCita = "Salmos 147:3 (RVR1960)",
+            reflexion =
+              "Así como un médico cuida con delicadeza una herida abierta, el Señor trata con paciencia y amor lo que hoy te duele.\n" +
+                "No apresures el proceso, solo permite que su amor te vende y restaure cada parte de tu interior.",
+            oracion =
+              "Señor Jesús, pongo delante de ti las heridas de mi corazón para que tú las sanes con tu amor. Amén.",
+            bookId = 19,
+            chapter = 147,
+            verse = 3,
+            isOfflineFallback = true,
+          ),
+          PastoralWordResult(
+            emotionLabel = MoodEmotion.TRISTE.label,
+            versiculoTexto =
+              "Enjugará Dios toda lágrima de los ojos de ellos; y ya no habrá muerte, ni habrá más llanto, ni clamor, ni dolor.",
+            versiculoCita = "Apocalipsis 21:4 (RVR1960)",
+            reflexion =
+              "La promesa eterna de Cristo nos recuerda que el dolor y el llanto tienen fecha de caducidad.\n" +
+                "Mientras caminamos hacia ese día glorioso, Dios mismo enjuga nuestras lágrimas con su tierno amor.",
+            oracion =
+              "Gracias, Señor, porque tú conoces mis lágrimas y me das esperanza eterna en Cristo Jesús. Amén.",
+            bookId = 66,
+            chapter = 21,
+            verse = 4,
+            isOfflineFallback = true,
+          ),
         ),
       MoodEmotion.CANSADO to
-        PastoralWordResult(
-          emotionLabel = MoodEmotion.CANSADO.label,
-          versiculoTexto =
-            "Venid a mí todos los que estáis trabajados y cargados, y yo os haré descansar.",
-          versiculoCita = "Mateo 11:28 (RVR1960)",
-          reflexion =
-            "El cansancio no es señal de derrota, sino una invitación a detenerte en los brazos de Jesús. Él mismo promete darte descanso profundo y renovar tus fuerzas cada mañana.",
-          oracion =
-            "Señor, vengo tal como estoy, cansado y cargado; dame tu descanso y renueva mis fuerzas para seguir adelante. Amén.",
-          isOfflineFallback = true,
-        ),
-      MoodEmotion.MIEDO to
-        PastoralWordResult(
-          emotionLabel = MoodEmotion.MIEDO.label,
-          versiculoTexto =
-            "No temas, porque yo estoy contigo; no desmayes, porque yo soy tu Dios que te esfuerzo; siempre te ayudaré, siempre te sustentaré con la diestra de mi justicia.",
-          versiculoCita = "Isaías 41:10 (RVR1960)",
-          reflexion =
-            "Aunque el futuro parezca incierto, no caminas sin compañía. El Dios todopoderoso camina a tu lado, sostiene tu mano y te fortalece frente a cualquier temor.",
-          oracion =
-            "Dios fiel, disipa todo temor de mi mente; confío en que tú estás conmigo y sostienes mi vida hoy y siempre. Amén.",
-          isOfflineFallback = true,
+        listOf(
+          PastoralWordResult(
+            emotionLabel = MoodEmotion.CANSADO.label,
+            versiculoTexto =
+              "Venid a mí todos los que estáis trabajados y cargados, y yo os haré descansar.",
+            versiculoCita = "Mateo 11:28 (RVR1960)",
+            reflexion =
+              "El cansancio no es señal de derrota, sino una invitación amorosa de Jesús a detenerte en sus brazos.\n" +
+                "Él no te exige rendir más con tus propias fuerzas; Él te ofrece un descanso real para tu alma.",
+            oracion =
+              "Señor, vengo tal como estoy, cansado y cargado; dame tu descanso y renueva mis fuerzas hoy. Amén.",
+            bookId = 40,
+            chapter = 11,
+            verse = 28,
+            isOfflineFallback = true,
+          ),
+          PastoralWordResult(
+            emotionLabel = MoodEmotion.CANSADO.label,
+            versiculoTexto =
+              "Él da esfuerzo al cansado, y multiplica las fuerzas al que no tiene ningunas. Pero los que esperan a Jehová tendrán nuevas fuerzas.",
+            versiculoCita = "Isaías 40:29-31 (RVR1960)",
+            reflexion =
+              "Cuando sientes que tus baterías llegaron a cero, ahí comienza la obra de Dios en tu vida.\n" +
+                "Al esperar en Él, renueva tu vigor para que puedas seguir caminando sin desmayar.",
+            oracion =
+              "Señor, te entrego mi agotamiento; multiplica mis fuerzas y renuévame como las águilas. Amén.",
+            bookId = 23,
+            chapter = 40,
+            verse = 29,
+            isOfflineFallback = true,
+          ),
+          PastoralWordResult(
+            emotionLabel = MoodEmotion.CANSADO.label,
+            versiculoTexto = "Todo lo puedo en Cristo que me fortalece.",
+            versiculoCita = "Filipenses 4:13 (RVR1960)",
+            reflexion =
+              "Tu capacidad para atravesar esta jornada no viene de tu resistencia humana, sino del poder de Cristo en ti.\n" +
+                "Da el siguiente paso pequeño sabiendo que Su fortaleza sostiene tus manos.",
+            oracion =
+              "Cristo, sé tú mi fortaleza en este día; contigo puedo avanzar un paso más. Amén.",
+            bookId = 50,
+            chapter = 4,
+            verse = 13,
+            isOfflineFallback = true,
+          ),
+          PastoralWordResult(
+            emotionLabel = MoodEmotion.CANSADO.label,
+            versiculoTexto =
+              "Y me ha dicho: Bástate mi gracia; porque mi poder se perfecciona en la debilidad.",
+            versiculoCita = "2 Corintios 12:9 (RVR1960)",
+            reflexion =
+              "No tienes que fingir que puedes con todo; reconocer tu debilidad abre espacio para que brille la gracia de Dios.\n" +
+                "Donde terminan tus fuerzas, su poder se manifiesta con mayor claridad.",
+            oracion =
+              "Señor, reconozco mi debilidad y recibo tu gracia suficiente para sostenerme hoy. Amén.",
+            bookId = 47,
+            chapter = 12,
+            verse = 9,
+            isOfflineFallback = true,
+          ),
+          PastoralWordResult(
+            emotionLabel = MoodEmotion.CANSADO.label,
+            versiculoTexto =
+              "Jehová es mi pastor; nada me faltará. En lugares de delicados pastos me hará descansar; junto a aguas de reposo me pastoreará. Confortará mi alma.",
+            versiculoCita = "Salmos 23:1-3 (RVR1960)",
+            reflexion =
+              "El Buen Pastor sabe cuándo su oveja necesita detenerse junto a aguas tranquilas para recuperar el aliento.\n" +
+                "Permítele hoy confortar tu alma y guiarte con suavidad sin prisa ni temor.",
+            oracion =
+              "Buen Pastor, llévame a tus aguas de reposo y conforta hoy mi alma cansada. Amén.",
+            bookId = 19,
+            chapter = 23,
+            verse = 1,
+            isOfflineFallback = true,
+          ),
         ),
       MoodEmotion.AGRADECIDO to
-        PastoralWordResult(
-          emotionLabel = MoodEmotion.AGRADECIDO.label,
-          versiculoTexto =
-            "Alabad a Jehová, porque él es bueno; porque para siempre es su misericordia.",
-          versiculoCita = "Salmos 107:1 (RVR1960)",
-          reflexion =
-            "Un corazón agradecido reconoce la fidelidad de Dios en cada detalle. Celebra hoy su bondad y permite que tu gozo sea testimonio de su amor para quienes te rodean.",
-          oracion =
-            "Gracias, Señor, por tu bondad y misericordia que nunca fallan; te alabo con alegría y gratitud en mi corazón. Amén.",
-          isOfflineFallback = true,
+        listOf(
+          PastoralWordResult(
+            emotionLabel = MoodEmotion.AGRADECIDO.label,
+            versiculoTexto = "Alabad a Jehová, porque él es bueno; porque para siempre es su misericordia.",
+            versiculoCita = "Salmos 107:1 (RVR1960)",
+            reflexion =
+              "Un corazón agradecido reconoce la mano fiel de Dios en cada bendición grande o pequeña.\n" +
+                "Celebra hoy su bondad y deja que tu alegría sea un testimonio luminoso para quienes te rodean.",
+            oracion =
+              "Gracias, Señor, por tu bondad y tu misericordia que nunca fallan; te alabo con todo mi corazón. Amén.",
+            bookId = 19,
+            chapter = 107,
+            verse = 1,
+            isOfflineFallback = true,
+          ),
+          PastoralWordResult(
+            emotionLabel = MoodEmotion.AGRADECIDO.label,
+            versiculoTexto =
+              "Estad siempre gozosos. Orad sin cesar. Dad gracias en todo, porque esta es la voluntad de Dios para con vosotros en Cristo Jesús.",
+            versiculoCita = "1 Tesalonicenses 5:16-18 (RVR1960)",
+            reflexion =
+              "La gratitud abre nuestros ojos a las maravillas que Dios hace cada día y protege el alma de la queja.\n" +
+                "Hoy es un hermoso momento para agradecerle por su amor, su familia y su fidelidad.",
+            oracion =
+              "Padre, te doy gracias en todo hoy y celebro tu amor constante sobre mi vida. Amén.",
+            bookId = 52,
+            chapter = 5,
+            verse = 16,
+            isOfflineFallback = true,
+          ),
+          PastoralWordResult(
+            emotionLabel = MoodEmotion.AGRADECIDO.label,
+            versiculoTexto = "Este es el día que hizo Jehová; nos gozaremos y alegraremos en él.",
+            versiculoCita = "Salmos 118:24 (RVR1960)",
+            reflexion =
+              "Cada amanecer es un regalo diseñado por el Creador para caminar en su propósito y disfrutar de su compañía.\n" +
+                "Recibe este día con gozo, sabiendo que el Señor te acompaña en cada paso.",
+            oracion =
+              "Señor, me alegro y me gozo en este día que tú has hecho para mí. Amén.",
+            bookId = 19,
+            chapter = 118,
+            verse = 24,
+            isOfflineFallback = true,
+          ),
+          PastoralWordResult(
+            emotionLabel = MoodEmotion.AGRADECIDO.label,
+            versiculoTexto = "Regocijaos en el Señor siempre. Otra vez digo: ¡Regocijaos!",
+            versiculoCita = "Filipenses 4:4 (RVR1960)",
+            reflexion =
+              "El verdadero gozo brota de nuestra relación viva con Jesús, mucho más allá de las circunstancias.\n" +
+                "Comparte esa alegría con tu familia y comunidad, recordando lo fiel que ha sido Dios contigo.",
+            oracion =
+              "Señor Jesús, mi corazón se regocija en ti hoy por tu salvación y fidelidad. Amén.",
+            bookId = 50,
+            chapter = 4,
+            verse = 4,
+            isOfflineFallback = true,
+          ),
+          PastoralWordResult(
+            emotionLabel = MoodEmotion.AGRADECIDO.label,
+            versiculoTexto =
+              "Toda buena dádiva y todo don perfecto desciende de lo alto, del Padre de las luces, en el cual no hay mudanza, ni sombra de variación.",
+            versiculoCita = "Santiago 1:17 (RVR1960)",
+            reflexion =
+              "Cada cosa buena que hoy disfrutas lleva la firma de un Padre celestial generoso y constante.\n" +
+                "Su amor hacia ti no cambia ni fluctúa: ayer, hoy y siempre permanece fiel.",
+            oracion =
+              "Padre bueno, gracias por cada regalo perfecto que recibo de tu mano amorosa. Amén.",
+            bookId = 59,
+            chapter = 1,
+            verse = 17,
+            isOfflineFallback = true,
+          ),
+        ),
+      MoodEmotion.MIEDO to
+        listOf(
+          PastoralWordResult(
+            emotionLabel = MoodEmotion.MIEDO.label,
+            versiculoTexto =
+              "No temas, porque yo estoy contigo; no desmayes, porque yo soy tu Dios que te esfuerzo; siempre te ayudaré, siempre te sustentaré con la diestra de mi justicia.",
+            versiculoCita = "Isaías 41:10 (RVR1960)",
+            reflexion =
+              "Aunque el futuro parezca incierto, no caminas sin compañía ni protección.\n" +
+                "El Dios todopoderoso camina a tu lado, toma tu mano derecha y promete sostenerte frente a cualquier temor.",
+            oracion =
+              "Dios fiel, disipa todo temor de mi mente; confío en que tú estás conmigo y me sostienes hoy. Amén.",
+            bookId = 23,
+            chapter = 41,
+            verse = 10,
+            isOfflineFallback = true,
+          ),
+          PastoralWordResult(
+            emotionLabel = MoodEmotion.MIEDO.label,
+            versiculoTexto =
+              "Mira que te mando que te esfuerces y seas valiente; no temas ni desmayes, porque Jehová tu Dios estará contigo en dondequiera que vayas.",
+            versiculoCita = "Josué 1:9 (RVR1960)",
+            reflexion =
+              "La valentía bíblica no significa ausencia de miedo, sino avanzar sabiendo que Dios va contigo a cada lugar.\n" +
+                "No estás solo frente a este reto; Su presencia te respalda en todo momento.",
+            oracion =
+              "Señor, dame valentía y firmeza para caminar hacia adelante confiando en tu compañía. Amén.",
+            bookId = 6,
+            chapter = 1,
+            verse = 9,
+            isOfflineFallback = true,
+          ),
+          PastoralWordResult(
+            emotionLabel = MoodEmotion.MIEDO.label,
+            versiculoTexto =
+              "Porque no nos ha dado Dios espíritu de cobardía, sino de poder, de amor y de dominio propio.",
+            versiculoCita = "2 Timoteo 1:7 (RVR1960)",
+            reflexion =
+              "El temor intenta paralizarte, pero el Espíritu que habita en ti te llena de poder, amor y serenidad.\n" +
+                "Rechaza hoy la voz de la incertidumbre y afírmate en la verdad de quien eres en Cristo.",
+            oracion =
+              "Espíritu Santo, lléname hoy de poder, amor y dominio propio para vencer todo temor. Amén.",
+            bookId = 55,
+            chapter = 1,
+            verse = 7,
+            isOfflineFallback = true,
+          ),
+          PastoralWordResult(
+            emotionLabel = MoodEmotion.MIEDO.label,
+            versiculoTexto = "En el día que temo, yo en ti confío.",
+            versiculoCita = "Salmos 56:3 (RVR1960)",
+            reflexion =
+              "Confiar en Dios es una decisión sencilla que podemos tomar justo en el instante en que aparece el miedo.\n" +
+                "Cada vez que la duda toque a tu puerta, declara con fe que tu vida está segura en el Señor.",
+            oracion =
+              "Señor, aunque sienta temor hoy, elijo poner toda mi confianza en ti. Amén.",
+            bookId = 19,
+            chapter = 56,
+            verse = 3,
+            isOfflineFallback = true,
+          ),
+          PastoralWordResult(
+            emotionLabel = MoodEmotion.MIEDO.label,
+            versiculoTexto =
+              "La paz os dejo, mi paz os doy; yo no os la doy como el mundo la da. No se turbe vuestro corazón, ni tenga miedo.",
+            versiculoCita = "Juan 14:27 (RVR1960)",
+            reflexion =
+              "La paz de Jesús no depende de que desaparezcan las tormentas, sino de su presencia firme en la barca.\n" +
+                "Recibe su abrazo hoy y permite que su calma desarme toda turbación en tu corazón.",
+            oracion =
+              "Jesús, recibo la paz que tú me das y entrego todo miedo en tus manos. Amén.",
+            bookId = 43,
+            chapter = 14,
+            verse = 27,
+            isOfflineFallback = true,
+          ),
+        ),
+      MoodEmotion.ENOJADO to
+        listOf(
+          PastoralWordResult(
+            emotionLabel = MoodEmotion.ENOJADO.label,
+            versiculoTexto =
+              "Airaos, pero no pequéis; no se ponga el sol sobre vuestro enojo, ni deis lugar al diablo.",
+            versiculoCita = "Efesios 4:26-27 (RVR1960)",
+            reflexion =
+              "Sentir molestia o frustración es humano, pero Dios nos llama a no dejar que el enojo eche raíces en el corazón.\n" +
+                "Tómate un respiro delante del Señor y entrégale lo ocurrido antes de responder o guardar rencor.",
+            oracion =
+              "Señor, serena mi ánimo, guarda mis palabras y no permitas que el enojo domine mi corazón. Amén.",
+            bookId = 49,
+            chapter = 4,
+            verse = 26,
+            isOfflineFallback = true,
+          ),
+          PastoralWordResult(
+            emotionLabel = MoodEmotion.ENOJADO.label,
+            versiculoTexto =
+              "Por esto, mis amados hermanos, todo hombre sea pronto para oír, tardo para hablar, tardo para airarse; porque la ira del hombre no obra la justicia de Dios.",
+            versiculoCita = "Santiago 1:19-20 (RVR1960)",
+            reflexion =
+              "Cuando la frustración sube, hablar con prisa suele herir y complicar más la situación.\n" +
+                "Pedirle a Dios paciencia para escuchar primero y responder con templanza protege tus relaciones y tu paz.",
+            oracion =
+              "Padre, hazme pronto para escuchar y tardo para enojarme; dame tu templanza hoy. Amén.",
+            bookId = 59,
+            chapter = 1,
+            verse = 19,
+            isOfflineFallback = true,
+          ),
+          PastoralWordResult(
+            emotionLabel = MoodEmotion.ENOJADO.label,
+            versiculoTexto = "La blanda respuesta quita la ira; mas la palabra áspera hace subir el furor.",
+            versiculoCita = "Proverbios 15:1 (RVR1960)",
+            reflexion =
+              "Una respuesta serena y llena de gracia tiene el poder de apagar conflictos que parecían inevitables.\n" +
+                "Dios puede darte la calma necesaria para responder con sabiduría incluso en momentos tensos.",
+            oracion =
+              "Señor, pon gracia y mansedumbre en mis labios para responder con paz y sabiduría. Amén.",
+            bookId = 20,
+            chapter = 15,
+            verse = 1,
+            isOfflineFallback = true,
+          ),
+          PastoralWordResult(
+            emotionLabel = MoodEmotion.ENOJADO.label,
+            versiculoTexto = "Deja la ira, y desecha el enojo; no te excites en manera alguna a hacer lo malo.",
+            versiculoCita = "Salmos 37:8 (RVR1960)",
+            reflexion =
+              "Guardar frustración consume tu energía y roba el gozo de tu espíritu.\n" +
+                "Soltar el enojo en oración no es justificar lo injusto, sino entregar el juicio al Dios justo y recuperar tu libertad.",
+            oracion =
+              "Dios justo, suelto delante de ti mi frustración y recibo la paz de tu Espíritu. Amén.",
+            bookId = 19,
+            chapter = 37,
+            verse = 8,
+            isOfflineFallback = true,
+          ),
+          PastoralWordResult(
+            emotionLabel = MoodEmotion.ENOJADO.label,
+            versiculoTexto =
+              "Soportándoos unos a otros, y perdonándoos unos a otros si alguno tuviere queja contra otro. De la manera que Cristo os perdonó, así también hacedlo vosotros.",
+            versiculoCita = "Colosenses 3:13 (RVR1960)",
+            reflexion =
+              "Recordar cuánto nos ha perdonado Cristo suaviza la dureza de nuestro corazón cuando alguien nos decepciona.\n" +
+                "Su amor nos capacita para extender gracia, perdonar y vivir en paz.",
+            oracion =
+              "Señor Jesús, ayúdame a perdonar con la misma gracia con la que tú me has amado. Amén.",
+            bookId = 51,
+            chapter = 3,
+            verse = 13,
+            isOfflineFallback = true,
+          ),
         ),
       MoodEmotion.SABIDURIA to
-        PastoralWordResult(
-          emotionLabel = MoodEmotion.SABIDURIA.label,
-          versiculoTexto =
-            "Y si alguno de vosotros tiene falta de sabiduría, pídala a Dios, el cual da a todos abundantemente y sin reproche, y le será dada.",
-          versiculoCita = "Santiago 1:5 (RVR1960)",
-          reflexion =
-            "No tienes que adivinar el camino correcto. Dios se complace en darte claridad, discernimiento y dirección oportuna cuando acudes a Él con un corazón sincero.",
-          oracion =
-            "Señor, ilumina mi mente con tu sabiduría, muéstrame el camino que debo tomar y dirige cada una de mis decisiones. Amén.",
-          isOfflineFallback = true,
+        listOf(
+          PastoralWordResult(
+            emotionLabel = MoodEmotion.SABIDURIA.label,
+            versiculoTexto =
+              "Y si alguno de vosotros tiene falta de sabiduría, pídala a Dios, el cual da a todos abundantemente y sin reproche, y le será dada.",
+            versiculoCita = "Santiago 1:5 (RVR1960)",
+            reflexion =
+              "No tienes que adivinar el camino correcto ni sentir vergüenza por no saber qué decidir.\n" +
+                "Dios se complace en darte claridad y discernimiento oportuno cuando acudes a Él con un corazón sincero.",
+            oracion =
+              "Señor, ilumina mi mente con tu sabiduría, muéstrame el camino correcto y dirige mis decisiones. Amén.",
+            bookId = 59,
+            chapter = 1,
+            verse = 5,
+            isOfflineFallback = true,
+          ),
+          PastoralWordResult(
+            emotionLabel = MoodEmotion.SABIDURIA.label,
+            versiculoTexto =
+              "Fíate de Jehová de todo tu corazón, y no te apoyes en tu propia prudencia. Reconócelo en todos tus caminos, y él enderezará tus veredas.",
+            versiculoCita = "Proverbios 3:5-6 (RVR1960)",
+            reflexion =
+              "Nuestra visión humana alcanza apenas unos pasos, pero Dios ve todo el panorama con amor y sabiduría perfecta.\n" +
+                "Cuando lo incluyes en cada decisión, Él ordena y endereza tus caminos.",
+            oracion =
+              "Padre, confío en ti de todo corazón; guía mis pasos y endereza mis caminos hoy. Amén.",
+            bookId = 20,
+            chapter = 3,
+            verse = 5,
+            isOfflineFallback = true,
+          ),
+          PastoralWordResult(
+            emotionLabel = MoodEmotion.SABIDURIA.label,
+            versiculoTexto =
+              "Te haré entender, y te enseñaré el camino en que debes andar; sobre ti fijaré mis ojos.",
+            versiculoCita = "Salmos 32:8 (RVR1960)",
+            reflexion =
+              "El Señor no te envía a caminar a ciegas; Él promete instruirte con su mirada amorosa puesta sobre ti.\n" +
+                "Mantén tu oído atento a su Palabra y experimentarás dirección clara en el momento preciso.",
+            oracion =
+              "Señor, enséñame el camino que debo seguir y mantén tus ojos atentos sobre mi vida. Amén.",
+            bookId = 19,
+            chapter = 32,
+            verse = 8,
+            isOfflineFallback = true,
+          ),
+          PastoralWordResult(
+            emotionLabel = MoodEmotion.SABIDURIA.label,
+            versiculoTexto =
+              "Clama a mí, y yo te responderé, y te enseñaré cosas grandes y ocultas que tú no conoces.",
+            versiculoCita = "Jeremías 33:3 (RVR1960)",
+            reflexion =
+              "La oración es la puerta abierta para recibir respuestas que están más allá de nuestro propio entendimiento.\n" +
+                "Acércate hoy al Padre con confianza; Él escucha tu clamor y te mostrará salidas nuevas.",
+            oracion =
+              "Dios mío, clamo a ti hoy buscando tu respuesta y tu dirección clara para esta situación. Amén.",
+            bookId = 24,
+            chapter = 33,
+            verse = 3,
+            isOfflineFallback = true,
+          ),
+          PastoralWordResult(
+            emotionLabel = MoodEmotion.SABIDURIA.label,
+            versiculoTexto = "Lámpara es a mis pies tu palabra, y lumbrera a mi camino.",
+            versiculoCita = "Salmos 119:105 (RVR1960)",
+            reflexion =
+              "La Escritura alumbra exactamente el paso que tienes frente a ti hoy para que no tropieces en la duda.\n" +
+                "Busca consejo en la Palabra de Dios y verás cómo la luz disipa la confusión.",
+            oracion =
+              "Señor, alumbra mis decisiones con tu Palabra y guíame con tu verdad cada día. Amén.",
+            bookId = 19,
+            chapter = 119,
+            verse = 105,
+            isOfflineFallback = true,
+          ),
+        ),
+      MoodEmotion.ENFERMO to
+        listOf(
+          PastoralWordResult(
+            emotionLabel = MoodEmotion.ENFERMO.label,
+            versiculoTexto =
+              "Bendice, alma mía, a Jehová, y no olvides ninguno de sus beneficios. Él es quien perdona todas tus iniquidades, el que sana todas tus dolencias.",
+            versiculoCita = "Salmos 103:2-3 (RVR1960)",
+            reflexion =
+              "Dios conoce cada malestar físico y cada dolor que hoy atraviesas en tu cuerpo o en tu familia.\n" +
+                "Acércate con fe al Sanador divino, confiando en que su misericordia te abraza, consuela y restaura.",
+            oracion =
+              "Señor, pongo mi cuerpo y mi salud en tus manos; trae tu sanidad, alivio y fortaleza sobre mí. Amén.",
+            bookId = 19,
+            chapter = 103,
+            verse = 2,
+            isOfflineFallback = true,
+          ),
+          PastoralWordResult(
+            emotionLabel = MoodEmotion.ENFERMO.label,
+            versiculoTexto =
+              "Mas él herido fue por nuestras rebeliones, molido por nuestros pecados; el castigo de nuestra paz fue sobre él, y por su llaga fuimos nosotros curados.",
+            versiculoCita = "Isaías 53:5 (RVR1960)",
+            reflexion =
+              "En la cruz, Jesús llevó nuestros dolores y nos abrió camino hacia la paz y la restauración integral.\n" +
+                "Aférrate hoy a su amor, sabiendo que Él camina contigo en cada proceso de recuperación.",
+            oracion =
+              "Señor Jesús, gracias por tu sacrificio de amor; descansa tu mano sanadora sobre mi vida hoy. Amén.",
+            bookId = 23,
+            chapter = 53,
+            verse = 5,
+            isOfflineFallback = true,
+          ),
+          PastoralWordResult(
+            emotionLabel = MoodEmotion.ENFERMO.label,
+            versiculoTexto = "Sáname, oh Jehová, y seré sano; sálvame, y seré salvo; porque tú eres mi alabanza.",
+            versiculoCita = "Jeremías 17:14 (RVR1960)",
+            reflexion =
+              "Una oración sencilla y honesta llega directo al corazón de Dios.\n" +
+                "Aunque el dolor te haga sentir vulnerable, tu fe puesta en el Señor es una fuente segura de aliento y esperanza.",
+            oracion =
+              "Sáname, Señor, y fortéceme en este tiempo de debilidad; en ti pongo toda mi esperanza. Amén.",
+            bookId = 24,
+            chapter = 17,
+            verse = 14,
+            isOfflineFallback = true,
+          ),
+          PastoralWordResult(
+            emotionLabel = MoodEmotion.ENFERMO.label,
+            versiculoTexto = "Jehová lo sustentará sobre el lecho del dolor; mullirás toda su cama en su enfermedad.",
+            versiculoCita = "Salmos 41:3 (RVR1960)",
+            reflexion =
+              "En las horas más largas de reposo o malestar, el Señor mismo se sienta junto a tu cama para sostenerte.\n" +
+                "No atraviesas la enfermedad en soledad: Su tierno cuidado te envuelve y te da paz.",
+            oracion =
+              "Padre amado, susténtame en este momento de dolor y lléname de tu paz y consuelo. Amén.",
+            bookId = 19,
+            chapter = 41,
+            verse = 3,
+            isOfflineFallback = true,
+          ),
+          PastoralWordResult(
+            emotionLabel = MoodEmotion.ENFERMO.label,
+            versiculoTexto =
+              "¿Está alguno enfermo entre vosotros? Llame a los ancianos de la iglesia, y oren por él... Y la oración de fe salvará al enfermo, y el Señor lo levantará.",
+            versiculoCita = "Santiago 5:14-15 (RVR1960)",
+            reflexion =
+              "Dios diseñó a la iglesia como una familia que ora unida por los momentos difíciles.\n" +
+                "No dudes en pedir oración en Mila Toluca; creemos que el Señor escucha la oración de fe y levanta al que está caído.",
+            oracion =
+              "Señor, unimos nuestra fe pidiendo tu toque de sanidad y que levantes mi vida con vigor. Amén.",
+            bookId = 59,
+            chapter = 5,
+            verse = 14,
+            isOfflineFallback = true,
+          ),
         ),
     )
 
-  fun forEmotion(emotion: MoodEmotion?, customText: String): PastoralWordResult {
-    val key = emotion ?: inferEmotionFromText(customText)
-    return fallbackByEmotion[key] ?: fallbackByEmotion.getValue(MoodEmotion.SABIDURIA)
+  private val forgivenessPool: List<PastoralWordResult> =
+    listOf(
+      PastoralWordResult(
+        emotionLabel = "Perdón y Gracia",
+        versiculoTexto =
+          "Si confesamos nuestros pecados, él es fiel y justo para perdonar nuestros pecados, y limpiarnos de toda maldad.",
+        versiculoCita = "1 Juan 1:9 (RVR1960)",
+        reflexion =
+          "En Cristo no hay culpa demasiado pesada ni error que supere su gracia.\n" +
+            "Cuando te acercas con un corazón sincero, Dios perdona por completo, limpia tu conciencia y te da un nuevo comienzo hoy.",
+        oracion =
+          "Señor, confieso mis faltas delante de ti; gracias por tu perdón fiel y por limpiar hoy mi corazón. Amén.",
+        bookId = 62,
+        chapter = 1,
+        verse = 9,
+        isOfflineFallback = true,
+      ),
+      PastoralWordResult(
+        emotionLabel = "Perdón y Gracia",
+        versiculoTexto =
+          "Antes sed benignos unos con otros, misericordiosos, perdonándoos unos a otros, como Dios también os perdonó a vosotros en Cristo.",
+        versiculoCita = "Efesios 4:32 (RVR1960)",
+        reflexion =
+          "Perdonar no borra lo que dolió, pero rompe la cadena que nos ata al rencor.\n" +
+            "Al recordar cuánto nos perdonó Cristo, su Espíritu nos capacita para soltar la herida y elegir la paz.",
+        oracion =
+          "Padre, derrama tu misericordia en mí para perdonar de corazón, así como tú me has perdonado en Cristo. Amén.",
+        bookId = 49,
+        chapter = 4,
+        verse = 32,
+        isOfflineFallback = true,
+      ),
+      PastoralWordResult(
+        emotionLabel = "Perdón y Gracia",
+        versiculoTexto =
+          "Cuanto está lejos el oriente del occidente, hizo alejar de nosotros nuestras rebeliones.",
+        versiculoCita = "Salmos 103:12 (RVR1960)",
+        reflexion =
+          "Cuando Dios perdona, no guarda una lista para reprocharte mañana.\n" +
+            "Él aleja nuestras fallas tan lejos como el oriente del occidente, abrazándote con misericordia de Padre.",
+        oracion =
+          "Gracias, Padre bueno, porque tu perdón es completo y en ti encuentro paz para seguir adelante. Amén.",
+        bookId = 19,
+        chapter = 103,
+        verse = 12,
+        isOfflineFallback = true,
+      ),
+      PastoralWordResult(
+        emotionLabel = "Perdón y Gracia",
+        versiculoTexto =
+          "Soportándoos unos a otros, y perdonándoos unos a otros si alguno tuviere queja contra otro. De la manera que Cristo os perdonó, así también hacedlo vosotros.",
+        versiculoCita = "Colosenses 3:13 (RVR1960)",
+        reflexion =
+          "Sanar una relación herida comienza cuando permitimos que el amor de Jesús sea más grande que el orgullo.\n" +
+            "Pídele hoy al Señor la gracia para dar el paso hacia el perdón y recuperar la libertad interior.",
+        oracion =
+          "Señor Jesús, ayúdame a soltar toda queja y a extender el mismo perdón que he recibido de ti. Amén.",
+        bookId = 51,
+        chapter = 3,
+        verse = 13,
+        isOfflineFallback = true,
+      ),
+      PastoralWordResult(
+        emotionLabel = "Perdón y Gracia",
+        versiculoTexto =
+          "Venid luego, dice Jehová, y estemos a cuenta: si vuestros pecados fueren como la grana, como la nieve serán emblanquecidos; si fueren rojos como el carmesí, vendrán a ser como blanca lana.",
+        versiculoCita = "Isaías 1:18 (RVR1960)",
+        reflexion =
+          "Dios te invita a acercarte sin miedo ni vergüenza para restaurar tu vida.\n" +
+            "Su gracia transforma por completo el corazón arrepentido y devuelve la pureza y la paz.",
+        oracion =
+          "Señor, acudo a tu llamado con humildad; renueva mi corazón y lléname de tu gracia hoy. Amén.",
+        bookId = 23,
+        chapter = 1,
+        verse = 18,
+        isOfflineFallback = true,
+      ),
+    )
+
+  private val familyPool: List<PastoralWordResult> =
+    listOf(
+      PastoralWordResult(
+        emotionLabel = "Familia y Hogar",
+        versiculoTexto =
+          "Y si mal os parece servir a Jehová, escogeos hoy a quién sirváis... pero yo y mi casa serviremos a Jehová.",
+        versiculoCita = "Josué 24:15 (RVR1960)",
+        reflexion =
+          "Dios ama profundamente a tu familia y quiere ser el fundamento firme de tu hogar.\n" +
+            "Aun en medio de retos o diferencias, entregar tu casa al cuidado del Señor trae dirección, unidad y esperanza.",
+        oracion =
+          "Señor, te entrego hoy a mi familia y nuestro hogar; sé tú el centro de nuestra casa y guárdanos en tu amor. Amén.",
+        bookId = 6,
+        chapter = 24,
+        verse = 15,
+        isOfflineFallback = true,
+      ),
+      PastoralWordResult(
+        emotionLabel = "Familia y Hogar",
+        versiculoTexto = "Y sobre todas estas cosas vestíos de amor, que es el vínculo perfecto.",
+        versiculoCita = "Colosenses 3:14 (RVR1960)",
+        reflexion =
+          "Lo que mantiene unida a una familia en tiempos difíciles no es la perfección, sino el amor paciente de Cristo.\n" +
+            "Hoy puedes ser un instrumento de paz, diálogo y ternura dentro de tu propio hogar.",
+        oracion =
+          "Padre amado, vísteme de tu amor y paciencia para cuidar y edificar a cada miembro de mi familia. Amén.",
+        bookId = 51,
+        chapter = 3,
+        verse = 14,
+        isOfflineFallback = true,
+      ),
+      PastoralWordResult(
+        emotionLabel = "Familia y Hogar",
+        versiculoTexto = "Con sabiduría se edificará la casa, y con prudencia se afirmará.",
+        versiculoCita = "Proverbios 24:3 (RVR1960)",
+        reflexion =
+          "Cada decisión tomada con sabiduría de Dios fortalece los cimientos de tu familia.\n" +
+            "Pídele hoy prudencia en tus palabras y calma en tus pasos para guiar tu hogar con paz.",
+        oracion =
+          "Dios de sabiduría, enséñame a edificar mi casa con palabras de vida, respeto y prudencia. Amén.",
+        bookId = 20,
+        chapter = 24,
+        verse = 3,
+        isOfflineFallback = true,
+      ),
+      PastoralWordResult(
+        emotionLabel = "Familia y Hogar",
+        versiculoTexto =
+          "Bienaventurado todo aquel que teme a Jehová, que anda en sus caminos. Cuando comieres el trabajo de tus manos, bienaventurado serás, y te irá bien.",
+        versiculoCita = "Salmos 128:1-2 (RVR1960)",
+        reflexion =
+          "Caminar de la mano de Dios trae bendición real sobre tu mesa, tu trabajo y los tuyos.\n" +
+            "No te desanimes: el Señor ve tus esfuerzos por tu familia y cuida el futuro de quienes amas.",
+        oracion =
+          "Señor, bendice a mi familia, nuestro sustento y nuestros caminos; danos tu paz en el hogar. Amén.",
+        bookId = 19,
+        chapter = 128,
+        verse = 1,
+        isOfflineFallback = true,
+      ),
+      PastoralWordResult(
+        emotionLabel = "Familia y Hogar",
+        versiculoTexto = "Ellos dijeron: Cree en el Señor Jesucristo, y serás salvo, tú y tu casa.",
+        versiculoCita = "Hechos 16:31 (RVR1960)",
+        reflexion =
+          "Tu fe y tus oraciones por tu familia tienen un valor inmenso delante de Dios.\n" +
+            "Nunca dejes de orar por los tuyos: el Señor sigue obrando salvación, restauración y vida en cada hogar.",
+        oracion =
+          "Señor Jesús, pongo a cada persona de mi casa en tus manos; obra salvación, paz y unidad entre nosotros. Amén.",
+        bookId = 44,
+        chapter = 16,
+        verse = 31,
+        isOfflineFallback = true,
+      ),
+    )
+
+  private val IRA_WORD_REGEX = Regex("\\bira\\b")
+
+  fun forEmotion(
+    emotion: MoodEmotion?,
+    customText: String,
+    excludeCitation: String? = null,
+    recentCitations: Set<String> = emptySet(),
+  ): PastoralWordResult {
+    val pool =
+      if (customText.isNotBlank()) {
+        resolvePoolForCustomText(customText)
+      } else if (emotion != null) {
+        fallbackPoolByEmotion[emotion] ?: fallbackPoolByEmotion.getValue(MoodEmotion.SABIDURIA)
+      } else {
+        fallbackPoolByEmotion.getValue(MoodEmotion.SABIDURIA)
+      }
+
+    val normalizedExclude = excludeCitation?.trim()?.takeIf { it.isNotEmpty() }
+    val normalizedRecents = recentCitations.map { it.trim().lowercase() }.toSet()
+
+    val nonExcluded =
+      if (normalizedExclude == null) {
+        pool
+      } else {
+        pool.filterNot { it.versiculoCita.equals(normalizedExclude, ignoreCase = true) }
+      }
+
+    if (nonExcluded.isEmpty()) {
+      return pool.first()
+    }
+
+    val freshCandidate =
+      nonExcluded.firstOrNull { it.versiculoCita.lowercase() !in normalizedRecents }
+    if (freshCandidate != null) {
+      return freshCandidate
+    }
+
+    if (normalizedExclude != null) {
+      val currentIndex =
+        pool.indexOfFirst { it.versiculoCita.equals(normalizedExclude, ignoreCase = true) }
+      if (currentIndex >= 0) {
+        return pool[(currentIndex + 1) % pool.size]
+      }
+    }
+
+    return nonExcluded.first()
   }
 
-  private fun inferEmotionFromText(raw: String): MoodEmotion {
-    val text = raw.lowercase()
+  fun allVersesFor(emotion: MoodEmotion): List<PastoralWordResult> =
+    fallbackPoolByEmotion[emotion].orEmpty()
+
+  fun inferEmotionFromText(raw: String): MoodEmotion {
+    val text = BibleSearchNormalizer.normalize(raw)
     return when {
-      listOf("ansios", "preocup", "estres", "nervios", "angusti").any { it in text } ->
+      listOf("enoj", "frustr", "rabia", "molest", "coraje", "furor", "rencor", "pele").any {
+        it in text
+      } || IRA_WORD_REGEX.containsMatchIn(text) -> MoodEmotion.ENOJADO
+      listOf("enferm", "dolor", "salud", "hospital", "fiebre", "sanidad", "medic", "operac").any {
+        it in text
+      } -> MoodEmotion.ENFERMO
+      listOf("triste", "desanim", "llor", "solo", "sola", "deprim", "duelo", "pena", "vacio").any {
+        it in text
+      } -> MoodEmotion.TRISTE
+      listOf("miedo", "temor", "incertid", "asust", "panico").any { it in text } -> MoodEmotion.MIEDO
+      listOf("cansad", "agotad", "sin fuerzas", "debil", "fatig", "exhaust", "sueno").any {
+        it in text
+      } -> MoodEmotion.CANSADO
+      listOf("ansios", "preocup", "estres", "nervios", "angusti", "abrumad").any { it in text } ->
         MoodEmotion.ANSIOSO
-      listOf("triste", "desanim", "llor", "solo", "sola", "deprim").any { it in text } ->
-        MoodEmotion.TRISTE
-      listOf("cansad", "agotad", "sin fuerzas", "debil", "débil", "fatig").any { it in text } ->
-        MoodEmotion.CANSADO
-      listOf("miedo", "temor", "incertid", "asust").any { it in text } ->
-        MoodEmotion.MIEDO
-      listOf("gracia", "agradec", "feliz", "alegr", "content", "bendec").any { it in text } ->
-        MoodEmotion.AGRADECIDO
+      listOf("gracia", "agradec", "feliz", "alegr", "content", "bendec", "gozo").any {
+        it in text
+      } -> MoodEmotion.AGRADECIDO
       else -> MoodEmotion.SABIDURIA
+    }
+  }
+
+  private fun resolvePoolForCustomText(raw: String): List<PastoralWordResult> {
+    val text = BibleSearchNormalizer.normalize(raw)
+    return when {
+      listOf("perdon", "culpa", "arrepent", "pecad", "reconcili", "disculp").any { it in text } ->
+        forgivenessPool
+      listOf("enoj", "frustr", "rabia", "molest", "coraje", "furor", "rencor").any {
+        it in text
+      } || IRA_WORD_REGEX.containsMatchIn(text) -> fallbackPoolByEmotion.getValue(MoodEmotion.ENOJADO)
+      listOf("enferm", "dolor", "salud", "hospital", "fiebre", "sanidad", "medic", "operac").any {
+        it in text
+      } -> fallbackPoolByEmotion.getValue(MoodEmotion.ENFERMO)
+      listOf("triste", "desanim", "llor", "solo", "sola", "deprim", "duelo", "pena", "vacio").any {
+        it in text
+      } -> fallbackPoolByEmotion.getValue(MoodEmotion.TRISTE)
+      listOf("miedo", "temor", "incertid", "asust", "panico").any { it in text } ->
+        fallbackPoolByEmotion.getValue(MoodEmotion.MIEDO)
+      listOf("cansad", "agotad", "sin fuerzas", "debil", "fatig", "exhaust", "sueno").any {
+        it in text
+      } -> fallbackPoolByEmotion.getValue(MoodEmotion.CANSADO)
+      listOf("ansios", "preocup", "estres", "nervios", "angusti", "abrumad").any { it in text } ->
+        fallbackPoolByEmotion.getValue(MoodEmotion.ANSIOSO)
+      listOf("gracia", "agradec", "feliz", "alegr", "content", "bendec", "gozo").any {
+        it in text
+      } -> fallbackPoolByEmotion.getValue(MoodEmotion.AGRADECIDO)
+      listOf("famili", "hogar", "casa", "espos", "hij", "matrimon", "padres", "mama", "papa").any {
+        it in text
+      } -> familyPool
+      else -> fallbackPoolByEmotion.getValue(MoodEmotion.SABIDURIA)
     }
   }
 }

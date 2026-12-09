@@ -33,13 +33,23 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -47,20 +57,45 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
+import com.example.auth.onGoogleSignInClicked
 import com.example.model.LocationConfig
+import com.example.model.OfrendasConfig
 import com.example.model.ScheduleFilter
 import com.example.model.ScheduleItem
+import com.example.model.SermonItem
+import com.example.model.extractSeriesOptions
+import com.example.model.filterArchivedSermons
 import com.example.ui.components.InfoBadgePill
+import com.example.ui.components.LiveSermonHighlightCard
+import com.example.ui.components.OfrendasDialog
 import com.example.ui.components.PageTitleHeader
+import com.example.ui.components.PrayerRequestDialog
+import com.example.ui.components.SermonArchiveCard
+import com.example.ui.components.SermonDetailDialog
+
+private enum class ServicesSectionTab(val label: String) {
+  PREDICAS("En Vivo y Videoteca"),
+  HORARIOS("Horarios Semanales"),
+}
 
 @Composable
 fun ServicesScreen(
@@ -70,11 +105,40 @@ fun ServicesScreen(
   selectedFilter: ScheduleFilter,
   expandedScheduleId: String?,
   todayDayOfWeek: Int,
+  sermons: List<SermonItem>,
+  ofrendasConfig: OfrendasConfig,
+  isSignedInWithGoogle: Boolean,
+  isSermonsSyncActive: Boolean,
+  sermonsSyncError: String?,
+  isSubmittingPrayer: Boolean,
+  isAdminAuthenticated: Boolean = false,
   onSelectFilter: (ScheduleFilter) -> Unit,
   onToggleExpand: (String) -> Unit,
+  onGoogleAuthSuccess: () -> Unit,
+  onOpenSermonAdmin: () -> Unit,
+  onSubmitPrayerRequest: (nombre: String, mensaje: String, sermonTitulo: String, onDone: (Boolean, String) -> Unit) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
+  val coroutineScope = rememberCoroutineScope()
+  val credentialManager = remember(context) { CredentialManager.create(context) }
+
+  var selectedSection by rememberSaveable { mutableStateOf(ServicesSectionTab.PREDICAS) }
+  var searchQuery by rememberSaveable { mutableStateOf("") }
+  var selectedSeries by rememberSaveable { mutableStateOf<String?>(null) }
+
+  var activeSermonDetail by remember { mutableStateOf<SermonItem?>(null) }
+  var showOfrendasDialog by remember { mutableStateOf(false) }
+  var prayerTargetSermonTitle by remember { mutableStateOf<String?>(null) }
+  var isSigningInGoogle by remember { mutableStateOf(false) }
+  var authError by remember { mutableStateOf<String?>(null) }
+
+  val liveSermon = remember(sermons) { sermons.firstOrNull { it.esEnVivo } }
+  val seriesOptions = remember(sermons) { extractSeriesOptions(sermons) }
+  val archivedSermons =
+    remember(sermons, searchQuery, selectedSeries) {
+      filterArchivedSermons(sermons, searchQuery, selectedSeries)
+    }
 
   val shareScheduleAction = {
     val shareBody = buildShareScheduleText(allSchedules, locationConfig.fullAddress)
@@ -88,10 +152,7 @@ fun ServicesScreen(
   }
 
   BoxWithConstraints(
-    modifier =
-      modifier
-        .fillMaxSize()
-        .background(MaterialTheme.colorScheme.background),
+    modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
     contentAlignment = Alignment.TopCenter,
   ) {
     val horizontalPadding = if (maxWidth < 380.dp) 18.dp else 24.dp
@@ -104,23 +165,47 @@ fun ServicesScreen(
       item {
         Column {
           PageTitleHeader(
-            title = "Servicios y Discipulados",
-            eyebrow = "Agenda Semanal",
+            title = "Servicios y Prédicas",
+            eyebrow = "Transmisiones • Videoteca • Horarios",
             trailingContent = {
-              Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.primary,
+              Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
               ) {
-                IconButton(
-                  onClick = shareScheduleAction,
-                  modifier = Modifier.testTag("header_share_schedule_button"),
+                TextButton(
+                  onClick = onOpenSermonAdmin,
+                  modifier = Modifier.testTag("services_admin_predicas_button"),
                 ) {
                   Icon(
-                    imageVector = Icons.Filled.Share,
-                    contentDescription = "Compartir horarios",
-                    modifier = Modifier.size(20.dp),
+                    imageVector = Icons.Filled.AdminPanelSettings,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp),
                   )
+                  Spacer(modifier = Modifier.width(4.dp))
+                  Text(
+                    text = if (isAdminAuthenticated) "Panel Pastoral" else "Admin Prédicas",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold,
+                  )
+                }
+
+                Surface(
+                  shape = CircleShape,
+                  color = MaterialTheme.colorScheme.primaryContainer,
+                  contentColor = MaterialTheme.colorScheme.primary,
+                ) {
+                  IconButton(
+                    onClick = shareScheduleAction,
+                    modifier = Modifier.testTag("header_share_schedule_button"),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Filled.Share,
+                      contentDescription = "Compartir horarios",
+                      modifier = Modifier.size(20.dp),
+                    )
+                  }
                 }
               }
             },
@@ -129,6 +214,332 @@ fun ServicesScreen(
 
           Spacer(modifier = Modifier.height(14.dp))
 
+          // Selector de sección entre En Vivo / Videoteca y Horarios Semanales
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            ServicesSectionTab.entries.forEach { tab ->
+              val selected = tab == selectedSection
+              FilterChip(
+                selected = selected,
+                onClick = { selectedSection = tab },
+                leadingIcon = {
+                  Icon(
+                    imageVector =
+                      if (tab == ServicesSectionTab.PREDICAS) Icons.Filled.LiveTv
+                      else Icons.Filled.CalendarMonth,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                  )
+                },
+                label = {
+                  Text(
+                    text = tab.label,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                  )
+                },
+                colors =
+                  FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = MaterialTheme.colorScheme.primary,
+                    selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary,
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    labelColor = MaterialTheme.colorScheme.onSurface,
+                    iconColor = MaterialTheme.colorScheme.primary,
+                  ),
+                border =
+                  FilterChipDefaults.filterChipBorder(
+                    enabled = true,
+                    selected = selected,
+                    borderColor = MaterialTheme.colorScheme.outline,
+                    selectedBorderColor = MaterialTheme.colorScheme.primary,
+                  ),
+                modifier = Modifier.weight(1f).testTag("services_tab_${tab.name.lowercase()}"),
+              )
+            }
+          }
+        }
+      }
+
+      // Estado En Vivo destacado (visible arriba si existe transmisión activa)
+      if (liveSermon != null) {
+        item(key = "live_${liveSermon.id}") {
+          LiveSermonHighlightCard(
+            sermon = liveSermon,
+            onOpenOfrendas = { showOfrendasDialog = true },
+            onOpenPrayerRequest = { prayerTargetSermonTitle = liveSermon.titulo },
+          )
+        }
+      }
+
+      if (selectedSection == ServicesSectionTab.PREDICAS) {
+        if (!isSignedInWithGoogle) {
+          item {
+            Surface(
+              modifier = Modifier.fillMaxWidth(),
+              shape = RoundedCornerShape(16.dp),
+              color = MaterialTheme.colorScheme.surface,
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            ) {
+              Column(modifier = Modifier.padding(14.dp)) {
+                Text(
+                  text = "Sincronización opcional con Google: entra libremente y conecta Google solo si deseas sincronizar la nube en tiempo real.",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (authError != null) {
+                  Spacer(modifier = Modifier.height(6.dp))
+                  Text(
+                    text = authError!!,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Medium,
+                  )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedButton(
+                  onClick = {
+                    authError = null
+                    isSigningInGoogle = true
+                    onGoogleAuthSuccess.let { refreshCallback ->
+                      onGoogleSignInClicked(
+                        context = context,
+                        credentialManager = credentialManager,
+                        onAuthSuccess = {
+                          isSigningInGoogle = false
+                          refreshCallback()
+                        },
+                        onAuthError = { msg ->
+                          isSigningInGoogle = false
+                          authError = msg
+                        },
+                        scope = coroutineScope,
+                        onAuthCancelled = { isSigningInGoogle = false },
+                      )
+                    }
+                  },
+                  enabled = !isSigningInGoogle,
+                  shape = RoundedCornerShape(12.dp),
+                  border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                  modifier =
+                    Modifier.fillMaxWidth().height(48.dp).testTag("sermons_google_signin_button"),
+                ) {
+                  if (isSigningInGoogle) {
+                    CircularProgressIndicator(
+                      modifier = Modifier.size(18.dp),
+                      color = MaterialTheme.colorScheme.primary,
+                      strokeWidth = 2.dp,
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Conectando...", color = MaterialTheme.colorScheme.primary)
+                  } else {
+                    Text(
+                      text = "Sincronizar con Google",
+                      color = MaterialTheme.colorScheme.primary,
+                      fontWeight = FontWeight.SemiBold,
+                    )
+                  }
+                }
+              }
+            }
+          }
+        } else if (sermonsSyncError != null) {
+          item {
+            Surface(
+              modifier = Modifier.fillMaxWidth(),
+              shape = RoundedCornerShape(14.dp),
+              color = MaterialTheme.colorScheme.surface,
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            ) {
+              Row(
+                modifier = Modifier.padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.CloudOff,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.primary,
+                  modifier = Modifier.size(18.dp),
+                )
+                Text(
+                  text = "Mostrando respaldo local de prédicas ($sermonsSyncError).",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+            }
+          }
+        }
+
+        item {
+          Column {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text(
+                text = "VIDEOTECA DE PRÉDICAS",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold,
+              )
+              if (isSermonsSyncActive) {
+                Text(
+                  text = "Sincronizado en tiempo real",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            OutlinedTextField(
+              value = searchQuery,
+              onValueChange = { searchQuery = it },
+              placeholder = { Text("Buscar por título o predicador...") },
+              leadingIcon = {
+                Icon(
+                  imageVector = Icons.Filled.Search,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.primary,
+                )
+              },
+              trailingIcon = {
+                if (searchQuery.isNotEmpty()) {
+                  IconButton(onClick = { searchQuery = "" }) {
+                    Icon(
+                      imageVector = Icons.Filled.Clear,
+                      contentDescription = "Limpiar búsqueda",
+                    )
+                  }
+                }
+              },
+              singleLine = true,
+              shape = RoundedCornerShape(14.dp),
+              colors =
+                OutlinedTextFieldDefaults.colors(
+                  focusedContainerColor = MaterialTheme.colorScheme.surface,
+                  unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                  focusedBorderColor = MaterialTheme.colorScheme.primary,
+                  unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+                ),
+              modifier = Modifier.fillMaxWidth().testTag("sermon_search_input"),
+            )
+
+            if (seriesOptions.isNotEmpty()) {
+              Spacer(modifier = Modifier.height(10.dp))
+              Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                FilterChip(
+                  selected = selectedSeries == null,
+                  onClick = { selectedSeries = null },
+                  label = { Text("Todas las series") },
+                  colors =
+                    FilterChipDefaults.filterChipColors(
+                      selectedContainerColor = MaterialTheme.colorScheme.primary,
+                      selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                      containerColor = MaterialTheme.colorScheme.surface,
+                      labelColor = MaterialTheme.colorScheme.onSurface,
+                    ),
+                )
+                seriesOptions.forEach { series ->
+                  val isSelected = selectedSeries == series
+                  FilterChip(
+                    selected = isSelected,
+                    onClick = { selectedSeries = if (isSelected) null else series },
+                    label = { Text(series) },
+                    colors =
+                      FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primary,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        labelColor = MaterialTheme.colorScheme.onSurface,
+                      ),
+                  )
+                }
+              }
+            }
+          }
+        }
+
+        if (archivedSermons.isEmpty()) {
+          item {
+            Surface(
+              modifier = Modifier.fillMaxWidth().testTag("sermon_empty_state"),
+              shape = RoundedCornerShape(18.dp),
+              color = MaterialTheme.colorScheme.surface,
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            ) {
+              Column(
+                modifier = Modifier.fillMaxWidth().padding(22.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.VideoLibrary,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.primary,
+                  modifier = Modifier.size(34.dp),
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                  text =
+                    if (searchQuery.isNotBlank() || selectedSeries != null) {
+                      "No se encontraron prédicas con ese filtro"
+                    } else {
+                      "Aún no hay prédicas archivadas en la videoteca"
+                    },
+                  style = MaterialTheme.typography.titleSmall,
+                  color = MaterialTheme.colorScheme.onSurface,
+                  fontWeight = FontWeight.Bold,
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                  text =
+                    "Cuando finalice una transmisión en vivo o se agregue una enseñanza en Admin Prédicas, aparecerá aquí ordenada por fecha.",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                  OutlinedButton(
+                    onClick = { showOfrendasDialog = true },
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                  ) {
+                    Text("💛 Dar Ofrenda", color = MaterialTheme.colorScheme.primary)
+                  }
+                  Button(
+                    onClick = { prayerTargetSermonTitle = "" },
+                    shape = RoundedCornerShape(12.dp),
+                    colors =
+                      ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                      ),
+                  ) {
+                    Text("🙏 Petición de Oración")
+                  }
+                }
+              }
+            }
+          }
+        } else {
+          items(items = archivedSermons, key = { it.id }) { sermon ->
+            SermonArchiveCard(
+              sermon = sermon,
+              onClick = { activeSermonDetail = sermon },
+            )
+          }
+        }
+      } else {
+        item {
           Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -163,44 +574,74 @@ fun ServicesScreen(
             }
           }
         }
-      }
 
-      items(items = schedules, key = { it.id }) { item ->
-        val isToday = item.dayOfWeekCalendar == todayDayOfWeek
-        val isExpanded = expandedScheduleId == item.id
+        items(items = schedules, key = { it.id }) { item ->
+          val isToday = item.dayOfWeekCalendar == todayDayOfWeek
+          val isExpanded = expandedScheduleId == item.id
 
-        ScheduleDayCard(
-          item = item,
-          isToday = isToday,
-          isExpanded = isExpanded,
-          onClick = { onToggleExpand(item.id) },
-        )
-      }
-
-      item {
-        Spacer(modifier = Modifier.height(4.dp))
-        OutlinedButton(
-          onClick = shareScheduleAction,
-          modifier = Modifier.fillMaxWidth().height(50.dp).testTag("share_schedule_button"),
-          shape = RoundedCornerShape(14.dp),
-          border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary),
-        ) {
-          Icon(
-            imageVector = Icons.Filled.Share,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(18.dp),
-          )
-          Spacer(modifier = Modifier.width(8.dp))
-          Text(
-            text = "Compartir horarios de la semana",
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary,
+          ScheduleDayCard(
+            item = item,
+            isToday = isToday,
+            isExpanded = isExpanded,
+            onClick = { onToggleExpand(item.id) },
           )
         }
-        Spacer(modifier = Modifier.height(12.dp))
+
+        item {
+          Spacer(modifier = Modifier.height(4.dp))
+          OutlinedButton(
+            onClick = shareScheduleAction,
+            modifier = Modifier.fillMaxWidth().height(50.dp).testTag("share_schedule_button"),
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary),
+          ) {
+            Icon(
+              imageVector = Icons.Filled.Share,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.primary,
+              modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+              text = "Compartir horarios de la semana",
+              style = MaterialTheme.typography.labelLarge,
+              color = MaterialTheme.colorScheme.primary,
+            )
+          }
+          Spacer(modifier = Modifier.height(12.dp))
+        }
       }
     }
+  }
+
+  val detailSermon = activeSermonDetail
+  if (detailSermon != null) {
+    SermonDetailDialog(
+      sermon = detailSermon,
+      onDismiss = { activeSermonDetail = null },
+      onOpenOfrendas = { showOfrendasDialog = true },
+      onOpenPrayerRequest = { prayerTargetSermonTitle = detailSermon.titulo },
+    )
+  }
+
+  if (showOfrendasDialog) {
+    OfrendasDialog(
+      ofrendasConfig = ofrendasConfig,
+      onDismiss = { showOfrendasDialog = false },
+    )
+  }
+
+  val prayerSermon = prayerTargetSermonTitle
+  if (prayerSermon != null) {
+    PrayerRequestDialog(
+      sermonTitulo = prayerSermon,
+      isSubmitting = isSubmittingPrayer,
+      isSignedInWithGoogle = isSignedInWithGoogle,
+      onDismiss = { prayerTargetSermonTitle = null },
+      onSubmit = { nombre, mensaje, onDone ->
+        onSubmitPrayerRequest(nombre, mensaje, prayerSermon, onDone)
+      },
+    )
   }
 }
 

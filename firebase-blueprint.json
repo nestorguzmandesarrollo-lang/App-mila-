@@ -43,7 +43,7 @@
     },
     "AdminUser": {
       "title": "AdminUser",
-      "description": "Registro de administradores autorizados para publicar comunicados en Firestore.",
+      "description": "Registro de administradores autorizados para publicar comunicados y prédicas en Firestore.",
       "type": "object",
       "properties": {
         "uid": {
@@ -64,6 +64,136 @@
         "uid",
         "createdAt"
       ]
+    },
+    "ConfiguracionAdmin": {
+      "title": "ConfiguracionAdmin",
+      "description": "Configuración de acceso pastoral dual: lista de correos administradores y PIN maestro de 6 dígitos.",
+      "type": "object",
+      "properties": {
+        "pinMaestro": {
+          "type": "string",
+          "description": "PIN numérico maestro de 6 dígitos para acceso al Panel Pastoral."
+        },
+        "correosAutorizados": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Lista de correos electrónicos autorizados con acceso pastoral (máximo 20)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Última actualización asignada con FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "pinMaestro",
+        "correosAutorizados",
+        "updatedAt"
+      ]
+    },
+    "Sermon": {
+      "title": "Sermon",
+      "description": "Transmisión en vivo o prédica de la videoteca de Casa de Paz / Mila Toluca.",
+      "type": "object",
+      "properties": {
+        "titulo": {
+          "type": "string",
+          "description": "Título de la prédica o transmisión (1 a 160 caracteres)."
+        },
+        "predicador": {
+          "type": "string",
+          "description": "Nombre del predicador o expositor (1 a 120 caracteres)."
+        },
+        "serie": {
+          "type": "string",
+          "description": "Nombre de la serie bíblica (0 a 100 caracteres)."
+        },
+        "fecha": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Fecha de la transmisión asignada con FieldValue.serverTimestamp()."
+        },
+        "plataforma": {
+          "type": "string",
+          "enum": ["youtube", "facebook"],
+          "description": "Plataforma de origen del video ('youtube' o 'facebook')."
+        },
+        "url_original": {
+          "type": "string",
+          "description": "Enlace original de YouTube o Facebook ingresado por el administrador."
+        },
+        "url_embed": {
+          "type": "string",
+          "description": "URL limpia lista para reproducirse en WebView 16:9."
+        },
+        "es_en_vivo": {
+          "type": "boolean",
+          "description": "Indica si la transmisión se encuentra actualmente en vivo."
+        },
+        "notas": {
+          "type": "string",
+          "description": "Notas pastorales y citas bíblicas de apoyo (0 a 5000 caracteres)."
+        },
+        "authorId": {
+          "type": "string",
+          "description": "UID de Firebase Auth del administrador creador."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Última actualización asignada con FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "titulo",
+        "predicador",
+        "serie",
+        "fecha",
+        "plataforma",
+        "url_original",
+        "url_embed",
+        "es_en_vivo",
+        "notas",
+        "authorId",
+        "updatedAt"
+      ]
+    },
+    "PeticionOracion": {
+      "title": "PeticionOracion",
+      "description": "Petición de oración enviada por un miembro durante una transmisión o prédica.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "UID de Firebase Auth del miembro."
+        },
+        "nombre": {
+          "type": "string",
+          "description": "Nombre del solicitante (1 a 100 caracteres)."
+        },
+        "mensaje": {
+          "type": "string",
+          "description": "Contenido de la petición de oración (1 a 1500 caracteres)."
+        },
+        "sermonTitulo": {
+          "type": "string",
+          "description": "Título de la prédica asociada (opcional, 0 a 160 caracteres)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Fecha de envío asignada con FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "nombre",
+        "mensaje",
+        "sermonTitulo",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -78,6 +208,24 @@
         "$ref": "#/entities/AdminUser"
       },
       "description": "Lista de administradores autorizados."
+    },
+    "/configuracion/{configId}": {
+      "schema": {
+        "$ref": "#/entities/ConfiguracionAdmin"
+      },
+      "description": "Configuración pastoral (documento admin con correosAutorizados y pinMaestro)."
+    },
+    "/predicas/{predicaId}": {
+      "schema": {
+        "$ref": "#/entities/Sermon"
+      },
+      "description": "Colección de transmisiones en vivo y videoteca de prédicas."
+    },
+    "/peticiones_oracion/{peticionId}": {
+      "schema": {
+        "$ref": "#/entities/PeticionOracion"
+      },
+      "description": "Peticiones de oración enviadas por los miembros."
     }
   }
 }

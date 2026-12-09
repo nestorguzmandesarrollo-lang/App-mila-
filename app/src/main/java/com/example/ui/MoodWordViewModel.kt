@@ -7,10 +7,12 @@ import android.net.NetworkCapabilities
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.model.MoodCitationResolver
 import com.example.model.MoodEmotion
 import com.example.model.MoodOfflineFallbackStore
 import com.example.model.PastoralWordResult
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.QuotaExceededException
@@ -62,12 +64,14 @@ sealed interface MoodGenerationUiState {
 data class MoodScreenState(
   val selectedEmotion: MoodEmotion? = MoodEmotion.ANSIOSO,
   val customFeelingText: String = "",
+  val lastShownCitation: String? = null,
   val generationState: MoodGenerationUiState = MoodGenerationUiState.Idle,
 )
 
 class MoodWordViewModel(application: Application) : AndroidViewModel(application) {
   private val _uiState = MutableStateFlow(MoodScreenState())
   val uiState: StateFlow<MoodScreenState> = _uiState.asStateFlow()
+  private val recentCitations = mutableListOf<String>()
 
   private val pastoralSystemInstruction = content {
     text(
@@ -130,20 +134,30 @@ class MoodWordViewModel(application: Application) : AndroidViewModel(application
   }
 
   fun selectEmotion(emotion: MoodEmotion) {
-    _uiState.update { it.copy(selectedEmotion = emotion) }
+    _uiState.update {
+      it.copy(
+        selectedEmotion = emotion,
+        customFeelingText = "",
+      )
+    }
   }
 
   fun updateCustomText(text: String) {
     if (text.length <= 400) {
-      _uiState.update { it.copy(customFeelingText = text) }
+      _uiState.update { state ->
+        state.copy(
+          customFeelingText = text,
+          selectedEmotion = if (text.isNotEmpty()) null else state.selectedEmotion,
+        )
+      }
     }
   }
 
   fun requestPastoralWord() {
     val snapshot = _uiState.value
-    val emotion = snapshot.selectedEmotion
     val customText = snapshot.customFeelingText.trim()
-    if (emotion == null && customText.isEmpty()) {
+    val effectiveEmotion = if (customText.isNotEmpty()) null else snapshot.selectedEmotion
+    if (effectiveEmotion == null && customText.isEmpty()) {
       _uiState.update {
         it.copy(
           generationState =
@@ -155,25 +169,51 @@ class MoodWordViewModel(application: Application) : AndroidViewModel(application
       return
     }
 
-    val emotionLabel = emotion?.label ?: "Lo que llevo en el corazón"
-    if (!hasNetworkConnection()) {
-      val offlineResult = MoodOfflineFallbackStore.forEmotion(emotion, customText)
-      _uiState.update {
-        it.copy(generationState = MoodGenerationUiState.Success(offlineResult))
-      }
+    val previousCitation =
+      (snapshot.generationState as? MoodGenerationUiState.Success)?.result?.versiculoCita
+        ?: snapshot.lastShownCitation
+    val recentSnapshot = recentCitations.toSet()
+
+    val emotionLabel =
+      if (customText.isNotEmpty()) "Lo que llevo en el corazón"
+      else effectiveEmotion?.label ?: "Lo que llevo en el corazón"
+
+    if (!hasNetworkConnection() || !isFirebaseAvailable()) {
+      val offlineResult =
+        MoodOfflineFallbackStore.forEmotion(
+          emotion = effectiveEmotion,
+          customText = customText,
+          excludeCitation = previousCitation,
+          recentCitations = recentSnapshot,
+        )
+      publishSuccessResult(offlineResult)
       return
     }
 
+    val citationsToAvoid =
+      (recentCitations.takeLast(5) + listOfNotNull(previousCitation))
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .distinct()
+
     val userPrompt = buildString {
-      if (emotion != null) {
-        appendLine("Estado de ánimo seleccionado: ${emotion.label}.")
-      }
       if (customText.isNotEmpty()) {
-        appendLine("Lo que la persona expresó con sus propias palabras: \"$customText\"")
+        appendLine("La persona escribió exactamente con sus propias palabras cómo se siente hoy:")
+        appendLine("\"$customText\"")
+        appendLine(
+          "Responde directamente a lo que escribió eligiendo un versículo en versión Reina-Valera 1960 (RVR1960), una reflexión pastoral breve de 2 a 3 líneas y una oración corta de 1 a 2 líneas."
+        )
+      } else if (effectiveEmotion != null) {
+        appendLine("Estado de ánimo seleccionado: ${effectiveEmotion.label}.")
+        appendLine(
+          "Brinda un versículo bíblico en versión Reina-Valera 1960 (RVR1960), una reflexión breve de 2 a 3 líneas y una oración corta de 1 a 2 líneas."
+        )
       }
-      appendLine(
-        "Brinda un versículo bíblico en versión Reina-Valera 1960, una reflexión breve de 2 a 3 líneas y una oración corta de 1 a 2 líneas."
-      )
+      if (citationsToAvoid.isNotEmpty()) {
+        appendLine(
+          "IMPORTANTE: NO repitas ninguno de estos versículos ya mostrados anteriormente: ${citationsToAvoid.joinToString(", ")}. Elige un versículo bíblico completamente distinto."
+        )
+      }
     }
 
     viewModelScope.launch {
@@ -192,60 +232,107 @@ class MoodWordViewModel(application: Application) : AndroidViewModel(application
           }
 
         if (rawJson.isBlank()) {
-          _uiState.update {
-            it.copy(
-              generationState =
-                MoodGenerationUiState.Error(
-                  "No se recibió respuesta del servicio. Intenta nuevamente."
-                )
+          val fallback =
+            MoodOfflineFallbackStore.forEmotion(
+              emotion = effectiveEmotion,
+              customText = customText,
+              excludeCitation = previousCitation,
+              recentCitations = recentSnapshot,
             )
-          }
+          publishSuccessResult(fallback)
           return@launch
         }
 
         val json = JSONObject(rawJson)
+        val versiculoCita = json.getString("versiculoCita").trim()
+        val isRepeatedVerse =
+          previousCitation != null &&
+            (versiculoCita.equals(previousCitation, ignoreCase = true) ||
+              MoodCitationResolver.resolve(versiculoCita) ==
+                MoodCitationResolver.resolve(previousCitation))
+
+        if (isRepeatedVerse) {
+          val distinctFallback =
+            MoodOfflineFallbackStore.forEmotion(
+              emotion = effectiveEmotion,
+              customText = customText,
+              excludeCitation = previousCitation,
+              recentCitations = recentSnapshot,
+            )
+          publishSuccessResult(distinctFallback)
+          return@launch
+        }
+
+        val (bookId, chapter, verse) = MoodCitationResolver.resolve(versiculoCita)
         val result =
           PastoralWordResult(
             emotionLabel = emotionLabel,
             versiculoTexto = json.getString("versiculoTexto").trim(),
-            versiculoCita = json.getString("versiculoCita").trim(),
+            versiculoCita = versiculoCita,
             reflexion = json.getString("reflexion").trim(),
             oracion = json.getString("oracion").trim(),
+            bookId = bookId,
+            chapter = chapter,
+            verse = verse,
             isOfflineFallback = false,
           )
-        _uiState.update { it.copy(generationState = MoodGenerationUiState.Success(result)) }
-      } catch (e: TimeoutCancellationException) {
-        Log.e(TAG, "AI generation timed out after fallback attempt", e)
-        _uiState.update {
-          it.copy(
-            generationState =
-              MoodGenerationUiState.Error(
-                "La consulta tardó demasiado. Verifica tu conexión o intenta de nuevo."
-              )
-          )
-        }
+        publishSuccessResult(result)
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
-        Log.e(TAG, "Firebase AI generation failed", e)
-        _uiState.update {
-          it.copy(
-            generationState =
-              MoodGenerationUiState.Error(
-                e.localizedMessage ?: "No se pudo obtener la respuesta de Gemini."
-              )
+        Log.w(TAG, "Firebase AI unavailable or failed; showing local RVR1960 fallback", e)
+        val fallback =
+          MoodOfflineFallbackStore.forEmotion(
+            emotion = effectiveEmotion,
+            customText = customText,
+            excludeCitation = previousCitation,
+            recentCitations = recentSnapshot,
           )
-        }
+        publishSuccessResult(fallback)
       }
     }
   }
 
+  private fun isFirebaseAvailable(): Boolean =
+    runCatching {
+      val app = getApplication<Application>()
+      if (FirebaseApp.getApps(app).isEmpty()) {
+        FirebaseApp.initializeApp(app)
+      }
+      FirebaseApp.getApps(app).isNotEmpty()
+    }.getOrDefault(false)
+
   fun showOfflineFallbackWord() {
     val snapshot = _uiState.value
+    val customText = snapshot.customFeelingText.trim()
+    val effectiveEmotion = if (customText.isNotEmpty()) null else snapshot.selectedEmotion
+    val previousCitation =
+      (snapshot.generationState as? MoodGenerationUiState.Success)?.result?.versiculoCita
+        ?: snapshot.lastShownCitation
     val offlineResult =
-      MoodOfflineFallbackStore.forEmotion(snapshot.selectedEmotion, snapshot.customFeelingText.trim())
+      MoodOfflineFallbackStore.forEmotion(
+        emotion = effectiveEmotion,
+        customText = customText,
+        excludeCitation = previousCitation,
+        recentCitations = recentCitations.toSet(),
+      )
+    publishSuccessResult(offlineResult)
+  }
+
+  private fun publishSuccessResult(result: PastoralWordResult) {
+    val cita = result.versiculoCita.trim()
+    if (cita.isNotEmpty()) {
+      recentCitations.removeAll { it.equals(cita, ignoreCase = true) }
+      recentCitations.add(cita)
+      if (recentCitations.size > 12) {
+        recentCitations.removeAt(0)
+      }
+    }
     _uiState.update {
-      it.copy(generationState = MoodGenerationUiState.Success(offlineResult))
+      it.copy(
+        lastShownCitation = cita.ifEmpty { it.lastShownCitation },
+        generationState = MoodGenerationUiState.Success(result),
+      )
     }
   }
 

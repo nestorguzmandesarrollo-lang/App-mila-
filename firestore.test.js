@@ -10,6 +10,8 @@ let testEnv;
 const PROJECT_ID = process.env.GCP_PROJECT || "demo-no-project";
 const ADMIN_UID = "admin_uid_001";
 const ADMIN_EMAIL = "nestorguzmandesarrollo@gmail.com";
+const SECOND_ADMIN_UID = "admin_uid_002";
+const SECOND_ADMIN_EMAIL = "pastor.invitado@example.com";
 const MEMBER_UID = "member_uid_002";
 
 const [emulatorHost, emulatorPortStr] = (
@@ -134,7 +136,6 @@ test("Admin autenticado puede crear y actualizar comunicado_principal respetando
     })
   );
 
-  // Rechazar mutación de createdAt
   await assertFails(
     adminDb.collection("iglesia").doc("comunicado_principal").update({
       createdAt: new Date(Date.now() - 500),
@@ -142,7 +143,6 @@ test("Admin autenticado puede crear y actualizar comunicado_principal respetando
     })
   );
 
-  // Rechazar campo fantasma (ghost field) o @DocumentId "id"
   await assertFails(
     adminDb.collection("iglesia").doc("comunicado_principal").update({
       id: "comunicado_principal",
@@ -150,11 +150,157 @@ test("Admin autenticado puede crear y actualizar comunicado_principal respetando
     })
   );
 
-  // Rechazar timestamp en el futuro
   await assertFails(
     adminDb.collection("iglesia").doc("comunicado_principal").update({
       titulo: "Futuro",
       updatedAt: new Date(Date.now() + 60000),
     })
   );
+});
+
+test("Prédicas: no autenticados son rechazados; miembros listan con filtro es_en_vivo pero no escriben", async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("predicas").doc("sermon_1").set({
+      titulo: "Fe que mueve montañas",
+      predicador: "Pastor Néstor",
+      serie: "Vida en el Espíritu",
+      fecha: new Date(Date.now() - 10000),
+      plataforma: "youtube",
+      url_original: "https://youtu.be/dQw4w9WgXcQ",
+      url_embed: "https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=0&rel=0",
+      es_en_vivo: false,
+      notas: "Marcos 11:22-24",
+      authorId: ADMIN_UID,
+      updatedAt: new Date(Date.now() - 10000),
+    });
+  });
+
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  await assertFails(unauthDb.collection("predicas").where("es_en_vivo", "in", [true, false]).get());
+
+  const memberDb = testEnv
+    .authenticatedContext(MEMBER_UID, { email: "miembro@example.com", email_verified: true })
+    .firestore();
+
+  await assertSucceeds(
+    memberDb.collection("predicas").where("es_en_vivo", "in", [true, false]).orderBy("fecha", "desc").get()
+  );
+  await assertFails(memberDb.collection("predicas").get());
+  await assertFails(
+    memberDb.collection("predicas").doc("sermon_1").update({
+      es_en_vivo: true,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+});
+
+test("Prédicas: admin puede crear, alternar es_en_vivo, editar notas y eliminar", async () => {
+  const adminDb = testEnv
+    .authenticatedContext(ADMIN_UID, { email: ADMIN_EMAIL, email_verified: true })
+    .firestore();
+
+  const created = new Date(Date.now() - 10000);
+  await assertSucceeds(
+    adminDb.collection("predicas").doc("sermon_live_1").set({
+      titulo: "Culto Dominical en Vivo",
+      predicador: "Pastor Principal",
+      serie: "Casa de Paz",
+      fecha: created,
+      plataforma: "youtube",
+      url_original: "https://www.youtube.com/watch?v=abc123XYZ00",
+      url_embed: "https://www.youtube.com/embed/abc123XYZ00?autoplay=0&rel=0",
+      es_en_vivo: true,
+      notas: "Salmos 23:1-6",
+      authorId: ADMIN_UID,
+      updatedAt: created,
+    })
+  );
+
+  await assertSucceeds(
+    adminDb.collection("predicas").doc("sermon_live_1").update({
+      es_en_vivo: false,
+      notas: "Salmos 23 completo y guía de estudio.",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  await assertFails(
+    adminDb.collection("predicas").doc("sermon_live_1").update({
+      fecha: new Date(Date.now() - 500),
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  await assertSucceeds(adminDb.collection("predicas").doc("sermon_live_1").delete());
+});
+
+test("Peticiones de oración: miembro crea y lista solo las propias; admin lista todas", async () => {
+  const memberDb = testEnv
+    .authenticatedContext(MEMBER_UID, { email: "miembro@example.com", email_verified: true })
+    .firestore();
+
+  await assertSucceeds(
+    memberDb.collection("peticiones_oracion").doc("pet_1").set({
+      userId: MEMBER_UID,
+      nombre: "María López",
+      mensaje: "Pido oración por la salud de mi familia.",
+      sermonTitulo: "Culto Dominical",
+      createdAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  await assertSucceeds(
+    memberDb.collection("peticiones_oracion").where("userId", "==", MEMBER_UID).get()
+  );
+  await assertFails(memberDb.collection("peticiones_oracion").get());
+
+  const adminDb = testEnv
+    .authenticatedContext(ADMIN_UID, { email: ADMIN_EMAIL, email_verified: true })
+    .firestore();
+  await assertSucceeds(adminDb.collection("peticiones_oracion").get());
+});
+
+test("ConfiguracionAdmin: correo autorizado en configuracion/admin puede administrar prédicas y leer peticiones", async () => {
+  const rootAdminDb = testEnv
+    .authenticatedContext(ADMIN_UID, { email: ADMIN_EMAIL, email_verified: true })
+    .firestore();
+
+  await assertSucceeds(
+    rootAdminDb.collection("configuracion").doc("admin").set({
+      pinMaestro: "202600",
+      correosAutorizados: [ADMIN_EMAIL, SECOND_ADMIN_EMAIL],
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  const memberDb = testEnv
+    .authenticatedContext(MEMBER_UID, { email: "miembro@example.com", email_verified: true })
+    .firestore();
+  await assertFails(
+    memberDb.collection("configuracion").doc("admin").set({
+      pinMaestro: "999999",
+      correosAutorizados: ["miembro@example.com"],
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  const secondAdminDb = testEnv
+    .authenticatedContext(SECOND_ADMIN_UID, { email: SECOND_ADMIN_EMAIL, email_verified: true })
+    .firestore();
+  await assertSucceeds(
+    secondAdminDb.collection("predicas").doc("predica_pastor_2").set({
+      titulo: "Mensaje Pastoral",
+      predicador: "Pastor Invitado",
+      serie: "Familia",
+      fecha: new Date(Date.now() - 1000),
+      plataforma: "youtube",
+      url_original: "https://youtu.be/dQw4w9WgXcQ",
+      url_embed: "https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=0&rel=0",
+      es_en_vivo: false,
+      notas: "Efesios 5",
+      authorId: SECOND_ADMIN_UID,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertSucceeds(secondAdminDb.collection("peticiones_oracion").get());
 });

@@ -315,7 +315,7 @@ fun EstadoAnimoScreen(
             ) {
               Column(modifier = Modifier.padding(18.dp)) {
                 Text(
-                  text = "No se pudo conectar en este momento",
+                  text = "Elige cómo te sientes",
                   style = MaterialTheme.typography.titleMedium,
                   color = MaterialTheme.colorScheme.primary,
                   fontWeight = FontWeight.Bold,
@@ -366,6 +366,7 @@ fun EstadoAnimoScreen(
           is MoodGenerationUiState.Success -> {
             PastoralResultCard(
               result = generation.result,
+              onRequestAnotherVerse = onRequestWord,
               onShare = { shareWord(generation.result) },
             )
           }
@@ -441,6 +442,7 @@ private fun MoodEmotionChipCard(
 @Composable
 private fun PastoralResultCard(
   result: PastoralWordResult,
+  onRequestAnotherVerse: () -> Unit,
   onShare: () -> Unit,
 ) {
   Card(
@@ -544,6 +546,30 @@ private fun PastoralResultCard(
       }
 
       Spacer(modifier = Modifier.height(16.dp))
+
+      Button(
+        onClick = onRequestAnotherVerse,
+        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("mood_another_verse_button"),
+        shape = RoundedCornerShape(14.dp),
+        colors =
+          ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.primary,
+          ),
+      ) {
+        Icon(
+          imageVector = Icons.Filled.Refresh,
+          contentDescription = null,
+          modifier = Modifier.size(18.dp),
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+          text = "Otro versículo",
+          fontWeight = FontWeight.Bold,
+        )
+      }
+
+      Spacer(modifier = Modifier.height(10.dp))
 
       OutlinedButton(
         onClick = onShare,

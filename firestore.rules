@@ -25,12 +25,22 @@ service cloud.firestore {
 
     function isBootstrappedAdmin() {
       return isSignedIn() &&
-             request.auth.token.email == 'nestorguzmandesarrollo@gmail.com' &&
-             request.auth.token.email_verified == true;
+             request.auth.token.email_verified == true &&
+             (request.auth.token.email == 'nestorguzmandesarrollo@gmail.com' ||
+              request.auth.token.email == 'neka160925@gmail.com');
+    }
+
+    function isAuthorizedEmailInConfig() {
+      return isSignedIn() &&
+             request.auth.token.email_verified == true &&
+             exists(/databases/$(database)/documents/configuracion/admin) &&
+             get(/databases/$(database)/documents/configuracion/admin).data.correosAutorizados is list &&
+             request.auth.token.email in get(/databases/$(database)/documents/configuracion/admin).data.correosAutorizados;
     }
 
     function isAdmin() {
       return isBootstrappedAdmin() ||
+             isAuthorizedEmailInConfig() ||
              (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
     }
 
@@ -39,6 +49,30 @@ service cloud.firestore {
              data.contenido is string && data.contenido.size() >= 1 && data.contenido.size() <= 10000 &&
              data.autorNombre is string && data.autorNombre.size() >= 1 && data.autorNombre.size() <= 120 &&
              data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128;
+    }
+
+    function isValidSermon(data) {
+      return data.titulo is string && data.titulo.size() >= 1 && data.titulo.size() <= 160 &&
+             data.predicador is string && data.predicador.size() >= 1 && data.predicador.size() <= 120 &&
+             data.serie is string && data.serie.size() <= 100 &&
+             data.plataforma is string && data.plataforma in ['youtube', 'facebook'] &&
+             data.url_original is string && data.url_original.size() >= 1 && data.url_original.size() <= 1000 &&
+             data.url_embed is string && data.url_embed.size() >= 1 && data.url_embed.size() <= 1200 &&
+             data.es_en_vivo is bool &&
+             data.notas is string && data.notas.size() <= 5000 &&
+             data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128;
+    }
+
+    function isValidPeticionOracion(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.nombre is string && data.nombre.size() >= 1 && data.nombre.size() <= 100 &&
+             data.mensaje is string && data.mensaje.size() >= 1 && data.mensaje.size() <= 1500 &&
+             data.sermonTitulo is string && data.sermonTitulo.size() <= 160;
+    }
+
+    function isValidConfigAdmin(data) {
+      return data.pinMaestro is string && data.pinMaestro.matches('^[0-9]{6}$') &&
+             data.correosAutorizados is list && data.correosAutorizados.size() <= 20;
     }
 
     match /admins/{adminUid} {
@@ -54,9 +88,20 @@ service cloud.firestore {
       allow delete: if isBootstrappedAdmin() && isValidId(adminUid);
     }
 
+    match /configuracion/{configId} {
+      allow get: if isSignedIn() && isValidId(configId) && configId == 'admin';
+      allow list: if false;
+      allow create, update: if isBootstrappedAdmin() &&
+                               isValidId(configId) &&
+                               configId == 'admin' &&
+                               incoming().keys().hasAll(['pinMaestro', 'correosAutorizados', 'updatedAt']) &&
+                               incoming().keys().hasOnly(['pinMaestro', 'correosAutorizados', 'updatedAt']) &&
+                               incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                               isValidConfigAdmin(incoming());
+      allow delete: if false;
+    }
+
     match /iglesia/{comunicadoId} {
-      // Cualquier miembro autenticado puede leer en tiempo real el comunicado principal;
-      // se bloquea el listado masivo de la colección.
       allow get: if isSignedIn() && isValidId(comunicadoId) && comunicadoId == 'comunicado_principal';
       allow list: if false;
 
@@ -82,6 +127,48 @@ service cloud.firestore {
                        isAdmin();
 
       allow delete: if isSignedIn() && isValidId(comunicadoId) && comunicadoId == 'comunicado_principal' && isAdmin();
+    }
+
+    match /predicas/{predicaId} {
+      allow get: if isSignedIn() && isValidId(predicaId);
+      allow list: if isSignedIn() && resource.data.es_en_vivo in [true, false];
+
+      allow create: if isSignedIn() &&
+                       isValidId(predicaId) &&
+                       incoming().authorId == request.auth.uid &&
+                       incoming().keys().hasAll(['titulo', 'predicador', 'serie', 'fecha', 'plataforma', 'url_original', 'url_embed', 'es_en_vivo', 'notas', 'authorId', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['titulo', 'predicador', 'serie', 'fecha', 'plataforma', 'url_original', 'url_embed', 'es_en_vivo', 'notas', 'authorId', 'updatedAt']) &&
+                       incoming().fecha is timestamp && incoming().fecha <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isValidSermon(incoming()) &&
+                       isAdmin();
+
+      allow update: if isSignedIn() &&
+                       isValidId(predicaId) &&
+                       isValidSermon(incoming()) &&
+                       incoming().authorId == existing().authorId &&
+                       incoming().fecha == existing().fecha &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['titulo', 'predicador', 'serie', 'plataforma', 'url_original', 'url_embed', 'es_en_vivo', 'notas', 'updatedAt']) &&
+                       isAdmin();
+
+      allow delete: if isSignedIn() && isValidId(predicaId) && isAdmin();
+    }
+
+    match /peticiones_oracion/{peticionId} {
+      allow get: if isSignedIn() && isValidId(peticionId) && (resource.data.userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() &&
+                       isValidId(peticionId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'nombre', 'mensaje', 'sermonTitulo', 'createdAt']) &&
+                       incoming().keys().hasOnly(['userId', 'nombre', 'mensaje', 'sermonTitulo', 'createdAt']) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       isValidPeticionOracion(incoming());
+
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(peticionId) && (existing().userId == request.auth.uid || isAdmin());
     }
   }
 }
