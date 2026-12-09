@@ -62,6 +62,7 @@ import com.example.ui.ChurchViewModel
 import com.example.ui.admin.AdminPanelScreen
 import com.example.ui.admin.AdminPinDialog
 import com.example.ui.components.ChurchEmblemImage
+import com.example.ui.screens.CasasDePazScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LocationScreen
 import com.example.ui.screens.MissionVisionScreen
@@ -146,6 +147,13 @@ fun CasaDePazApp(
     return
   }
 
+  if (uiState.isCasasDePazOpen) {
+    CasasDePazScreen(
+      onBack = viewModel::closeCasasDePaz,
+    )
+    return
+  }
+
   BackHandler(enabled = currentDestination != AppDestination.INICIO) {
     navigateTo(AppDestination.INICIO)
   }
@@ -215,6 +223,7 @@ fun CasaDePazApp(
               bibleViewModel = bibleViewModel,
               onNavigate = navigateTo,
               onOpenPlanSalvacion = viewModel::openPlanSalvacion,
+              onOpenCasasDePaz = viewModel::openCasasDePaz,
               onRequestAdminAccess = viewModel::openAdminPinDialog,
               onSelectFilter = viewModel::selectScheduleFilter,
               onToggleExpand = viewModel::toggleScheduleExpanded,
@@ -286,6 +295,7 @@ fun CasaDePazApp(
             bibleViewModel = bibleViewModel,
             onNavigate = navigateTo,
             onOpenPlanSalvacion = viewModel::openPlanSalvacion,
+            onOpenCasasDePaz = viewModel::openCasasDePaz,
             onRequestAdminAccess = viewModel::openAdminPinDialog,
             onSelectFilter = viewModel::selectScheduleFilter,
             onToggleExpand = viewModel::toggleScheduleExpanded,
@@ -314,6 +324,7 @@ private fun CasaDePazScreenSwitch(
   bibleViewModel: BibleViewModel,
   onNavigate: (AppDestination) -> Unit,
   onOpenPlanSalvacion: () -> Unit,
+  onOpenCasasDePaz: () -> Unit,
   onRequestAdminAccess: () -> Unit,
   onSelectFilter: (ScheduleFilter) -> Unit,
   onToggleExpand: (String) -> Unit,
@@ -332,6 +343,7 @@ private fun CasaDePazScreenSwitch(
           locationConfig = uiState.contentConfig.location,
           onNavigate = onNavigate,
           onOpenPlanSalvacion = onOpenPlanSalvacion,
+          onOpenCasasDePaz = onOpenCasasDePaz,
           onRequestAdminAccess = onRequestAdminAccess,
         )
       AppDestination.MISION ->
@@ -353,6 +365,7 @@ private fun CasaDePazScreenSwitch(
         LocationScreen(
           locationConfig = uiState.contentConfig.location,
           onShowMessage = onShowMessage,
+          onOpenCasasDePaz = onOpenCasasDePaz,
         )
       AppDestination.BIBLIA -> BibliaScreen(viewModel = bibleViewModel)
     }

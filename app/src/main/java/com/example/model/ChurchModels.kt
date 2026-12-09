@@ -114,6 +114,14 @@ data class ChurchValuePillar(
   val description: String,
 )
 
+data class CasaDePazItem(
+  val id: String,
+  val name: String,
+  val address: String,
+  val scheduleText: String,
+  val mapsQuery: String,
+)
+
 object ChurchData {
   const val ADMIN_DEFAULT_PIN = "2026"
   const val ADDRESS_DISPLAY = "Calle Independencia No. 16"
@@ -140,6 +148,24 @@ object ChurchData {
       ChurchValuePillar(
         title = "Oración y Adoración",
         description = "Cultivamos una vida de intercesión constante en nuestro Cuarto de Guerra y en cada reunión semanal.",
+      ),
+    )
+
+  val casasDePaz: List<CasaDePazItem> =
+    listOf(
+      CasaDePazItem(
+        id = "casa_de_paz_1",
+        name = "Casa de Paz 1",
+        address = "Hombres Ilustres No. 123",
+        scheduleText = "Lunes • 7:00 p. m.",
+        mapsQuery = "Hombres Ilustres 123, San Lorenzo Tepaltitlan, Toluca, Estado de Mexico",
+      ),
+      CasaDePazItem(
+        id = "casa_de_paz_2",
+        name = "Casa de Paz 2",
+        address = "Galaxias San Lorenzo",
+        scheduleText = "Jueves • 20:30 hrs (8:30 p. m.)",
+        mapsQuery = "Galaxias San Lorenzo, San Lorenzo Tepaltitlan, Toluca, Estado de Mexico",
       ),
     )
 

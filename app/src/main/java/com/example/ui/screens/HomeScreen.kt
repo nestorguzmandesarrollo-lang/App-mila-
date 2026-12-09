@@ -27,6 +27,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Schedule
@@ -71,6 +72,7 @@ fun HomeScreen(
   locationConfig: LocationConfig,
   onNavigate: (AppDestination) -> Unit,
   onOpenPlanSalvacion: () -> Unit,
+  onOpenCasasDePaz: () -> Unit,
   onRequestAdminAccess: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -249,6 +251,14 @@ fun HomeScreen(
           icon = Icons.Filled.CalendarMonth,
           testTag = "home_card_servicios",
           onClick = { onNavigate(AppDestination.SERVICIOS) },
+        )
+
+        HomeNavigationCard(
+          title = "Casas de Paz",
+          subtitle = "Casa de Paz 1 y 2 • Lunes y Jueves",
+          icon = Icons.Filled.Home,
+          testTag = "home_card_casas_de_paz",
+          onClick = onOpenCasasDePaz,
         )
 
         HomeNavigationCard(

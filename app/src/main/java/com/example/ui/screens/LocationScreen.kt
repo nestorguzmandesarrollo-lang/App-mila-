@@ -73,6 +73,7 @@ import com.example.ui.components.PageTitleHeader
 fun LocationScreen(
   locationConfig: LocationConfig,
   onShowMessage: (String) -> Unit,
+  onOpenCasasDePaz: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
@@ -219,6 +220,7 @@ fun LocationScreen(
       Spacer(modifier = Modifier.height(22.dp))
 
       Card(
+        onClick = onOpenCasasDePaz,
         modifier = Modifier.fillMaxWidth().testTag("casa_de_paz_location_card"),
         shape = RoundedCornerShape(18.dp),
         colors =
@@ -250,14 +252,21 @@ fun LocationScreen(
           Spacer(modifier = Modifier.width(12.dp))
           Column(modifier = Modifier.weight(1f)) {
             Text(
-              text = "Casa de Paz (Lunes 7:00 p. m.)",
+              text = "Casas de Paz",
               style = MaterialTheme.typography.titleSmall,
+              color = MaterialTheme.colorScheme.primary,
+              fontWeight = FontWeight.Bold,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+              text = "Casa de Paz 1: Hombres Ilustres No. 123 (Lunes 7:00 p. m.)",
+              style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurface,
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-              text = "San Lorenzo Tepaltitlán 125",
-              style = MaterialTheme.typography.bodyMedium,
+              text = "Casa de Paz 2: Galaxias San Lorenzo (Jueves 20:30 hrs)",
+              style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
           }

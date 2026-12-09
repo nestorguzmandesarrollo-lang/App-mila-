@@ -28,6 +28,7 @@ data class ChurchUiState(
   val pinError: String? = null,
   val isAdminPanelOpen: Boolean = false,
   val isPlanSalvacionOpen: Boolean = false,
+  val isCasasDePazOpen: Boolean = false,
 ) {
   val allSchedules: List<ScheduleItem>
     get() = contentConfig.weeklySchedule
@@ -138,6 +139,14 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
 
   fun closePlanSalvacion() {
     _uiState.update { it.copy(isPlanSalvacionOpen = false) }
+  }
+
+  fun openCasasDePaz() {
+    _uiState.update { it.copy(isCasasDePazOpen = true) }
+  }
+
+  fun closeCasasDePaz() {
+    _uiState.update { it.copy(isCasasDePazOpen = false) }
   }
 
   fun saveAdminChanges(
