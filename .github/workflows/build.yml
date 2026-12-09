@@ -22,6 +22,12 @@ jobs:
       - name: Dar permisos de ejecución a Gradle
         run: chmod +x gradlew
 
+      - name: Generar debug.keystore si no existe
+        run: |
+          if [ ! -f debug.keystore ]; then
+            keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
       - name: Compilar APK de prueba (Debug)
         run: ./gradlew assembleDebug
 
