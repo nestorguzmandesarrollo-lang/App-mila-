@@ -3,6 +3,7 @@ package com.example.ui.admin
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -151,26 +152,29 @@ fun EventAdminSection(
 
   val galleryPickerLauncher =
     rememberLauncherForActivityResult(
-      contract = ActivityResultContracts.GetContent(),
+      contract = ActivityResultContracts.PickVisualMedia(),
       onResult = { uri ->
         if (uri != null) {
           isCompressingImage = true
           coroutineScope.launch {
-            val result =
-              withContext(Dispatchers.IO) {
-                EventImageCodec.compressUriToBase64(context, uri)
-              }
-            isCompressingImage = false
-            result.fold(
-              onSuccess = { encoded ->
-                imagenBase64 = encoded
-                val kb = ((encoded.length * 3) / 4 / 1024).coerceAtLeast(1)
-                onFeedback(false, "Imagen optimizada a máx. 480px (${kb} KB) lista para Firestore.")
-              },
-              onFailure = { err ->
-                onFeedback(true, err.localizedMessage ?: "No se pudo procesar la imagen seleccionada.")
-              },
-            )
+            try {
+              val result =
+                withContext(Dispatchers.IO) {
+                  EventImageCodec.compressUriToBase64(context, uri)
+                }
+              result.fold(
+                onSuccess = { encoded ->
+                  imagenBase64 = encoded
+                  val kb = ((encoded.length * 3) / 4 / 1024).coerceAtLeast(1)
+                  onFeedback(false, "Imagen optimizada a máx. 400px (${kb} KB) lista para Firestore.")
+                },
+                onFailure = { err ->
+                  onFeedback(true, err.localizedMessage ?: "No se pudo procesar la imagen seleccionada.")
+                },
+              )
+            } finally {
+              isCompressingImage = false
+            }
           }
         }
       },
@@ -191,7 +195,7 @@ fun EventAdminSection(
       )
       Spacer(modifier = Modifier.height(4.dp))
       Text(
-        text = "Las fotos se comprimen automáticamente (máx. 480px JPEG 75%) para guardarse gratis en Firestore sin usar Storage.",
+        text = "Las fotos se comprimen automáticamente (máx. 400px JPEG 65%, < 120 KB) para guardarse al instante en Firestore.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
@@ -336,7 +340,11 @@ fun EventAdminSection(
       Spacer(modifier = Modifier.height(12.dp))
 
       OutlinedButton(
-        onClick = { galleryPickerLauncher.launch("image/*") },
+        onClick = {
+          galleryPickerLauncher.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+          )
+        },
         enabled = !isCompressingImage,
         shape = RoundedCornerShape(12.dp),
         border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary),

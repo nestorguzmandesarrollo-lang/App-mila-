@@ -242,16 +242,18 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `event image codec resizes to max 480px jpeg base64 and decodes cleanly`() {
+  fun `event image codec resizes to max 400px jpeg base64 under 120kb and decodes cleanly`() {
     val largeBitmap = android.graphics.Bitmap.createBitmap(1200, 900, android.graphics.Bitmap.Config.ARGB_8888)
     val base64 = com.example.model.EventImageCodec.compressBitmapToBase64(largeBitmap)
     assertTrue(base64.isNotBlank())
     assertTrue(base64.length <= com.example.model.EventImageCodec.MAX_BASE64_LENGTH)
+    val decodedBytes = android.util.Base64.decode(base64, android.util.Base64.NO_WRAP)
+    assertTrue(decodedBytes.size <= com.example.model.EventImageCodec.MAX_JPEG_BYTES)
 
     val decoded = com.example.model.EventImageCodec.decodeBase64ToBitmap(base64)
     assertTrue(decoded != null)
-    assertEquals(480, decoded!!.width)
-    assertEquals(360, decoded.height)
+    assertEquals(400, decoded!!.width)
+    assertEquals(300, decoded.height)
     largeBitmap.recycle()
   }
 

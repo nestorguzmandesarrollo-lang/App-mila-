@@ -119,15 +119,21 @@ fun combineDateAndTimeMillis(
     .timeInMillis
 
 object EventImageCodec {
-  const val MAX_DIMENSION_PX = 480
-  const val JPEG_QUALITY = 75
-  const val MAX_BASE64_LENGTH = 450_000
+  const val MAX_DIMENSION_PX = 400
+  const val JPEG_QUALITY = 65
+  const val MAX_JPEG_BYTES = 120 * 1024 // < 120 KB binarios
+  const val MAX_BASE64_LENGTH = 165_000 // ~120 KB en Base64 (muy por debajo de 450,000 en reglas)
 
   private val bitmapCache =
     object : LruCache<String, Bitmap>(32) {
       override fun sizeOf(key: String, value: Bitmap): Int = 1
     }
 
+  /**
+   * Abre la foto únicamente mediante context.contentResolver.openInputStream(uri),
+   * la decodifica con BitmapFactory.decodeStream, la redimensiona a máx. 400px y la
+   * comprime en JPEG 65% (< 120 KB) en Base64.NO_WRAP.
+   */
   fun compressUriToBase64(
     context: Context,
     uri: Uri,
@@ -137,31 +143,47 @@ object EventImageCodec {
     runCatching {
       val resolver = context.contentResolver
 
-      // 1. Leer dimensiones sin cargar todo el bitmap en memoria
-      val boundsOptions = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-      resolver.openInputStream(uri)?.use { stream ->
-        BitmapFactory.decodeStream(stream, null, boundsOptions)
-      } ?: error("No se pudo abrir la imagen seleccionada.")
+      // 1. Leer el flujo una sola vez mediante contentResolver.openInputStream(uri)
+      val rawBytes =
+        resolver.openInputStream(uri)?.use { stream ->
+          stream.readBytes()
+        } ?: error("No se pudo abrir la imagen seleccionada.")
 
-      require(boundsOptions.outWidth > 0 && boundsOptions.outHeight > 0) {
-        "El archivo seleccionado no es una imagen válida."
+      require(rawBytes.isNotEmpty()) {
+        "La imagen seleccionada está vacía."
       }
 
-      // 2. Calcular inSampleSize para decodificar ligero
+      // 2. Leer dimensiones sin cargar todo el bitmap en memoria
+      val boundsOptions = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+      java.io.ByteArrayInputStream(rawBytes).use { stream ->
+        BitmapFactory.decodeStream(stream, null, boundsOptions)
+      }
+
+      // 3. Calcular inSampleSize para decodificar ligero con BitmapFactory.decodeStream
       var sampleSize = 1
       val rawMax = max(boundsOptions.outWidth, boundsOptions.outHeight)
-      while (rawMax / (sampleSize * 2) >= maxDimensionPx) {
-        sampleSize *= 2
+      if (rawMax > 0) {
+        while (rawMax / (sampleSize * 2) >= maxDimensionPx) {
+          sampleSize *= 2
+        }
       }
 
-      val decodeOptions = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+      val decodeOptions =
+        BitmapFactory.Options().apply {
+          inSampleSize = sampleSize
+          inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
       val decodedBitmap =
-        resolver.openInputStream(uri)?.use { stream ->
+        java.io.ByteArrayInputStream(rawBytes).use { stream ->
           BitmapFactory.decodeStream(stream, null, decodeOptions)
-        } ?: error("No se pudo decodificar la imagen.")
+        }
+          ?: java.io.ByteArrayInputStream(rawBytes).use { stream ->
+            BitmapFactory.decodeStream(stream)
+          }
+          ?: error("Formato de imagen no compatible. Selecciona una foto JPG o PNG.")
 
-      // 3. Aplicar orientación EXIF si aplica
-      val rotationDegrees = readExifRotationDegrees(context, uri)
+      // 4. Aplicar orientación EXIF leyendo desde los mismos bytes ya cargados
+      val rotationDegrees = readExifRotationDegrees(rawBytes)
       val orientedBitmap =
         if (rotationDegrees != 0) {
           val matrix = Matrix().apply { postRotate(rotationDegrees.toFloat()) }
@@ -187,7 +209,9 @@ object EventImageCodec {
           quality = quality,
         )
       } finally {
-        orientedBitmap.recycle()
+        if (!orientedBitmap.isRecycled) {
+          orientedBitmap.recycle()
+        }
       }
     }
 
@@ -196,43 +220,58 @@ object EventImageCodec {
     maxDimensionPx: Int = MAX_DIMENSION_PX,
     quality: Int = JPEG_QUALITY,
   ): String {
-    val width = bitmap.width
-    val height = bitmap.height
-    val largestSide = max(width, height)
-
-    val scaledBitmap =
-      if (largestSide > maxDimensionPx && width > 0 && height > 0) {
-        val scale = maxDimensionPx.toFloat() / largestSide.toFloat()
-        val targetW = (width * scale).roundToInt().coerceAtLeast(1)
-        val targetH = (height * scale).roundToInt().coerceAtLeast(1)
-        Bitmap.createScaledBitmap(bitmap, targetW, targetH, true)
-      } else {
-        bitmap
-      }
+    var currentMaxSide = maxDimensionPx.coerceAtLeast(160)
+    var currentBitmap = scaleBitmapToMaxSide(bitmap, currentMaxSide)
 
     try {
-      var currentQuality = quality.coerceIn(30, 95)
-      var encoded = encodeBitmapJpegBase64(scaledBitmap, currentQuality)
-      while (encoded.length > MAX_BASE64_LENGTH && currentQuality > 40) {
+      var currentQuality = quality.coerceIn(30, 85)
+      var jpegBytes = compressToJpegBytes(currentBitmap, currentQuality)
+
+      // Garantiza que la imagen pese menos de 120 KB para guardado instantáneo en Firestore
+      while (jpegBytes.size > MAX_JPEG_BYTES && currentQuality > 35) {
         currentQuality -= 10
-        encoded = encodeBitmapJpegBase64(scaledBitmap, currentQuality)
+        jpegBytes = compressToJpegBytes(currentBitmap, currentQuality)
       }
+
+      if (jpegBytes.size > MAX_JPEG_BYTES) {
+        val smaller = scaleBitmapToMaxSide(currentBitmap, 300)
+        if (smaller !== currentBitmap && currentBitmap !== bitmap) {
+          currentBitmap.recycle()
+        }
+        currentBitmap = smaller
+        jpegBytes = compressToJpegBytes(currentBitmap, 45)
+      }
+
+      val encoded = Base64.encodeToString(jpegBytes, Base64.NO_WRAP)
       require(encoded.length <= MAX_BASE64_LENGTH) {
         "La imagen comprimida excede el tamaño máximo permitido para Firestore."
       }
       return encoded
     } finally {
-      if (scaledBitmap !== bitmap) {
-        scaledBitmap.recycle()
+      if (currentBitmap !== bitmap && !currentBitmap.isRecycled) {
+        currentBitmap.recycle()
       }
     }
   }
 
-  private fun encodeBitmapJpegBase64(bitmap: Bitmap, quality: Int): String {
+  private fun scaleBitmapToMaxSide(bitmap: Bitmap, maxDimensionPx: Int): Bitmap {
+    val width = bitmap.width
+    val height = bitmap.height
+    val largestSide = max(width, height)
+    return if (largestSide > maxDimensionPx && width > 0 && height > 0) {
+      val scale = maxDimensionPx.toFloat() / largestSide.toFloat()
+      val targetW = (width * scale).roundToInt().coerceAtLeast(1)
+      val targetH = (height * scale).roundToInt().coerceAtLeast(1)
+      Bitmap.createScaledBitmap(bitmap, targetW, targetH, true)
+    } else {
+      bitmap
+    }
+  }
+
+  private fun compressToJpegBytes(bitmap: Bitmap, quality: Int): ByteArray {
     val output = ByteArrayOutputStream()
     bitmap.compress(Bitmap.CompressFormat.JPEG, quality, output)
-    val bytes = output.toByteArray()
-    return Base64.encodeToString(bytes, Base64.NO_WRAP)
+    return output.toByteArray()
   }
 
   fun decodeBase64ToBitmap(base64: String): Bitmap? {
@@ -253,9 +292,9 @@ object EventImageCodec {
     return decoded
   }
 
-  private fun readExifRotationDegrees(context: Context, uri: Uri): Int =
+  private fun readExifRotationDegrees(rawBytes: ByteArray): Int =
     runCatching {
-      context.contentResolver.openInputStream(uri)?.use { stream ->
+      java.io.ByteArrayInputStream(rawBytes).use { stream ->
         val exif = ExifInterface(stream)
         when (exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
           ExifInterface.ORIENTATION_ROTATE_90 -> 90
@@ -263,6 +302,6 @@ object EventImageCodec {
           ExifInterface.ORIENTATION_ROTATE_270 -> 270
           else -> 0
         }
-      } ?: 0
+      }
     }.getOrDefault(0)
 }

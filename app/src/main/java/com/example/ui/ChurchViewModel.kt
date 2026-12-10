@@ -51,6 +51,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 
 data class ChurchUiState(
   val currentDestination: AppDestination = AppDestination.INICIO,
@@ -1039,32 +1040,45 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
     if (_uiState.value.isMutatingEvent) return
     viewModelScope.launch {
       _uiState.update { it.copy(isMutatingEvent = true) }
-      val result =
-        eventRepository.createEvent(
-          titulo = titulo,
-          descripcion = descripcion,
-          fechaMillis = fechaMillis,
-          horaTexto = horaTexto,
-          lugar = lugar,
-          imagenBase64 = imagenBase64,
-        )
-      result.fold(
-        onSuccess = { created ->
-          val app = getApplication<Application>()
-          EventNotificationManager.scheduleRemindersForEvent(app, created)
-          _uiState.update { state ->
-            val merged =
-              (listOf(created) + state.events.filterNot { it.id == created.id })
-                .sortedBy { it.fechaMillis }
-            state.copy(isMutatingEvent = false, events = merged)
+      try {
+        val result =
+          withTimeout(10_000L) {
+            eventRepository.createEvent(
+              titulo = titulo,
+              descripcion = descripcion,
+              fechaMillis = fechaMillis,
+              horaTexto = horaTexto,
+              lugar = lugar,
+              imagenBase64 = imagenBase64,
+            )
           }
-          onResult(true, "Evento publicado en el calendario con recordatorios programados.")
-        },
-        onFailure = { err ->
-          _uiState.update { it.copy(isMutatingEvent = false) }
-          onResult(false, mapFirestoreWriteError(err, "No se pudo publicar el evento."))
-        },
-      )
+        result.fold(
+          onSuccess = { created ->
+            val app = getApplication<Application>()
+            runCatching { EventNotificationManager.scheduleRemindersForEvent(app, created) }
+            _uiState.update { state ->
+              val merged =
+                (listOf(created) + state.events.filterNot { it.id == created.id })
+                  .sortedBy { it.fechaMillis }
+              state.copy(events = merged)
+            }
+            onResult(true, "✅ Evento publicado correctamente")
+          },
+          onFailure = { err ->
+            onResult(false, mapFirestoreWriteError(err, "No se pudo publicar el evento."))
+          },
+        )
+      } catch (e: CancellationException) {
+        if (e is kotlinx.coroutines.TimeoutCancellationException) {
+          onResult(false, "La conexión tardó demasiado. Intenta nuevamente.")
+        } else {
+          throw e
+        }
+      } catch (e: Exception) {
+        onResult(false, mapFirestoreWriteError(e, "No se pudo publicar el evento."))
+      } finally {
+        _uiState.update { it.copy(isMutatingEvent = false) }
+      }
     }
   }
 
