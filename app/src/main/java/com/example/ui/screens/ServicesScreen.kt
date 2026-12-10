@@ -2,8 +2,10 @@ package com.example.ui.screens
 
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -11,6 +13,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -23,6 +26,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -33,10 +37,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.LiveTv
@@ -91,6 +97,7 @@ import com.example.ui.components.PageTitleHeader
 import com.example.ui.components.PrayerRequestDialog
 import com.example.ui.components.SermonArchiveCard
 import com.example.ui.components.SermonDetailDialog
+import com.example.ui.components.bounceOnPress
 
 private enum class ServicesSectionTab(val label: String) {
   PREDICAS("En Vivo y Videoteca"),
@@ -112,6 +119,8 @@ fun ServicesScreen(
   sermonsSyncError: String?,
   isSubmittingPrayer: Boolean,
   isAdminAuthenticated: Boolean = false,
+  eventsCount: Int = 0,
+  onOpenEvents: () -> Unit = {},
   onSelectFilter: (ScheduleFilter) -> Unit,
   onToggleExpand: (String) -> Unit,
   onGoogleAuthSuccess: () -> Unit,
@@ -158,8 +167,8 @@ fun ServicesScreen(
     val horizontalPadding = if (maxWidth < 380.dp) 18.dp else 24.dp
 
     LazyColumn(
-      modifier = Modifier.widthIn(max = 680.dp).fillMaxSize(),
-      contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = 20.dp),
+      modifier = Modifier.widthIn(max = 680.dp).fillMaxSize().imePadding(),
+      contentPadding = PaddingValues(start = horizontalPadding, top = 20.dp, end = horizontalPadding, bottom = 32.dp),
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       item {
@@ -257,6 +266,65 @@ fun ServicesScreen(
                     selectedBorderColor = MaterialTheme.colorScheme.primary,
                   ),
                 modifier = Modifier.weight(1f).testTag("services_tab_${tab.name.lowercase()}"),
+              )
+            }
+          }
+
+          Spacer(modifier = Modifier.height(10.dp))
+
+          val eventsCardInteraction = remember { MutableInteractionSource() }
+          Surface(
+            onClick = onOpenEvents,
+            interactionSource = eventsCardInteraction,
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.40f)),
+            shadowElevation = 2.dp,
+            tonalElevation = 0.dp,
+            modifier =
+              Modifier.fillMaxWidth()
+                .bounceOnPress(eventsCardInteraction)
+                .testTag("services_open_events_button"),
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Surface(
+                modifier = Modifier.size(38.dp),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                contentColor = MaterialTheme.colorScheme.primary,
+              ) {
+                Box(contentAlignment = Alignment.Center) {
+                  Icon(
+                    imageVector = Icons.Filled.Event,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                  )
+                }
+              }
+              Spacer(modifier = Modifier.width(12.dp))
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = "📅 Calendario y Eventos",
+                  style = MaterialTheme.typography.titleSmall,
+                  color = MaterialTheme.colorScheme.onSurface,
+                  fontWeight = FontWeight.Bold,
+                )
+                Text(
+                  text =
+                    if (eventsCount > 0) "$eventsCount eventos próximos en Mila Toluca"
+                    else "Consulta las próximas fechas especiales",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+              Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                contentDescription = "Abrir calendario de eventos",
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp),
               )
             }
           }
@@ -653,9 +721,23 @@ private fun ScheduleDayCard(
   isExpanded: Boolean,
   onClick: () -> Unit,
 ) {
+  val interactionSource = remember { MutableInteractionSource() }
+  val animatedBorderColor by
+    animateColorAsState(
+      targetValue =
+        if (isToday || isExpanded) MaterialTheme.colorScheme.primary
+        else MaterialTheme.colorScheme.outline,
+      animationSpec = tween(220),
+      label = "schedule_card_border",
+    )
+
   Card(
     onClick = onClick,
-    modifier = Modifier.fillMaxWidth().testTag("schedule_card_${item.id}"),
+    interactionSource = interactionSource,
+    modifier =
+      Modifier.fillMaxWidth()
+        .bounceOnPress(interactionSource)
+        .testTag("schedule_card_${item.id}"),
     shape = RoundedCornerShape(18.dp),
     colors =
       CardDefaults.cardColors(
@@ -664,9 +746,8 @@ private fun ScheduleDayCard(
       ),
     border =
       BorderStroke(
-        width = if (isToday) 1.5.dp else 1.dp,
-        color =
-          if (isToday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+        width = if (isToday || isExpanded) 1.5.dp else 1.dp,
+        color = animatedBorderColor,
       ),
     elevation = CardDefaults.cardElevation(defaultElevation = if (isToday) 3.dp else 1.dp),
   ) {

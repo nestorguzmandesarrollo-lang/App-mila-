@@ -9,6 +9,7 @@ import com.example.auth.authStateFlow
 import com.example.data.AppUpdateRepository
 import com.example.data.ChurchContentRepository
 import com.example.data.ComunicadoRepository
+import com.example.data.EventRepository
 import com.example.data.SermonRepository
 import com.example.data.UpdateCheckResult
 import com.example.model.AdminConfigData
@@ -17,6 +18,7 @@ import com.example.model.AppDestination
 import com.example.model.AppUpdateDialogState
 import com.example.model.ChurchContentConfig
 import com.example.model.ChurchData
+import com.example.model.ChurchEventItem
 import com.example.model.ComunicadoUi
 import com.example.model.DailyReflection
 import com.example.model.DailyReflectionCatalog
@@ -27,6 +29,7 @@ import com.example.model.PrayerRequestItem
 import com.example.model.ScheduleFilter
 import com.example.model.ScheduleItem
 import com.example.model.SermonItem
+import com.example.notifications.EventNotificationManager
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.auth
@@ -81,6 +84,12 @@ data class ChurchUiState(
   val isCheckingForUpdate: Boolean = false,
   val updateDialogState: AppUpdateDialogState = AppUpdateDialogState.Hidden,
   val isDarkMode: Boolean = false,
+  val events: List<ChurchEventItem> = emptyList(),
+  val isEventsSyncActive: Boolean = false,
+  val eventsSyncError: String? = null,
+  val isMutatingEvent: Boolean = false,
+  val isEventsOpen: Boolean = false,
+  val focusedEventId: String? = null,
 ) {
   val todayReflection: DailyReflection
     get() = DailyReflectionCatalog.reflectionForOffset(0)
@@ -146,10 +155,16 @@ private sealed interface PrayerSyncEvent {
   data class Error(val message: String) : PrayerSyncEvent
 }
 
+private sealed interface EventsSyncEvent {
+  data class Synced(val items: List<ChurchEventItem>) : EventsSyncEvent
+  data class Error(val message: String) : EventsSyncEvent
+}
+
 class ChurchViewModel(application: Application) : AndroidViewModel(application) {
   private val repository = ChurchContentRepository(application.applicationContext)
   private val comunicadoRepository = ComunicadoRepository(application.applicationContext)
   private val sermonRepository = SermonRepository(application.applicationContext)
+  private val eventRepository = EventRepository(application.applicationContext)
   private val updateRepository = AppUpdateRepository(application.applicationContext)
 
   private val _uiState = MutableStateFlow(ChurchUiState())
@@ -160,6 +175,7 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
   private var updateDownloadJob: Job? = null
 
   init {
+    EventNotificationManager.ensureChannel(application.applicationContext)
     viewModelScope.launch {
       repository.contentFlow.collect { savedConfig ->
         _uiState.update { it.copy(contentConfig = savedConfig) }
@@ -222,6 +238,25 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
           }
         }
 
+        launch {
+          eventRepository.observeLocalEvents().collect { localEvents ->
+            val app = getApplication<Application>()
+            val now = System.currentTimeMillis()
+            localEvents.forEach { item ->
+              if (item.fechaMillis > now) {
+                EventNotificationManager.scheduleRemindersForEvent(app, item, now)
+              }
+            }
+            _uiState.update { state ->
+              if (!state.isEventsSyncActive || state.events.isEmpty()) {
+                state.copy(events = localEvents)
+              } else {
+                state
+              }
+            }
+          }
+        }
+
         val firebaseAuth =
           runCatching {
             val app = getApplication<Application>()
@@ -242,6 +277,7 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
                   currentUserEmail = user?.email,
                   cloudSyncError = null,
                   sermonsSyncError = null,
+                  eventsSyncError = null,
                 )
               }
               if (user == null) {
@@ -249,6 +285,7 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
                   it.copy(
                     isCloudSyncActive = false,
                     isSermonsSyncActive = false,
+                    isEventsSyncActive = false,
                   )
                 }
                 prayerObserverJob?.cancel()
@@ -332,6 +369,58 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
                             state.copy(
                               isSermonsSyncActive = false,
                               sermonsSyncError = event.message,
+                            )
+                          }
+                        }
+                      }
+                    }
+                }
+
+                launch {
+                  eventRepository
+                    .observeCloudEvents()
+                    .map<List<ChurchEventItem>, EventsSyncEvent> { items ->
+                      EventsSyncEvent.Synced(items)
+                    }
+                    .catch { error ->
+                      val firestoreError = unwrapFirestoreException(error)
+                      if (firestoreError == null && error is CancellationException) throw error
+                      val rootError = firestoreError ?: error
+                      emit(
+                        EventsSyncEvent.Error(
+                          rootError.localizedMessage ?: "No se pudieron sincronizar los eventos"
+                        )
+                      )
+                    }
+                    .collect { event ->
+                      when (event) {
+                        is EventsSyncEvent.Synced -> {
+                          _uiState.update { state ->
+                            state.copy(
+                              events = event.items,
+                              isEventsSyncActive = true,
+                              eventsSyncError = null,
+                            )
+                          }
+                          val newlyAdded = eventRepository.claimUnnotifiedEvents(event.items)
+                          val app = getApplication<Application>()
+                          val now = System.currentTimeMillis()
+                          newlyAdded.forEach { newEvent ->
+                            if (newEvent.fechaMillis > now - 3_600_000L) {
+                              EventNotificationManager.notifyNewEvent(app, newEvent)
+                            }
+                          }
+                          event.items.forEach { item ->
+                            if (item.fechaMillis > now) {
+                              EventNotificationManager.scheduleRemindersForEvent(app, item, now)
+                            }
+                          }
+                        }
+                        is EventsSyncEvent.Error -> {
+                          _uiState.update { state ->
+                            state.copy(
+                              isEventsSyncActive = false,
+                              eventsSyncError = event.message,
                             )
                           }
                         }
@@ -578,6 +667,73 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
 
   fun closeReflexionDelDia() {
     _uiState.update { it.copy(isReflexionDelDiaOpen = false) }
+  }
+
+  fun openEvents(focusedEventId: String? = null) {
+    _uiState.update { it.copy(isEventsOpen = true, focusedEventId = focusedEventId) }
+  }
+
+  fun closeEvents() {
+    _uiState.update { it.copy(isEventsOpen = false, focusedEventId = null) }
+  }
+
+  fun createEvent(
+    titulo: String,
+    descripcion: String,
+    fechaMillis: Long,
+    horaTexto: String,
+    lugar: String,
+    imagenBase64: String,
+    onResult: (Boolean, String) -> Unit,
+  ) {
+    if (_uiState.value.isMutatingEvent) return
+    viewModelScope.launch {
+      _uiState.update { it.copy(isMutatingEvent = true) }
+      val result =
+        eventRepository.createEvent(
+          titulo = titulo,
+          descripcion = descripcion,
+          fechaMillis = fechaMillis,
+          horaTexto = horaTexto,
+          lugar = lugar,
+          imagenBase64 = imagenBase64,
+        )
+      result.fold(
+        onSuccess = { created ->
+          val app = getApplication<Application>()
+          EventNotificationManager.scheduleRemindersForEvent(app, created)
+          _uiState.update { state ->
+            val merged =
+              (listOf(created) + state.events.filterNot { it.id == created.id })
+                .sortedBy { it.fechaMillis }
+            state.copy(isMutatingEvent = false, events = merged)
+          }
+          onResult(true, "Evento publicado en el calendario con recordatorios programados.")
+        },
+        onFailure = { err ->
+          _uiState.update { it.copy(isMutatingEvent = false) }
+          onResult(false, mapFirestoreWriteError(err, "No se pudo publicar el evento."))
+        },
+      )
+    }
+  }
+
+  fun deleteEvent(eventoId: String, onResult: (Boolean, String) -> Unit) {
+    viewModelScope.launch {
+      val result = eventRepository.deleteEvent(eventoId)
+      result.fold(
+        onSuccess = {
+          EventNotificationManager.cancelRemindersForEvent(getApplication(), eventoId)
+          _uiState.update { state ->
+            state.copy(events = state.events.filterNot { it.id == eventoId })
+          }
+          onResult(true, "Evento eliminado del calendario.")
+        },
+        onFailure = { err ->
+          onResult(false, mapFirestoreWriteError(err, "No se pudo eliminar el evento."))
+        },
+      )
+    }
   }
 
   fun createSermon(

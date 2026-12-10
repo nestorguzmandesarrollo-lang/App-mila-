@@ -12,9 +12,11 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -30,6 +32,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Settings
@@ -73,6 +76,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import com.example.auth.onGoogleSignInClicked
@@ -80,6 +84,7 @@ import com.example.auth.signOutGoogle
 import com.example.data.SermonRepository
 import com.example.model.AdminConfigData
 import com.example.model.AdminSessionState
+import com.example.model.ChurchEventItem
 import com.example.model.OfrendasConfig
 import com.example.model.PrayerRequestItem
 import com.example.model.SermonItem
@@ -88,6 +93,7 @@ import com.example.ui.components.InfoBadgePill
 
 private enum class PastoralTab(val label: String) {
   PREDICAS("Prédicas"),
+  EVENTOS("Eventos"),
   ORACION("Oración"),
   IGLESIA("Iglesia y Acceso"),
 }
@@ -96,6 +102,7 @@ private enum class PastoralTab(val label: String) {
 @Composable
 fun PredicasAdminScreen(
   sermons: List<SermonItem>,
+  events: List<ChurchEventItem>,
   prayerRequests: List<PrayerRequestItem>,
   prayerRequestsError: String?,
   ofrendasConfig: OfrendasConfig,
@@ -104,6 +111,7 @@ fun PredicasAdminScreen(
   isSignedInWithGoogle: Boolean,
   currentUserEmail: String?,
   isMutating: Boolean,
+  isMutatingEvent: Boolean,
   onGoogleAuthChanged: () -> Unit,
   onCreatePredica: (
     titulo: String,
@@ -125,6 +133,16 @@ fun PredicasAdminScreen(
     onDone: (Boolean, String) -> Unit,
   ) -> Unit,
   onDeletePredica: (sermonId: String, onDone: (Boolean, String) -> Unit) -> Unit,
+  onCreateEvent: (
+    titulo: String,
+    descripcion: String,
+    fechaMillis: Long,
+    horaTexto: String,
+    lugar: String,
+    imagenBase64: String,
+    onDone: (Boolean, String) -> Unit,
+  ) -> Unit,
+  onDeleteEvent: (eventoId: String, onDone: (Boolean, String) -> Unit) -> Unit,
   onDeletePrayerRequest: (peticionId: String, onDone: (Boolean, String) -> Unit) -> Unit,
   onSaveOfrendasConfig: (OfrendasConfig, onDone: () -> Unit) -> Unit,
   onSaveAdminAccessConfig: (pinMaestro: String, correos: List<String>, onDone: (Boolean, String) -> Unit) -> Unit,
@@ -168,7 +186,7 @@ fun PredicasAdminScreen(
 
   Scaffold(
     containerColor = MaterialTheme.colorScheme.background,
-    contentWindowInsets = WindowInsets.safeDrawing,
+    contentWindowInsets = WindowInsets.statusBars,
     topBar = {
       TopAppBar(
         title = {
@@ -177,6 +195,8 @@ fun PredicasAdminScreen(
               text = "Panel Pastoral",
               style = MaterialTheme.typography.titleLarge,
               color = MaterialTheme.colorScheme.onSurface,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
             )
             Text(
               text =
@@ -186,6 +206,8 @@ fun PredicasAdminScreen(
                 ).joinToString(" • ").ifBlank { "Sesión Admin Activa" },
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.primary,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
             )
           }
         },
@@ -205,16 +227,18 @@ fun PredicasAdminScreen(
           ) {
             Icon(
               imageVector = Icons.AutoMirrored.Filled.Logout,
-              contentDescription = null,
+              contentDescription = "Cerrar sesión Admin",
               tint = MaterialTheme.colorScheme.primary,
               modifier = Modifier.size(16.dp),
             )
             Spacer(modifier = Modifier.width(4.dp))
             Text(
-              text = "Cerrar sesión Admin",
+              text = "Salir",
               style = MaterialTheme.typography.labelMedium,
               color = MaterialTheme.colorScheme.primary,
               fontWeight = FontWeight.Bold,
+              maxLines = 1,
+              softWrap = false,
             )
           }
         },
@@ -233,6 +257,8 @@ fun PredicasAdminScreen(
         modifier =
           Modifier.widthIn(max = 680.dp)
             .fillMaxWidth()
+            .imePadding()
+            .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -245,10 +271,12 @@ fun PredicasAdminScreen(
           PastoralTab.entries.forEach { tab ->
             val selected = tab == activeTab
             val labelText =
-              if (tab == PastoralTab.ORACION && prayerRequests.isNotEmpty()) {
-                "${tab.label} (${prayerRequests.size})"
-              } else {
-                tab.label
+              when {
+                tab == PastoralTab.ORACION && prayerRequests.isNotEmpty() ->
+                  "${tab.label} (${prayerRequests.size})"
+                tab == PastoralTab.EVENTOS && events.isNotEmpty() ->
+                  "${tab.label} (${events.size})"
+                else -> tab.label
               }
             FilterChip(
               selected = selected,
@@ -258,6 +286,7 @@ fun PredicasAdminScreen(
                   imageVector =
                     when (tab) {
                       PastoralTab.PREDICAS -> Icons.Filled.LiveTv
+                      PastoralTab.EVENTOS -> Icons.Filled.Event
                       PastoralTab.ORACION -> Icons.Filled.VolunteerActivism
                       PastoralTab.IGLESIA -> Icons.Filled.Settings
                     },
@@ -307,6 +336,8 @@ fun PredicasAdminScreen(
                   },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
               )
             }
@@ -518,7 +549,7 @@ fun PredicasAdminScreen(
                 Row(
                   modifier = Modifier.fillMaxWidth(),
                   verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.SpaceBetween,
+                  horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                   Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -526,6 +557,8 @@ fun PredicasAdminScreen(
                       style = MaterialTheme.typography.titleSmall,
                       color = MaterialTheme.colorScheme.onSurface,
                       fontWeight = FontWeight.SemiBold,
+                      maxLines = 2,
+                      overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                       text =
@@ -533,6 +566,8 @@ fun PredicasAdminScreen(
                         else "Se guardará directamente en la Videoteca",
                       style = MaterialTheme.typography.bodySmall,
                       color = MaterialTheme.colorScheme.onSurfaceVariant,
+                      maxLines = 2,
+                      overflow = TextOverflow.Ellipsis,
                     )
                   }
                   Switch(
@@ -634,7 +669,10 @@ fun PredicasAdminScreen(
                 modifier = Modifier.padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
               ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
                   Icon(
                     imageVector = Icons.Filled.VideoLibrary,
                     contentDescription = null,
@@ -647,6 +685,9 @@ fun PredicasAdminScreen(
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                   )
                 }
                 Text(
@@ -676,12 +717,16 @@ fun PredicasAdminScreen(
                             else MaterialTheme.colorScheme.outline,
                         ),
                     ) {
-                      Column(modifier = Modifier.padding(12.dp)) {
+                      Column(modifier = Modifier.padding(14.dp)) {
                         Row(
                           modifier = Modifier.fillMaxWidth(),
                           verticalAlignment = Alignment.CenterVertically,
+                          horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                          Column(modifier = Modifier.weight(1f)) {
+                          Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                          ) {
                             Text(
                               text =
                                 if (item.esEnVivo) "🔴 EN VIVO • ${item.platformDisplayName}"
@@ -691,12 +736,16 @@ fun PredicasAdminScreen(
                                 if (item.esEnVivo) Color(0xFFC62828)
                                 else MaterialTheme.colorScheme.primary,
                               fontWeight = FontWeight.Bold,
+                              maxLines = 1,
+                              overflow = TextOverflow.Ellipsis,
                             )
                             Text(
                               text = item.titulo,
                               style = MaterialTheme.typography.titleSmall,
                               color = MaterialTheme.colorScheme.onSurface,
                               fontWeight = FontWeight.Bold,
+                              maxLines = 2,
+                              overflow = TextOverflow.Ellipsis,
                             )
                             Text(
                               text =
@@ -704,29 +753,45 @@ fun PredicasAdminScreen(
                                 else item.predicador,
                               style = MaterialTheme.typography.bodySmall,
                               color = MaterialTheme.colorScheme.onSurfaceVariant,
+                              maxLines = 2,
+                              overflow = TextOverflow.Ellipsis,
                             )
                           }
-                          Switch(
-                            checked = item.esEnVivo,
-                            onCheckedChange = { nextState ->
-                              onToggleLive(item.id, nextState) { ok, msg ->
-                                isFeedbackError = !ok
-                                feedbackMessage = msg
-                              }
-                            },
-                            colors =
-                              SwitchDefaults.colors(
-                                checkedThumbColor = Color.White,
-                                checkedTrackColor = Color(0xFFC62828),
-                              ),
-                            modifier = Modifier.testTag("admin_predica_switch_${item.id}"),
-                          )
+                          Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                              text = "En vivo",
+                              style = MaterialTheme.typography.labelSmall,
+                              color =
+                                if (item.esEnVivo) Color(0xFFC62828)
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                              maxLines = 1,
+                              softWrap = false,
+                            )
+                            Switch(
+                              checked = item.esEnVivo,
+                              onCheckedChange = { nextState ->
+                                onToggleLive(item.id, nextState) { ok, msg ->
+                                  isFeedbackError = !ok
+                                  feedbackMessage = msg
+                                }
+                              },
+                              colors =
+                                SwitchDefaults.colors(
+                                  checkedThumbColor = Color.White,
+                                  checkedTrackColor = Color(0xFFC62828),
+                                ),
+                              modifier = Modifier.testTag("admin_predica_switch_${item.id}"),
+                            )
+                          }
                         }
 
-                        Spacer(modifier = Modifier.height(6.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Spacer(modifier = Modifier.height(4.dp))
                         Row(
                           modifier = Modifier.fillMaxWidth(),
-                          horizontalArrangement = Arrangement.End,
+                          horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                          verticalAlignment = Alignment.CenterVertically,
                         ) {
                           TextButton(
                             onClick = { editingSermon = item },
@@ -739,7 +804,12 @@ fun PredicasAdminScreen(
                               modifier = Modifier.size(16.dp),
                             )
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Editar notas", color = MaterialTheme.colorScheme.primary)
+                            Text(
+                              text = "Editar notas",
+                              color = MaterialTheme.colorScheme.primary,
+                              maxLines = 1,
+                              overflow = TextOverflow.Ellipsis,
+                            )
                           }
                           TextButton(
                             onClick = { deletingSermon = item },
@@ -752,7 +822,12 @@ fun PredicasAdminScreen(
                               modifier = Modifier.size(16.dp),
                             )
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Eliminar", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                              text = "Eliminar",
+                              color = MaterialTheme.colorScheme.onSurfaceVariant,
+                              maxLines = 1,
+                              overflow = TextOverflow.Ellipsis,
+                            )
                           }
                         }
                       }
@@ -773,7 +848,10 @@ fun PredicasAdminScreen(
                 modifier = Modifier.padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
               ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
                   Icon(
                     imageVector = Icons.Filled.AccountBalance,
                     contentDescription = null,
@@ -786,6 +864,9 @@ fun PredicasAdminScreen(
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                   )
                 }
                 OutlinedTextField(
@@ -853,6 +934,20 @@ fun PredicasAdminScreen(
             }
           }
 
+          PastoralTab.EVENTOS -> {
+            EventAdminSection(
+              events = events,
+              isSignedInWithGoogle = isSignedInWithGoogle,
+              isMutating = isMutatingEvent,
+              onCreateEvent = onCreateEvent,
+              onDeleteEvent = onDeleteEvent,
+              onFeedback = { isError, message ->
+                isFeedbackError = isError
+                feedbackMessage = message
+              },
+            )
+          }
+
           PastoralTab.ORACION -> {
             Card(
               modifier = Modifier.fillMaxWidth(),
@@ -864,7 +959,10 @@ fun PredicasAdminScreen(
                 modifier = Modifier.padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
               ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
                   Icon(
                     imageVector = Icons.Filled.VolunteerActivism,
                     contentDescription = null,
@@ -877,6 +975,9 @@ fun PredicasAdminScreen(
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                   )
                 }
                 Text(
@@ -915,7 +1016,7 @@ fun PredicasAdminScreen(
                       Column(modifier = Modifier.padding(14.dp)) {
                         Row(
                           modifier = Modifier.fillMaxWidth(),
-                          horizontalArrangement = Arrangement.SpaceBetween,
+                          horizontalArrangement = Arrangement.spacedBy(10.dp),
                           verticalAlignment = Alignment.CenterVertically,
                         ) {
                           Text(
@@ -923,28 +1024,37 @@ fun PredicasAdminScreen(
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
                           )
                           Text(
                             text = item.formattedDate,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false,
                           )
                         }
                         if (item.sermonTitulo.isNotBlank()) {
-                          Spacer(modifier = Modifier.height(2.dp))
+                          Spacer(modifier = Modifier.height(3.dp))
                           Text(
                             text = "Durante: ${item.sermonTitulo}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                           )
                         }
-                        Spacer(modifier = Modifier.height(6.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
                         Text(
                           text = item.mensaje,
                           style = MaterialTheme.typography.bodyMedium,
                           color = MaterialTheme.colorScheme.onSurface,
                         )
-                        Spacer(modifier = Modifier.height(6.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Spacer(modifier = Modifier.height(4.dp))
                         Row(
                           modifier = Modifier.fillMaxWidth(),
                           horizontalArrangement = Arrangement.End,
@@ -964,7 +1074,12 @@ fun PredicasAdminScreen(
                               modifier = Modifier.size(16.dp),
                             )
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Marcar atendida", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                              text = "Marcar atendida",
+                              color = MaterialTheme.colorScheme.onSurfaceVariant,
+                              maxLines = 1,
+                              overflow = TextOverflow.Ellipsis,
+                            )
                           }
                         }
                       }
@@ -1022,7 +1137,10 @@ fun PredicasAdminScreen(
                 modifier = Modifier.padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
               ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
                   Icon(
                     imageVector = Icons.Filled.Lock,
                     contentDescription = null,
@@ -1035,6 +1153,9 @@ fun PredicasAdminScreen(
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                   )
                 }
                 OutlinedTextField(
@@ -1074,14 +1195,41 @@ fun PredicasAdminScreen(
                   border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
                   modifier = Modifier.fillMaxWidth().height(48.dp),
                 ) {
-                  Text("Guardar PIN y correos en Firestore", color = MaterialTheme.colorScheme.primary)
+                  Text(
+                    text = "Guardar PIN y correos en Firestore",
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                OutlinedButton(
+                  onClick = onSignOutAdmin,
+                  shape = RoundedCornerShape(12.dp),
+                  border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                  modifier = Modifier.fillMaxWidth().height(48.dp),
+                ) {
+                  Icon(
+                    imageVector = Icons.AutoMirrored.Filled.Logout,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                  )
+                  Spacer(modifier = Modifier.width(8.dp))
+                  Text(
+                    text = "Cerrar sesión Admin",
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
                 }
               }
             }
           }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(28.dp))
       }
     }
   }
@@ -1160,7 +1308,7 @@ private fun PredicaEditDialog(
     title = { Text("Editar Prédica y Notas") },
     text = {
       Column(
-        modifier = Modifier.verticalScroll(rememberScrollState()),
+        modifier = Modifier.imePadding().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
         OutlinedTextField(

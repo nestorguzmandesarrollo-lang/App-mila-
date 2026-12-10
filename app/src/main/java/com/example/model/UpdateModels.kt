@@ -76,14 +76,20 @@ object GitHubReleaseParser {
 
       AppReleaseInfo(
         tagName = tagName,
-        releaseName = root.optString("name", tagName).ifBlank { tagName },
-        releaseNotes = root.optString("body", "").trim(),
+        releaseName = root.optCleanString("name").ifBlank { tagName },
+        releaseNotes = root.optCleanString("body"),
         apkDownloadUrl = apkUrl,
         apkFileName = apkName,
         apkSizeBytes = apkSize,
-        publishedAt = root.optString("published_at", ""),
+        publishedAt = root.optCleanString("published_at"),
       )
     }.getOrNull()
+
+  private fun JSONObject.optCleanString(key: String): String {
+    if (isNull(key)) return ""
+    val value = optString(key, "").trim()
+    return if (value.equals("null", ignoreCase = true)) "" else value
+  }
 
   fun parseVersionSegments(rawTagOrVersion: String): List<Int> {
     val cleaned = rawTagOrVersion.trim().removePrefix("v").removePrefix("V")

@@ -126,20 +126,23 @@ fun AppUpdateDialog(
               style = MaterialTheme.typography.bodyMedium,
               color = MaterialTheme.colorScheme.onSurface,
             )
-            if (state.release.releaseNotes.isNotBlank()) {
-              Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.background,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                modifier = Modifier.fillMaxWidth(),
-              ) {
-                Text(
-                  text = state.release.releaseNotes,
-                  style = MaterialTheme.typography.bodySmall,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  modifier = Modifier.padding(12.dp),
-                )
-              }
+            val displayNotes =
+              state.release.releaseNotes
+                .trim()
+                .takeUnless { it.isBlank() || it.equals("null", ignoreCase = true) }
+                ?: "Mejoras generales de diseño y rendimiento"
+            Surface(
+              shape = RoundedCornerShape(12.dp),
+              color = MaterialTheme.colorScheme.background,
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Text(
+                text = displayNotes,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(12.dp),
+              )
             }
           }
 

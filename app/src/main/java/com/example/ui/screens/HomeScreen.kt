@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -30,6 +32,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LightMode
@@ -74,8 +77,9 @@ import com.example.model.ComunicadoUi
 import com.example.model.DailyReflection
 import com.example.model.LocationConfig
 import com.example.ui.FeaturedEventDisplay
-import com.example.ui.components.ChurchEmblemImage
+import com.example.ui.components.AnimatedChurchEmblem
 import com.example.ui.components.InfoBadgePill
+import com.example.ui.components.bounceOnPress
 import com.example.ui.theme.DarkHeroBannerEnd
 import com.example.ui.theme.DarkHeroBannerStart
 import com.example.ui.theme.IvoryText
@@ -105,6 +109,8 @@ fun HomeScreen(
   isDarkMode: Boolean = false,
   currentAppVersionLabel: String = "1.0",
   isCheckingForUpdate: Boolean = false,
+  eventsCount: Int = 0,
+  nextEventTitle: String? = null,
   onToggleDarkMode: () -> Unit = {},
   onCheckForUpdates: () -> Unit = {},
   onNavigate: (AppDestination) -> Unit,
@@ -114,6 +120,7 @@ fun HomeScreen(
   onOpenAvisos: () -> Unit,
   onOpenEstadoAnimo: () -> Unit,
   onOpenReflexionDelDia: () -> Unit,
+  onOpenEvents: () -> Unit = {},
   onRequestAdminAccess: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -132,14 +139,23 @@ fun HomeScreen(
       todayReflection,
       comunicado.titulo,
       locationConfig.addressLine,
+      eventsCount,
+      nextEventTitle,
       onOpenEstadoAnimo,
       onOpenReflexionDelDia,
       onOpenAvisos,
+      onOpenEvents,
       onNavigate,
       onOpenPlanSalvacion,
       onOpenCasasDePaz,
       onOpenSemillero,
     ) {
+      val eventsSubtitle =
+        when {
+          !nextEventTitle.isNullOrBlank() -> "Próximo: $nextEventTitle"
+          eventsCount > 0 -> "$eventsCount eventos próximos"
+          else -> "Próximos eventos y fechas"
+        }
       listOf(
         HomeExploreGridItem(
           title = "¿Cómo te sientes hoy?",
@@ -158,6 +174,13 @@ fun HomeScreen(
           isProtagonist = true,
           protagonistTag = "Hoy",
           onClick = onOpenReflexionDelDia,
+        ),
+        HomeExploreGridItem(
+          title = "Calendario y Eventos",
+          subtitle = eventsSubtitle,
+          icon = Icons.Filled.Event,
+          testTag = "home_card_eventos",
+          onClick = onOpenEvents,
         ),
         HomeExploreGridItem(
           title = "Avisos y Comunicados",
@@ -275,18 +298,22 @@ fun HomeScreen(
             }
             .testTag("home_emblem_image"),
       ) {
-        ChurchEmblemImage(size = emblemSize)
+        AnimatedChurchEmblem(
+          size = emblemSize,
+          glowIntensity = 0.95f,
+          shadowElevation = 6.dp,
+        )
         if (holdProgress > 0f) {
           CircularProgressIndicator(
             progress = { holdProgress },
-            modifier = Modifier.size(emblemSize + 6.dp),
+            modifier = Modifier.size(emblemSize + 8.dp),
             color = MaterialTheme.colorScheme.primary,
             strokeWidth = 3.dp,
           )
         }
       }
 
-      Spacer(modifier = Modifier.height(if (isCompactHeight) 8.dp else 12.dp))
+      Spacer(modifier = Modifier.height(if (isCompactHeight) 2.dp else 6.dp))
 
       // Título con gesto oculto de 5 toques consecutivos para Administrador
       Text(
@@ -364,7 +391,7 @@ fun HomeScreen(
             fontWeight = FontWeight.Bold,
           )
           Text(
-            text = "10 secciones",
+            text = "${exploreItems.size} secciones",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.primary,
             fontWeight = FontWeight.SemiBold,
@@ -382,9 +409,6 @@ fun HomeScreen(
                 item = item,
                 modifier = Modifier.weight(1f).fillMaxHeight(),
               )
-            }
-            if (rowItems.size == 1) {
-              Spacer(modifier = Modifier.weight(1f))
             }
           }
         }
@@ -474,15 +498,25 @@ private fun HomeTopBar(
 
     val toggleDescription =
       if (isDarkMode) "Cambiar a modo claro" else "Cambiar a modo oscuro"
+    val toggleInteraction = remember { MutableInteractionSource() }
+    val animatedIconTint by
+      animateColorAsState(
+        targetValue = if (isDarkMode) WarmGoldAccent else MaterialTheme.colorScheme.primary,
+        animationSpec = tween(240),
+        label = "home_theme_icon_tint",
+      )
 
     Surface(
       onClick = onToggleDarkMode,
+      interactionSource = toggleInteraction,
       shape = RoundedCornerShape(50),
       color = MaterialTheme.colorScheme.surface,
       border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
       shadowElevation = 3.dp,
+      tonalElevation = 0.dp,
       modifier =
         Modifier.height(48.dp)
+          .bounceOnPress(toggleInteraction)
           .semantics { contentDescription = toggleDescription }
           .testTag("home_theme_toggle_button"),
     ) {
@@ -494,8 +528,7 @@ private fun HomeTopBar(
         Icon(
           imageVector = if (isDarkMode) Icons.Filled.LightMode else Icons.Filled.DarkMode,
           contentDescription = null,
-          tint =
-            if (isDarkMode) WarmGoldAccent else MaterialTheme.colorScheme.primary,
+          tint = animatedIconTint,
           modifier = Modifier.size(18.dp),
         )
         Text(
@@ -517,32 +550,50 @@ private fun HomeGridNavigationCard(
   val isDark = LocalIsDarkTheme.current
   val accentColor = MaterialTheme.colorScheme.primary
   val goldColor = if (isDark) WarmGoldAccent else MaterialTheme.colorScheme.primary
+  val interactionSource = remember { MutableInteractionSource() }
+
+  val targetBorderColor =
+    if (item.isProtagonist) {
+      if (isDark) WarmGoldAccent.copy(alpha = 0.55f) else accentColor.copy(alpha = 0.45f)
+    } else {
+      MaterialTheme.colorScheme.outline
+    }
+  val animatedBorderColor by
+    animateColorAsState(
+      targetValue = targetBorderColor,
+      animationSpec = tween(220),
+      label = "home_grid_border",
+    )
 
   val cardBorder =
-    if (item.isProtagonist) {
-      BorderStroke(
-        width = 1.4.dp,
-        color =
-          if (isDark) WarmGoldAccent.copy(alpha = 0.55f)
-          else accentColor.copy(alpha = 0.45f),
-      )
-    } else {
-      BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-    }
+    BorderStroke(
+      width = if (item.isProtagonist) 1.4.dp else 1.dp,
+      color = animatedBorderColor,
+    )
 
-  val iconContainerColor =
-    if (item.isProtagonist) {
-      if (isDark) WarmGoldAccent.copy(alpha = 0.16f) else accentColor.copy(alpha = 0.15f)
-    } else {
-      accentColor.copy(alpha = 0.15f)
-    }
+  val iconContainerColor by
+    animateColorAsState(
+      targetValue =
+        if (item.isProtagonist) {
+          if (isDark) WarmGoldAccent.copy(alpha = 0.16f) else accentColor.copy(alpha = 0.15f)
+        } else {
+          accentColor.copy(alpha = 0.15f)
+        },
+      animationSpec = tween(220),
+      label = "home_grid_icon_bg",
+    )
 
-  val iconTint =
-    if (item.isProtagonist && isDark) WarmGoldAccent else accentColor
+  val iconTint by
+    animateColorAsState(
+      targetValue = if (item.isProtagonist && isDark) WarmGoldAccent else accentColor,
+      animationSpec = tween(220),
+      label = "home_grid_icon_tint",
+    )
 
   Card(
     onClick = item.onClick,
-    modifier = modifier.testTag(item.testTag),
+    interactionSource = interactionSource,
+    modifier = modifier.bounceOnPress(interactionSource).testTag(item.testTag),
     shape = RoundedCornerShape(20.dp),
     colors =
       CardDefaults.cardColors(
@@ -550,7 +601,7 @@ private fun HomeGridNavigationCard(
         contentColor = MaterialTheme.colorScheme.onSurface,
       ),
     border = cardBorder,
-    elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+    elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
   ) {
     Box(
       modifier =
@@ -645,13 +696,18 @@ private fun ComunicadoHighlightCard(
   isCloudSyncActive: Boolean,
   onClick: () -> Unit,
 ) {
+  val interactionSource = remember { MutableInteractionSource() }
   Card(
     onClick = onClick,
-    modifier = Modifier.fillMaxWidth().testTag("home_avisos_highlight_card"),
+    interactionSource = interactionSource,
+    modifier =
+      Modifier.fillMaxWidth()
+        .bounceOnPress(interactionSource)
+        .testTag("home_avisos_highlight_card"),
     shape = RoundedCornerShape(20.dp),
     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
     border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
-    elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+    elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
   ) {
     Column(modifier = Modifier.fillMaxWidth().padding(15.dp)) {
       Row(
@@ -731,10 +787,15 @@ private fun TodayHighlightCard(
       listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary)
     }
   val contentInk = if (isDark) IvoryText else MaterialTheme.colorScheme.onPrimary
+  val interactionSource = remember { MutableInteractionSource() }
 
   Card(
     onClick = onClick,
-    modifier = Modifier.fillMaxWidth().testTag("home_today_card"),
+    interactionSource = interactionSource,
+    modifier =
+      Modifier.fillMaxWidth()
+        .bounceOnPress(interactionSource)
+        .testTag("home_today_card"),
     shape = RoundedCornerShape(22.dp),
     colors =
       CardDefaults.cardColors(

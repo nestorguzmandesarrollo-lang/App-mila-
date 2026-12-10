@@ -194,6 +194,62 @@
         "sermonTitulo",
         "createdAt"
       ]
+    },
+    "Evento": {
+      "title": "Evento",
+      "description": "Evento especial del calendario de Casa de Paz / Mila Toluca con imagen ligera comprimida en Base64.",
+      "type": "object",
+      "properties": {
+        "titulo": {
+          "type": "string",
+          "description": "Título del evento (1 a 160 caracteres)."
+        },
+        "descripcion": {
+          "type": "string",
+          "description": "Descripción completa del evento (0 a 4000 caracteres)."
+        },
+        "fecha_millis": {
+          "type": "integer",
+          "description": "Fecha y hora del evento en milisegundos epoch (> 0)."
+        },
+        "hora_texto": {
+          "type": "string",
+          "description": "Texto legible de la hora del evento (1 a 60 caracteres)."
+        },
+        "lugar": {
+          "type": "string",
+          "description": "Ubicación o sede del evento (1 a 200 caracteres)."
+        },
+        "imagen_base64": {
+          "type": "string",
+          "description": "Imagen JPEG comprimida (máx. 480px al 75%) codificada en Base64 (hasta 450000 caracteres)."
+        },
+        "authorId": {
+          "type": "string",
+          "description": "UID de Firebase Auth del administrador creador."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Fecha de creación asignada con FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Última actualización asignada con FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "titulo",
+        "descripcion",
+        "fecha_millis",
+        "hora_texto",
+        "lugar",
+        "imagen_base64",
+        "authorId",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -226,6 +282,12 @@
         "$ref": "#/entities/PeticionOracion"
       },
       "description": "Peticiones de oración enviadas por los miembros."
+    },
+    "/eventos/{eventoId}": {
+      "schema": {
+        "$ref": "#/entities/Evento"
+      },
+      "description": "Calendario de eventos de la iglesia con imagen comprimida en Base64."
     }
   }
 }

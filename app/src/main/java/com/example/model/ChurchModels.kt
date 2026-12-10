@@ -96,7 +96,7 @@ data class FeaturedEventConfig(
 data class LocationConfig(
   val addressLine: String = ChurchData.ADDRESS_DISPLAY,
   val neighborhood: String = ChurchData.NEIGHBORHOOD_DISPLAY,
-  val cityState: String = "Toluca, Estado de México",
+  val cityState: String = "C.P. 50010, Toluca, Estado de México",
   val mapsLinkOrQuery: String = ChurchData.MAPS_QUERY,
 ) {
   val fullAddress: String
@@ -126,8 +126,10 @@ object ChurchData {
   const val ADMIN_DEFAULT_PIN = "2026"
   const val ADDRESS_DISPLAY = "Calle Independencia No. 76"
   const val NEIGHBORHOOD_DISPLAY = "San Lorenzo Tepaltitlán"
-  const val FULL_ADDRESS = "Calle Independencia No. 76, San Lorenzo Tepaltitlán, Toluca, Méx."
-  const val MAPS_QUERY = "Calle Independencia 76, San Lorenzo Tepaltitlan, Toluca, Estado de Mexico"
+  const val FULL_ADDRESS =
+    "Calle Independencia No. 76, San Lorenzo Tepaltitlán, C.P. 50010, Toluca, Estado de México"
+  const val MAPS_QUERY =
+    "Calle Independencia 76, San Lorenzo Tepaltitlan, 50010 Toluca, Mexico"
 
   const val MISSION_TEXT =
     "Llevar el mensaje de amor, paz y esperanza a cada familia de San Lorenzo Tepaltitlán y sus alrededores, formando discípulos firmes en la fe a través de la Palabra, la oración y el servicio comunitario."

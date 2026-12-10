@@ -26,6 +26,9 @@ val DarkSubtleBorder = Color(0xFF2E2A27)
 val IvoryText = Color(0xFFF5F2EB)
 val DarkSecondaryText = Color(0xFFB9B2A7)
 
+val SelectedRoseCreamLight = Color(0xFFFDF2F4)
+val SelectedCrimsonDarkBg = Color(0xFF2B1A1D)
+
 val DarkCrimsonPrimary = Color(0xFFE05A6D)
 val DarkCrimsonTint = Color(0x2BE05A6D) // Guinda luminoso translúcido para círculos en modo oscuro
 val WarmGoldAccent = Color(0xFFD4AF37)

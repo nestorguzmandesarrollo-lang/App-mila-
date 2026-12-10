@@ -75,6 +75,16 @@ service cloud.firestore {
              data.correosAutorizados is list && data.correosAutorizados.size() <= 20;
     }
 
+    function isValidEvento(data) {
+      return data.titulo is string && data.titulo.size() >= 1 && data.titulo.size() <= 160 &&
+             data.descripcion is string && data.descripcion.size() <= 4000 &&
+             data.fecha_millis is int && data.fecha_millis > 0 &&
+             data.hora_texto is string && data.hora_texto.size() >= 1 && data.hora_texto.size() <= 60 &&
+             data.lugar is string && data.lugar.size() >= 1 && data.lugar.size() <= 200 &&
+             data.imagen_base64 is string && data.imagen_base64.size() <= 450000 &&
+             data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128;
+    }
+
     match /admins/{adminUid} {
       allow get: if isSignedIn() && isValidId(adminUid) && (request.auth.uid == adminUid || isBootstrappedAdmin());
       allow list: if false;
@@ -169,6 +179,32 @@ service cloud.firestore {
 
       allow update: if false;
       allow delete: if isSignedIn() && isValidId(peticionId) && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    match /eventos/{eventoId} {
+      allow get: if isSignedIn() && isValidId(eventoId);
+      allow list: if isSignedIn() && resource.data.fecha_millis > 0;
+
+      allow create: if isSignedIn() &&
+                       isValidId(eventoId) &&
+                       incoming().authorId == request.auth.uid &&
+                       incoming().keys().hasAll(['titulo', 'descripcion', 'fecha_millis', 'hora_texto', 'lugar', 'imagen_base64', 'authorId', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['titulo', 'descripcion', 'fecha_millis', 'hora_texto', 'lugar', 'imagen_base64', 'authorId', 'createdAt', 'updatedAt']) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isValidEvento(incoming()) &&
+                       isAdmin();
+
+      allow update: if isSignedIn() &&
+                       isValidId(eventoId) &&
+                       isValidEvento(incoming()) &&
+                       incoming().authorId == existing().authorId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['titulo', 'descripcion', 'fecha_millis', 'hora_texto', 'lugar', 'imagen_base64', 'updatedAt']) &&
+                       isAdmin();
+
+      allow delete: if isSignedIn() && isValidId(eventoId) && isAdmin();
     }
   }
 }

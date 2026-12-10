@@ -132,6 +132,26 @@ class ExampleRobolectricTest {
         release?.apkDownloadUrl,
       )
 
+      val nullBodyJson =
+        """
+        {
+          "tag_name": "v1.0.16",
+          "name": null,
+          "body": null,
+          "published_at": null,
+          "assets": [
+            {
+              "name": "app-debug.apk",
+              "size": 1024,
+              "browser_download_url": "https://github.com/nestorguzmandesarrollo-lang/App-mila-/releases/download/v1.0.16/app-debug.apk"
+            }
+          ]
+        }
+        """.trimIndent()
+      val nullBodyRelease = com.example.model.GitHubReleaseParser.parseLatestRelease(nullBodyJson)
+      assertEquals("", nullBodyRelease?.releaseNotes)
+      assertEquals("v1.0.16", nullBodyRelease?.releaseName)
+
       val context = ApplicationProvider.getApplicationContext<Context>()
       val repo = com.example.data.AppUpdateRepository(context)
 
@@ -172,22 +192,102 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `openstreetmap location resolver builds valid interactive embed url`() {
-    val defaultCoords =
-      com.example.ui.screens.resolveCoordinatesForLocation(
-        "Calle Independencia 76, San Lorenzo Tepaltitlan, Toluca, Estado de Mexico"
+  fun `location maps uri builder targets Mila Toluca geo uri and navigation`() {
+    val defaultViewUri =
+      com.example.ui.screens.buildChurchGoogleMapsUri(
+        mapsLinkOrQuery = "Calle Independencia 76, San Lorenzo Tepaltitlan, 50010 Toluca, Mexico",
+        isNavigation = false,
       )
-    assertEquals(19.316865, defaultCoords.latitude, 0.0001)
-    assertEquals(-99.626047, defaultCoords.longitude, 0.0001)
+    assertEquals(
+      "geo:0,0?q=Calle+Independencia+76,+San+Lorenzo+Tepaltitlan,+50010+Toluca,+Mexico",
+      defaultViewUri.toString(),
+    )
 
-    val osmUrl = com.example.ui.screens.buildOpenStreetMapEmbedUrl(defaultCoords)
-    assertTrue(osmUrl.startsWith("https://www.openstreetmap.org/export/embed.html?"))
-    assertTrue(osmUrl.contains("layer=mapnik"))
-    assertTrue(osmUrl.contains("marker=19.316865,-99.626047"))
+    val defaultNavUri =
+      com.example.ui.screens.buildChurchGoogleMapsUri(
+        mapsLinkOrQuery = "",
+        isNavigation = true,
+      )
+    assertEquals(
+      "google.navigation:q=Calle+Independencia+76,+San+Lorenzo+Tepaltitlan,+50010+Toluca,+Mexico",
+      defaultNavUri.toString(),
+    )
 
-    val customCoords =
-      com.example.ui.screens.resolveCoordinatesForLocation("https://maps.google.com/?q=19.290100,-99.655200")
-    assertEquals(19.290100, customCoords.latitude, 0.0001)
-    assertEquals(-99.655200, customCoords.longitude, 0.0001)
+    val webSearchUrl =
+      com.example.ui.screens.buildChurchGoogleMapsWebFallbackUrl(
+        mapsLinkOrQuery = "Calle Independencia 76, San Lorenzo Tepaltitlan, Toluca",
+        isNavigation = false,
+      )
+    assertEquals(
+      "https://www.google.com/maps/search/?api=1&query=Calle+Independencia+76,+San+Lorenzo+Tepaltitlan,+50010+Toluca,+Mexico",
+      webSearchUrl,
+    )
+
+    val customUrlUri =
+      com.example.ui.screens.buildChurchGoogleMapsUri(
+        mapsLinkOrQuery = "https://maps.google.com/?q=19.290100,-99.655200",
+        isNavigation = false,
+      )
+    assertEquals("https://maps.google.com/?q=19.290100,-99.655200", customUrlUri.toString())
+  }
+
+  @Test
+  fun `event image codec resizes to max 480px jpeg base64 and decodes cleanly`() {
+    val largeBitmap = android.graphics.Bitmap.createBitmap(1200, 900, android.graphics.Bitmap.Config.ARGB_8888)
+    val base64 = com.example.model.EventImageCodec.compressBitmapToBase64(largeBitmap)
+    assertTrue(base64.isNotBlank())
+    assertTrue(base64.length <= com.example.model.EventImageCodec.MAX_BASE64_LENGTH)
+
+    val decoded = com.example.model.EventImageCodec.decodeBase64ToBitmap(base64)
+    assertTrue(decoded != null)
+    assertEquals(480, decoded!!.width)
+    assertEquals(360, decoded.height)
+    largeBitmap.recycle()
+  }
+
+  @Test
+  fun `event repository deduplicates notifications and schedules 1d and 2h reminders`() {
+    runBlocking {
+      val context = ApplicationProvider.getApplicationContext<Context>()
+      val repo = com.example.data.EventRepository(context, db = null, auth = null)
+      val now = 1_800_000_000_000L
+      val twoDaysAhead = now + 2 * 86_400_000L
+      val event =
+        com.example.model.ChurchEventItem(
+          id = "evt_test_unique_${System.nanoTime()}",
+          titulo = "Vigilia de Oración",
+          descripcion = "Noche especial de adoración",
+          fechaMillis = twoDaysAhead,
+          horaTexto = "7:00 p. m.",
+          lugar = "Mila Toluca",
+        )
+
+      val firstClaim = repo.claimUnnotifiedEvents(listOf(event))
+      assertEquals(1, firstClaim.size)
+      val secondClaim = repo.claimUnnotifiedEvents(listOf(event))
+      assertTrue(secondClaim.isEmpty())
+
+      val specs = com.example.notifications.EventNotificationManager.computeReminderSpecs(event, now)
+      assertEquals(2, specs.size)
+      assertEquals(
+        com.example.notifications.EventNotificationManager.REMINDER_TYPE_ONE_DAY,
+        specs[0].reminderType,
+      )
+      assertEquals(twoDaysAhead - 86_400_000L, specs[0].triggerAtMillis)
+      assertEquals(
+        com.example.notifications.EventNotificationManager.REMINDER_TYPE_TWO_HOURS,
+        specs[1].reminderType,
+      )
+      assertEquals(twoDaysAhead - 7_200_000L, specs[1].triggerAtMillis)
+    }
+  }
+
+  @Test
+  fun `monthly calendar cells align weekday offset and days in month`() {
+    val december2026Cells = com.example.ui.screens.buildMonthCalendarCells(year = 2026, monthZeroBased = 11)
+    assertTrue(december2026Cells.size % 7 == 0)
+    assertEquals(31, december2026Cells.filterNotNull().size)
+    assertEquals(1, december2026Cells.filterNotNull().first())
+    assertEquals(31, december2026Cells.filterNotNull().last())
   }
 }

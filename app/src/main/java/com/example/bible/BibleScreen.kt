@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -109,6 +110,7 @@ fun BibliaScreen(
       modifier =
         Modifier.widthIn(max = 720.dp)
           .fillMaxSize()
+          .imePadding()
           .padding(horizontal = horizontalPadding),
     ) {
       Spacer(modifier = Modifier.height(16.dp))
@@ -294,7 +296,7 @@ fun BibliaScreen(
               ) {
                 LazyColumn(
                   state = listState,
-                  contentPadding = PaddingValues(16.dp),
+                  contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 28.dp),
                   verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                   item {
@@ -684,20 +686,23 @@ private fun BibleSearchResultsSection(
   Column(modifier = modifier.fillMaxWidth()) {
     Row(
       modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.SpaceBetween,
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
       Text(
         text = "Resultados para \"$query\"",
         style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.primary,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f),
       )
       OutlinedButton(
         onClick = onBackToReader,
         shape = RoundedCornerShape(10.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
       ) {
-        Text("Volver al lector", style = MaterialTheme.typography.labelMedium)
+        Text("Volver al lector", style = MaterialTheme.typography.labelMedium, maxLines = 1)
       }
     }
 
@@ -729,7 +734,7 @@ private fun BibleSearchResultsSection(
         else -> {
           LazyColumn(
             verticalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(bottom = 16.dp),
+            contentPadding = PaddingValues(bottom = 28.dp),
           ) {
             items(results) { match ->
               Card(

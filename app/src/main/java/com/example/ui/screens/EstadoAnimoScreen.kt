@@ -2,7 +2,11 @@ package com.example.ui.screens
 
 import android.content.Intent
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -13,11 +17,15 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -49,8 +57,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusEvent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontStyle
@@ -64,8 +76,15 @@ import com.example.ui.MoodGenerationUiState
 import com.example.ui.MoodScreenState
 import com.example.ui.components.InfoBadgePill
 import com.example.ui.components.PageTitleHeader
+import com.example.ui.components.bounceOnPress
+import com.example.ui.theme.LocalIsDarkTheme
+import com.example.ui.theme.PureWhite
+import com.example.ui.theme.SelectedCrimsonDarkBg
+import com.example.ui.theme.SelectedRoseCreamLight
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun EstadoAnimoScreen(
   state: MoodScreenState,
@@ -80,6 +99,8 @@ fun EstadoAnimoScreen(
 
   val context = LocalContext.current
   val scrollState = rememberScrollState()
+  val coroutineScope = rememberCoroutineScope()
+  val inputAndSubmitRequester = remember { BringIntoViewRequester() }
 
   val shareWord: (PastoralWordResult) -> Unit = { result ->
     val shareText = buildString {
@@ -107,7 +128,7 @@ fun EstadoAnimoScreen(
   Scaffold(
     modifier = modifier.fillMaxSize(),
     containerColor = MaterialTheme.colorScheme.background,
-    contentWindowInsets = WindowInsets.safeDrawing,
+    contentWindowInsets = WindowInsets.statusBars,
     topBar = {
       TopAppBar(
         title = {
@@ -148,6 +169,8 @@ fun EstadoAnimoScreen(
         modifier =
           Modifier.widthIn(max = 680.dp)
             .fillMaxWidth()
+            .imePadding()
+            .navigationBarsPadding()
             .verticalScroll(scrollState)
             .padding(horizontal = horizontalPadding, vertical = 18.dp),
       ) {
@@ -194,63 +217,83 @@ fun EstadoAnimoScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        OutlinedTextField(
-          value = state.customFeelingText,
-          onValueChange = onCustomTextChanged,
-          label = { Text("O escribe con tus palabras cómo te sientes...") },
-          placeholder = { Text("Ej. Hoy tengo una decisión importante en mi familia...") },
-          minLines = 2,
-          maxLines = 4,
-          shape = RoundedCornerShape(16.dp),
-          colors =
-            OutlinedTextFieldDefaults.colors(
-              focusedContainerColor = MaterialTheme.colorScheme.surface,
-              unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-              focusedBorderColor = MaterialTheme.colorScheme.primary,
-              unfocusedBorderColor = MaterialTheme.colorScheme.outline,
-              focusedLabelColor = MaterialTheme.colorScheme.primary,
-            ),
-          modifier = Modifier.fillMaxWidth().testTag("mood_custom_input"),
-        )
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        val isLoading = state.generationState is MoodGenerationUiState.Loading
-        Button(
-          onClick = onRequestWord,
-          enabled = !isLoading,
-          modifier = Modifier.fillMaxWidth().height(52.dp).testTag("mood_submit_button"),
-          shape = RoundedCornerShape(16.dp),
-          colors =
-            ButtonDefaults.buttonColors(
-              containerColor = MaterialTheme.colorScheme.primary,
-              contentColor = MaterialTheme.colorScheme.onPrimary,
-            ),
+        Column(
+          modifier = Modifier.fillMaxWidth().bringIntoViewRequester(inputAndSubmitRequester)
         ) {
-          if (isLoading) {
-            CircularProgressIndicator(
-              modifier = Modifier.size(20.dp),
-              color = MaterialTheme.colorScheme.onPrimary,
-              strokeWidth = 2.dp,
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Text(
-              text = "Buscando palabra de aliento...",
-              style = MaterialTheme.typography.titleSmall,
-              fontWeight = FontWeight.Bold,
-            )
-          } else {
-            Icon(
-              imageVector = Icons.Filled.VolunteerActivism,
-              contentDescription = null,
-              modifier = Modifier.size(20.dp),
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-              text = "Recibir palabra de ánimo",
-              style = MaterialTheme.typography.titleSmall,
-              fontWeight = FontWeight.Bold,
-            )
+          OutlinedTextField(
+            value = state.customFeelingText,
+            onValueChange = onCustomTextChanged,
+            label = { Text("O escribe con tus palabras cómo te sientes...") },
+            placeholder = { Text("Ej. Hoy tengo una decisión importante en mi familia...") },
+            minLines = 2,
+            maxLines = 4,
+            shape = RoundedCornerShape(16.dp),
+            colors =
+              OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = MaterialTheme.colorScheme.surface,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                focusedBorderColor = MaterialTheme.colorScheme.primary,
+                unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+                focusedLabelColor = MaterialTheme.colorScheme.primary,
+              ),
+            modifier =
+              Modifier.fillMaxWidth()
+                .onFocusEvent { focusState ->
+                  if (focusState.isFocused) {
+                    coroutineScope.launch {
+                      delay(220)
+                      inputAndSubmitRequester.bringIntoView()
+                    }
+                  }
+                }
+                .testTag("mood_custom_input"),
+          )
+
+          Spacer(modifier = Modifier.height(14.dp))
+
+          val isLoading = state.generationState is MoodGenerationUiState.Loading
+          val submitInteraction = remember { MutableInteractionSource() }
+          Button(
+            onClick = onRequestWord,
+            enabled = !isLoading,
+            interactionSource = submitInteraction,
+            modifier =
+              Modifier.fillMaxWidth()
+                .height(52.dp)
+                .bounceOnPress(submitInteraction)
+                .testTag("mood_submit_button"),
+            shape = RoundedCornerShape(16.dp),
+            colors =
+              ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+              ),
+          ) {
+            if (isLoading) {
+              CircularProgressIndicator(
+                modifier = Modifier.size(20.dp),
+                color = MaterialTheme.colorScheme.onPrimary,
+                strokeWidth = 2.dp,
+              )
+              Spacer(modifier = Modifier.width(10.dp))
+              Text(
+                text = "Buscando palabra de aliento...",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+              )
+            } else {
+              Icon(
+                imageVector = Icons.Filled.VolunteerActivism,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+              )
+              Spacer(modifier = Modifier.width(8.dp))
+              Text(
+                text = "Recibir palabra de ánimo",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+              )
+            }
           }
         }
 
@@ -385,22 +428,75 @@ private fun MoodEmotionChipCard(
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  Card(
+  val isDark = LocalIsDarkTheme.current
+  val interactionSource = remember { MutableInteractionSource() }
+
+  val targetContainerColor =
+    if (selected) {
+      if (isDark) SelectedCrimsonDarkBg else SelectedRoseCreamLight
+    } else {
+      if (isDark) MaterialTheme.colorScheme.surface else PureWhite
+    }
+  val targetBorderColor =
+    if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+  val targetIconBgColor =
+    if (selected) MaterialTheme.colorScheme.primary
+    else MaterialTheme.colorScheme.primaryContainer
+  val targetIconContentColor =
+    if (selected) MaterialTheme.colorScheme.onPrimary
+    else MaterialTheme.colorScheme.primary
+  val targetLabelColor =
+    if (selected) MaterialTheme.colorScheme.primary
+    else MaterialTheme.colorScheme.onSurface
+
+  val animatedContainerColor by
+    animateColorAsState(
+      targetValue = targetContainerColor,
+      animationSpec = tween(220),
+      label = "mood_card_bg",
+    )
+  val animatedBorderColor by
+    animateColorAsState(
+      targetValue = targetBorderColor,
+      animationSpec = tween(220),
+      label = "mood_card_border",
+    )
+  val animatedIconBg by
+    animateColorAsState(
+      targetValue = targetIconBgColor,
+      animationSpec = tween(220),
+      label = "mood_icon_bg",
+    )
+  val animatedIconTint by
+    animateColorAsState(
+      targetValue = targetIconContentColor,
+      animationSpec = tween(220),
+      label = "mood_icon_tint",
+    )
+  val animatedTextColor by
+    animateColorAsState(
+      targetValue = targetLabelColor,
+      animationSpec = tween(220),
+      label = "mood_text_color",
+    )
+
+  Surface(
     onClick = onClick,
-    modifier = modifier.height(104.dp).testTag("mood_chip_${emotion.id}"),
-    shape = RoundedCornerShape(18.dp),
-    colors =
-      CardDefaults.cardColors(
-        containerColor =
-          if (selected) MaterialTheme.colorScheme.primaryContainer
-          else MaterialTheme.colorScheme.surface,
-      ),
+    interactionSource = interactionSource,
+    modifier =
+      modifier
+        .height(104.dp)
+        .bounceOnPress(interactionSource)
+        .testTag("mood_chip_${emotion.id}"),
+    shape = RoundedCornerShape(16.dp),
+    color = animatedContainerColor,
     border =
       BorderStroke(
-        width = if (selected) 1.8.dp else 1.dp,
-        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+        width = if (selected) 1.5.dp else 1.dp,
+        color = animatedBorderColor,
       ),
-    elevation = CardDefaults.cardElevation(defaultElevation = if (selected) 3.dp else 1.dp),
+    shadowElevation = 0.dp,
+    tonalElevation = 0.dp,
   ) {
     Column(
       modifier = Modifier.fillMaxSize().padding(12.dp),
@@ -409,12 +505,10 @@ private fun MoodEmotionChipCard(
       Surface(
         modifier = Modifier.size(34.dp),
         shape = CircleShape,
-        color =
-          if (selected) MaterialTheme.colorScheme.primary
-          else MaterialTheme.colorScheme.primaryContainer,
-        contentColor =
-          if (selected) MaterialTheme.colorScheme.onPrimary
-          else MaterialTheme.colorScheme.primary,
+        color = animatedIconBg,
+        contentColor = animatedIconTint,
+        shadowElevation = 0.dp,
+        tonalElevation = 0.dp,
       ) {
         Box(contentAlignment = Alignment.Center) {
           Icon(
@@ -428,9 +522,7 @@ private fun MoodEmotionChipCard(
       Text(
         text = emotion.label,
         style = MaterialTheme.typography.labelLarge,
-        color =
-          if (selected) MaterialTheme.colorScheme.primary
-          else MaterialTheme.colorScheme.onSurface,
+        color = animatedTextColor,
         fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
@@ -547,9 +639,15 @@ private fun PastoralResultCard(
 
       Spacer(modifier = Modifier.height(16.dp))
 
+      val anotherInteraction = remember { MutableInteractionSource() }
       Button(
         onClick = onRequestAnotherVerse,
-        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("mood_another_verse_button"),
+        interactionSource = anotherInteraction,
+        modifier =
+          Modifier.fillMaxWidth()
+            .height(48.dp)
+            .bounceOnPress(anotherInteraction)
+            .testTag("mood_another_verse_button"),
         shape = RoundedCornerShape(14.dp),
         colors =
           ButtonDefaults.buttonColors(
@@ -571,9 +669,15 @@ private fun PastoralResultCard(
 
       Spacer(modifier = Modifier.height(10.dp))
 
+      val shareInteraction = remember { MutableInteractionSource() }
       OutlinedButton(
         onClick = onShare,
-        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("mood_share_button"),
+        interactionSource = shareInteraction,
+        modifier =
+          Modifier.fillMaxWidth()
+            .height(48.dp)
+            .bounceOnPress(shareInteraction)
+            .testTag("mood_share_button"),
         shape = RoundedCornerShape(14.dp),
         border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary),
       ) {

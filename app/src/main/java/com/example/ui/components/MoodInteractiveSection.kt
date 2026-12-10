@@ -2,7 +2,10 @@ package com.example.ui.components
 
 import android.content.Context
 import android.content.Intent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,6 +42,8 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -54,6 +59,10 @@ import com.example.model.MoodEmotion
 import com.example.model.PastoralWordResult
 import com.example.ui.MoodGenerationUiState
 import com.example.ui.MoodScreenState
+import com.example.ui.theme.LocalIsDarkTheme
+import com.example.ui.theme.PureWhite
+import com.example.ui.theme.SelectedCrimsonDarkBg
+import com.example.ui.theme.SelectedRoseCreamLight
 
 @Composable
 fun MoodInteractiveSection(
@@ -140,13 +149,19 @@ fun MoodInteractiveSection(
     Spacer(modifier = Modifier.height(12.dp))
 
     val isLoading = state.generationState is MoodGenerationUiState.Loading
+    val submitInteraction = remember { MutableInteractionSource() }
     Button(
       onClick = {
         focusManager.clearFocus()
         onRequestWord()
       },
       enabled = !isLoading,
-      modifier = Modifier.fillMaxWidth().height(50.dp).testTag("${tagPrefix}_submit_button"),
+      interactionSource = submitInteraction,
+      modifier =
+        Modifier.fillMaxWidth()
+          .height(50.dp)
+          .bounceOnPress(submitInteraction)
+          .testTag("${tagPrefix}_submit_button"),
       shape = RoundedCornerShape(16.dp),
       colors =
         ButtonDefaults.buttonColors(
@@ -294,22 +309,71 @@ private fun MoodEmotionChipCard(
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  Card(
+  val isDark = LocalIsDarkTheme.current
+  val interactionSource = remember { MutableInteractionSource() }
+
+  val targetContainerColor =
+    if (selected) {
+      if (isDark) SelectedCrimsonDarkBg else SelectedRoseCreamLight
+    } else {
+      if (isDark) MaterialTheme.colorScheme.surface else PureWhite
+    }
+  val targetBorderColor =
+    if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+  val targetIconBgColor =
+    if (selected) MaterialTheme.colorScheme.primary
+    else MaterialTheme.colorScheme.primaryContainer
+  val targetIconContentColor =
+    if (selected) MaterialTheme.colorScheme.onPrimary
+    else MaterialTheme.colorScheme.primary
+  val targetLabelColor =
+    if (selected) MaterialTheme.colorScheme.primary
+    else MaterialTheme.colorScheme.onSurface
+
+  val animatedContainerColor by
+    animateColorAsState(
+      targetValue = targetContainerColor,
+      animationSpec = tween(220),
+      label = "interactive_mood_card_bg",
+    )
+  val animatedBorderColor by
+    animateColorAsState(
+      targetValue = targetBorderColor,
+      animationSpec = tween(220),
+      label = "interactive_mood_card_border",
+    )
+  val animatedIconBg by
+    animateColorAsState(
+      targetValue = targetIconBgColor,
+      animationSpec = tween(220),
+      label = "interactive_mood_icon_bg",
+    )
+  val animatedIconTint by
+    animateColorAsState(
+      targetValue = targetIconContentColor,
+      animationSpec = tween(220),
+      label = "interactive_mood_icon_tint",
+    )
+  val animatedTextColor by
+    animateColorAsState(
+      targetValue = targetLabelColor,
+      animationSpec = tween(220),
+      label = "interactive_mood_text_color",
+    )
+
+  Surface(
     onClick = onClick,
-    modifier = modifier.height(98.dp),
-    shape = RoundedCornerShape(18.dp),
-    colors =
-      CardDefaults.cardColors(
-        containerColor =
-          if (selected) MaterialTheme.colorScheme.primaryContainer
-          else MaterialTheme.colorScheme.surface,
-      ),
+    interactionSource = interactionSource,
+    modifier = modifier.height(98.dp).bounceOnPress(interactionSource),
+    shape = RoundedCornerShape(16.dp),
+    color = animatedContainerColor,
     border =
       BorderStroke(
-        width = if (selected) 1.8.dp else 1.dp,
-        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+        width = if (selected) 1.5.dp else 1.dp,
+        color = animatedBorderColor,
       ),
-    elevation = CardDefaults.cardElevation(defaultElevation = if (selected) 3.dp else 1.dp),
+    shadowElevation = 0.dp,
+    tonalElevation = 0.dp,
   ) {
     Column(
       modifier = Modifier.fillMaxSize().padding(12.dp),
@@ -318,12 +382,10 @@ private fun MoodEmotionChipCard(
       Surface(
         modifier = Modifier.size(32.dp),
         shape = CircleShape,
-        color =
-          if (selected) MaterialTheme.colorScheme.primary
-          else MaterialTheme.colorScheme.primaryContainer,
-        contentColor =
-          if (selected) MaterialTheme.colorScheme.onPrimary
-          else MaterialTheme.colorScheme.primary,
+        color = animatedIconBg,
+        contentColor = animatedIconTint,
+        shadowElevation = 0.dp,
+        tonalElevation = 0.dp,
       ) {
         Box(contentAlignment = Alignment.Center) {
           Icon(
@@ -337,9 +399,7 @@ private fun MoodEmotionChipCard(
       Text(
         text = emotion.label,
         style = MaterialTheme.typography.labelLarge,
-        color =
-          if (selected) MaterialTheme.colorScheme.primary
-          else MaterialTheme.colorScheme.onSurface,
+        color = animatedTextColor,
         fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
@@ -463,9 +523,15 @@ fun PastoralVerseResultCard(
       Spacer(modifier = Modifier.height(14.dp))
 
       // 1. Botón principal: Leer capítulo completo en Biblia
+      val readChapterInteraction = remember { MutableInteractionSource() }
       Button(
         onClick = onReadFullChapter,
-        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("${tagPrefix}_read_chapter_button"),
+        interactionSource = readChapterInteraction,
+        modifier =
+          Modifier.fillMaxWidth()
+            .height(48.dp)
+            .bounceOnPress(readChapterInteraction)
+            .testTag("${tagPrefix}_read_chapter_button"),
         shape = RoundedCornerShape(14.dp),
         colors =
           ButtonDefaults.buttonColors(
@@ -494,9 +560,15 @@ fun PastoralVerseResultCard(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
       ) {
+        val anotherVerseInteraction = remember { MutableInteractionSource() }
         OutlinedButton(
           onClick = onAnotherVerse,
-          modifier = Modifier.weight(1f).height(48.dp).testTag("${tagPrefix}_another_verse_button"),
+          interactionSource = anotherVerseInteraction,
+          modifier =
+            Modifier.weight(1f)
+              .height(48.dp)
+              .bounceOnPress(anotherVerseInteraction)
+              .testTag("${tagPrefix}_another_verse_button"),
           shape = RoundedCornerShape(14.dp),
           border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
         ) {
@@ -516,9 +588,15 @@ fun PastoralVerseResultCard(
           )
         }
 
+        val shareWhatsappInteraction = remember { MutableInteractionSource() }
         OutlinedButton(
           onClick = onShareWhatsApp,
-          modifier = Modifier.weight(1f).height(48.dp).testTag("${tagPrefix}_share_whatsapp_button"),
+          interactionSource = shareWhatsappInteraction,
+          modifier =
+            Modifier.weight(1f)
+              .height(48.dp)
+              .bounceOnPress(shareWhatsappInteraction)
+              .testTag("${tagPrefix}_share_whatsapp_button"),
           shape = RoundedCornerShape(14.dp),
           border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
         ) {

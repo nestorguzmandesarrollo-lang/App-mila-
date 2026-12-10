@@ -304,3 +304,69 @@ test("ConfiguracionAdmin: correo autorizado en configuracion/admin puede adminis
   );
   await assertSucceeds(secondAdminDb.collection("peticiones_oracion").get());
 });
+
+test("Eventos: miembros autenticados pueden listar con filtro fecha_millis > 0 pero no escribir; admin crea, edita y elimina", async () => {
+  const adminDb = testEnv
+    .authenticatedContext(ADMIN_UID, { email: ADMIN_EMAIL, email_verified: true })
+    .firestore();
+  const memberDb = testEnv
+    .authenticatedContext(MEMBER_UID, { email: "miembro@example.com", email_verified: true })
+    .firestore();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+
+  const created = new Date(Date.now() - 5000);
+  const futureEventMillis = Date.now() + 86400000;
+
+  // Admin crea evento válido con imagen Base64 ligera
+  await assertSucceeds(
+    adminDb.collection("eventos").doc("evento_1").set({
+      titulo: "Noche de Adoración y Oración",
+      descripcion: "Un tiempo especial de alabanza para toda la familia.",
+      fecha_millis: futureEventMillis,
+      hora_texto: "7:00 p. m.",
+      lugar: "Calle Independencia No. 76",
+      imagen_base64: "/9j/4AAQSkZJRgABAQAAAQABAAD/",
+      authorId: ADMIN_UID,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // No autenticado es rechazado
+  await assertFails(unauthDb.collection("eventos").where("fecha_millis", ">", 0).get());
+
+  // Miembro autenticado puede consultar con where("fecha_millis", ">", 0) y leer documento, pero no sin filtro ni escribir
+  await assertSucceeds(memberDb.collection("eventos").where("fecha_millis", ">", 0).get());
+  await assertSucceeds(memberDb.collection("eventos").doc("evento_1").get());
+  await assertFails(memberDb.collection("eventos").get());
+  await assertFails(
+    memberDb.collection("eventos").doc("evento_fake").set({
+      titulo: "Evento no autorizado",
+      descripcion: "Intento de miembro",
+      fecha_millis: futureEventMillis,
+      hora_texto: "10:00 a. m.",
+      lugar: "Iglesia",
+      imagen_base64: "",
+      authorId: MEMBER_UID,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertFails(memberDb.collection("eventos").doc("evento_1").delete());
+
+  // Admin puede actualizar y eliminar, pero no alterar createdAt
+  await assertSucceeds(
+    adminDb.collection("eventos").doc("evento_1").update({
+      lugar: "Auditorio Principal Mila Toluca",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertFails(
+    adminDb.collection("eventos").doc("evento_1").update({
+      createdAt: new Date(Date.now() - 500),
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertSucceeds(adminDb.collection("eventos").doc("evento_1").delete());
+});
+

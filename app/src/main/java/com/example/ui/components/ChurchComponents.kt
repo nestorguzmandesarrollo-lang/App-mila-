@@ -1,6 +1,16 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -8,6 +18,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -21,60 +32,247 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.ui.theme.CrimsonPrimary
+import com.example.ui.theme.LocalIsDarkTheme
+import com.example.ui.theme.WarmGoldAccent
+import kotlinx.coroutines.launch
 
 @Composable
 fun ChurchEmblemImage(
   modifier: Modifier = Modifier,
   size: Dp = 200.dp,
 ) {
-  Box(
+  val emblemBitmap = ImageBitmap.imageResource(id = R.drawable.church_emblem)
+  val emblemDescription = stringResource(id = R.string.emblem_content_description)
+
+  Surface(
     modifier = modifier.size(size),
+    shape = CircleShape,
+    color = Color.White,
+    shadowElevation = 4.dp,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+    tonalElevation = 0.dp,
+  ) {
+    Image(
+      bitmap = emblemBitmap,
+      contentDescription = emblemDescription,
+      contentScale = ContentScale.Fit,
+      filterQuality = FilterQuality.High,
+      modifier = Modifier.fillMaxSize().clip(CircleShape),
+    )
+  }
+}
+
+@Composable
+fun AnimatedChurchEmblem(
+  modifier: Modifier = Modifier,
+  size: Dp = 180.dp,
+  glowIntensity: Float = 1f,
+  shadowElevation: Dp = 8.dp,
+) {
+  val isDark = LocalIsDarkTheme.current
+  val emblemBitmap = ImageBitmap.imageResource(id = R.drawable.church_emblem)
+  val emblemDescription = stringResource(id = R.string.emblem_content_description)
+
+  // Entrada suave: escala 0.82f -> 1.0f con spring y aparición gradual
+  val entranceScale = remember { Animatable(0.82f) }
+  val entranceAlpha = remember { Animatable(0f) }
+
+  LaunchedEffect(Unit) {
+    launch {
+      entranceAlpha.animateTo(
+        targetValue = 1f,
+        animationSpec = tween(durationMillis = 560, easing = FastOutSlowInEasing),
+      )
+    }
+    launch {
+      entranceScale.animateTo(
+        targetValue = 1f,
+        animationSpec =
+          spring(
+            dampingRatio = 0.68f,
+            stiffness = Spring.StiffnessLow,
+          ),
+      )
+    }
+  }
+
+  val infiniteTransition = rememberInfiniteTransition(label = "mila_emblem_living_motion")
+
+  // 1. Halo cálido pulsante en tonos guinda (#9B1B30) y dorado (#D4AF37)
+  val outerGlowScale by
+    infiniteTransition.animateFloat(
+      initialValue = 0.92f,
+      targetValue = 1.09f,
+      animationSpec =
+        infiniteRepeatable(
+          animation = tween(durationMillis = 2200, easing = FastOutSlowInEasing),
+          repeatMode = RepeatMode.Reverse,
+        ),
+      label = "outer_glow_scale",
+    )
+  val innerGlowPulse by
+    infiniteTransition.animateFloat(
+      initialValue = 0.72f,
+      targetValue = 1.0f,
+      animationSpec =
+        infiniteRepeatable(
+          animation = tween(durationMillis = 1750, easing = FastOutSlowInEasing),
+          repeatMode = RepeatMode.Reverse,
+        ),
+      label = "inner_glow_pulse",
+    )
+
+  // 2. Flotación vertical muy sutil y lenta (±3.dp)
+  val floatOffsetDp by
+    infiniteTransition.animateFloat(
+      initialValue = -3f,
+      targetValue = 3f,
+      animationSpec =
+        infiniteRepeatable(
+          animation = tween(durationMillis = 2600, easing = FastOutSlowInEasing),
+          repeatMode = RepeatMode.Reverse,
+        ),
+      label = "vertical_float",
+    )
+
+  // 3. Destello diagonal translúcido blanco/dorado sobre la superficie del emblema
+  val shimmerCycle by
+    infiniteTransition.animateFloat(
+      initialValue = 0f,
+      targetValue = 1f,
+      animationSpec =
+        infiniteRepeatable(
+          animation = tween(durationMillis = 4200, easing = FastOutSlowInEasing),
+          repeatMode = RepeatMode.Restart,
+        ),
+      label = "diagonal_shimmer",
+    )
+
+  val containerSize = size + 36.dp
+  val darkBoost = if (isDark) 1.35f else 1.0f
+
+  Box(
+    modifier = modifier.size(containerSize),
     contentAlignment = Alignment.Center,
   ) {
-    Box(
+    // Halo exterior pulsante guinda + dorado simulando el calor del fuego
+    Canvas(
+      modifier =
+        Modifier.fillMaxSize()
+          .graphicsLayer {
+            alpha = entranceAlpha.value
+            scaleX = outerGlowScale
+            scaleY = outerGlowScale
+            translationY = (floatOffsetDp * 0.45f).dp.toPx()
+          }
+    ) {
+      val radius = this.size.minDimension * 0.50f
+      val crimsonAlpha = (0.28f * glowIntensity * darkBoost * innerGlowPulse).coerceIn(0f, 0.55f)
+      val goldAlpha = (0.22f * glowIntensity * darkBoost * innerGlowPulse).coerceIn(0f, 0.48f)
+
+      drawCircle(
+        brush =
+          Brush.radialGradient(
+            colorStops =
+              arrayOf(
+                0.00f to WarmGoldAccent.copy(alpha = goldAlpha),
+                0.56f to CrimsonPrimary.copy(alpha = crimsonAlpha),
+                0.80f to WarmGoldAccent.copy(alpha = goldAlpha * 0.55f),
+                1.00f to Color.Transparent,
+              ),
+            center = center,
+            radius = radius,
+          ),
+        radius = radius,
+      )
+    }
+
+    // Logotipo original exacto con entrada spring, flotación ±3.dp y shimmer diagonal
+    Surface(
       modifier =
         Modifier.size(size)
-          .clip(CircleShape)
-          .background(
-            brush =
-              Brush.radialGradient(
-                colors =
-                  listOf(
-                    MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
-                    MaterialTheme.colorScheme.primary.copy(alpha = 0.03f),
-                    Color.Transparent,
-                  )
-              )
-          )
-    )
-    Surface(
-      modifier = Modifier.size(size - 14.dp),
+          .graphicsLayer {
+            alpha = entranceAlpha.value
+            scaleX = entranceScale.value
+            scaleY = entranceScale.value
+            translationY = floatOffsetDp.dp.toPx()
+          },
       shape = CircleShape,
-      color = MaterialTheme.colorScheme.background,
-      shadowElevation = 8.dp,
-      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+      color = Color.White,
+      shadowElevation = shadowElevation,
+      border =
+        BorderStroke(
+          width = 1.dp,
+          color =
+            if (isDark) WarmGoldAccent.copy(alpha = 0.28f)
+            else CrimsonPrimary.copy(alpha = 0.14f),
+        ),
       tonalElevation = 0.dp,
     ) {
-      Image(
-        painter = painterResource(id = R.drawable.church_emblem),
-        contentDescription = stringResource(id = R.string.emblem_content_description),
-        contentScale = ContentScale.Fit,
-        modifier = Modifier.padding(6.dp).clip(CircleShape),
-      )
+      Box(modifier = Modifier.fillMaxSize().clip(CircleShape)) {
+        Image(
+          bitmap = emblemBitmap,
+          contentDescription = emblemDescription,
+          contentScale = ContentScale.Fit,
+          filterQuality = FilterQuality.High,
+          modifier = Modifier.fillMaxSize(),
+        )
+
+        // Reflejo diagonal blanco/dorado translúcido (barre suavemente durante el 46% del ciclo y descansa)
+        if (shimmerCycle <= 0.48f) {
+          val sweepProgress = (shimmerCycle / 0.48f).coerceIn(0f, 1f)
+          Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = this.size.width
+            val h = this.size.height
+            val bandWidth = w * 0.34f
+            val travel = maxOf(w, h) + bandWidth * 2f
+            val offset = -bandWidth + sweepProgress * travel
+            val edgeFade =
+              when {
+                sweepProgress < 0.15f -> sweepProgress / 0.15f
+                sweepProgress > 0.85f -> (1f - sweepProgress) / 0.15f
+                else -> 1f
+              }.coerceIn(0f, 1f)
+
+            val shimmerBrush =
+              Brush.linearGradient(
+                colorStops =
+                  arrayOf(
+                    0.00f to Color.Transparent,
+                    0.30f to WarmGoldAccent.copy(alpha = 0.11f * edgeFade),
+                    0.50f to Color.White.copy(alpha = 0.34f * edgeFade),
+                    0.70f to Color(0xFFFFF3C4).copy(alpha = 0.14f * edgeFade),
+                    1.00f to Color.Transparent,
+                  ),
+                start = Offset(offset - bandWidth, offset - bandWidth),
+                end = Offset(offset + bandWidth, offset + bandWidth),
+              )
+            drawRect(brush = shimmerBrush)
+          }
+        }
+      }
     }
   }
 }

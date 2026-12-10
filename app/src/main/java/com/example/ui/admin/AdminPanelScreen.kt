@@ -12,9 +12,11 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -76,6 +78,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import com.example.auth.onGoogleSignInClicked
@@ -143,7 +146,7 @@ fun AdminPinDialog(
       )
     },
     text = {
-      Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+      Column(modifier = Modifier.imePadding().verticalScroll(rememberScrollState())) {
         Text(
           text = "Ingresa con un correo administrador autorizado en Google o usando el PIN maestro de 6 dígitos.",
           style = MaterialTheme.typography.bodySmall,
@@ -198,6 +201,8 @@ fun AdminPinDialog(
                 },
               color = MaterialTheme.colorScheme.primary,
               fontWeight = FontWeight.SemiBold,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
             )
           }
         }
@@ -419,7 +424,7 @@ fun AdminPanelScreen(
 
   Scaffold(
     containerColor = MaterialTheme.colorScheme.background,
-    contentWindowInsets = WindowInsets.safeDrawing,
+    contentWindowInsets = WindowInsets.statusBars,
     topBar = {
       TopAppBar(
         title = {
@@ -428,11 +433,15 @@ fun AdminPanelScreen(
               text = "Panel de Administración",
               style = MaterialTheme.typography.titleLarge,
               color = MaterialTheme.colorScheme.onSurface,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
             )
             Text(
               text = "Edición en tiempo real • Mila Toluca",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.primary,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
             )
           }
         },
@@ -451,6 +460,8 @@ fun AdminPanelScreen(
               text = "Guardar",
               color = MaterialTheme.colorScheme.primary,
               fontWeight = FontWeight.Bold,
+              maxLines = 1,
+              softWrap = false,
             )
           }
         },
@@ -469,6 +480,8 @@ fun AdminPanelScreen(
         modifier =
           Modifier.widthIn(max = 680.dp)
             .fillMaxWidth()
+            .imePadding()
+            .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
@@ -716,13 +729,15 @@ fun AdminPanelScreen(
           Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
           ) {
             Column(modifier = Modifier.weight(1f)) {
               Text(
                 text = "Modo automático según el día",
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
               )
               Text(
                 text =
@@ -730,6 +745,8 @@ fun AdminPanelScreen(
                   else "Muestra el evento personalizado abajo",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
               )
             }
             Switch(
@@ -818,50 +835,80 @@ fun AdminPanelScreen(
                 color = MaterialTheme.colorScheme.background,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
               ) {
-                Row(
-                  modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                  verticalAlignment = Alignment.CenterVertically,
-                ) {
-                  Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                      text =
-                        "${item.dayName} • ${
-                          item.times.joinToString(" / ").ifBlank { "Horario por confirmar" }
-                        }",
-                      style = MaterialTheme.typography.labelMedium,
-                      color = MaterialTheme.colorScheme.primary,
-                      fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                      text = item.title,
-                      style = MaterialTheme.typography.titleSmall,
-                      color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                      text = "${item.subtitle} — ${item.location}",
-                      style = MaterialTheme.typography.bodySmall,
-                      color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                  }
-                  IconButton(onClick = { editingSchedule = item }) {
-                    Icon(
-                      imageVector = Icons.Filled.Edit,
-                      contentDescription = "Editar horario",
-                      tint = MaterialTheme.colorScheme.primary,
-                    )
-                  }
-                  IconButton(
-                    onClick = {
-                      if (scheduleList.size > 1) {
-                        scheduleList.removeAll { it.id == item.id }
-                      }
-                    }
+                Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
+                  Text(
+                    text =
+                      "${item.dayName} • ${
+                        item.times.joinToString(" / ").ifBlank { "Horario por confirmar" }
+                      }",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                  Spacer(modifier = Modifier.height(2.dp))
+                  Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                  Spacer(modifier = Modifier.height(2.dp))
+                  Text(
+                    text = "${item.subtitle} — ${item.location}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                  Spacer(modifier = Modifier.height(8.dp))
+                  HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                  Spacer(modifier = Modifier.height(4.dp))
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically,
                   ) {
-                    Icon(
-                      imageVector = Icons.Filled.Delete,
-                      contentDescription = "Eliminar horario",
-                      tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    TextButton(onClick = { editingSchedule = item }) {
+                      Icon(
+                        imageVector = Icons.Filled.Edit,
+                        contentDescription = "Editar horario",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp),
+                      )
+                      Spacer(modifier = Modifier.width(4.dp))
+                      Text(
+                        text = "Editar",
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                    }
+                    TextButton(
+                      onClick = {
+                        if (scheduleList.size > 1) {
+                          scheduleList.removeAll { it.id == item.id }
+                        }
+                      },
+                      enabled = scheduleList.size > 1,
+                    ) {
+                      Icon(
+                        imageVector = Icons.Filled.Delete,
+                        contentDescription = "Eliminar horario",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp),
+                      )
+                      Spacer(modifier = Modifier.width(4.dp))
+                      Text(
+                        text = "Eliminar",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                    }
                   }
                 }
               }
@@ -942,7 +989,7 @@ fun AdminPanelScreen(
           )
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(28.dp))
       }
     }
   }
@@ -1078,7 +1125,7 @@ private fun ScheduleItemEditorDialog(
     },
     text = {
       Column(
-        modifier = Modifier.verticalScroll(rememberScrollState()),
+        modifier = Modifier.imePadding().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
         Box {

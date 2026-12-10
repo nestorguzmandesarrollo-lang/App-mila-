@@ -1,0 +1,635 @@
+package com.example.ui.admin
+
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Event
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.data.EventRepository
+import com.example.model.ChurchData
+import com.example.model.ChurchEventItem
+import com.example.model.EventImageCodec
+import com.example.model.combineDateAndTimeMillis
+import com.example.model.formatEventTime12h
+import com.example.ui.components.InfoBadgePill
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@Composable
+fun EventAdminSection(
+  events: List<ChurchEventItem>,
+  isSignedInWithGoogle: Boolean,
+  isMutating: Boolean,
+  onCreateEvent: (
+    titulo: String,
+    descripcion: String,
+    fechaMillis: Long,
+    horaTexto: String,
+    lugar: String,
+    imagenBase64: String,
+    onDone: (Boolean, String) -> Unit,
+  ) -> Unit,
+  onDeleteEvent: (eventoId: String, onDone: (Boolean, String) -> Unit) -> Unit,
+  onFeedback: (isError: Boolean, message: String) -> Unit,
+) {
+  val context = LocalContext.current
+  val coroutineScope = rememberCoroutineScope()
+
+  val initialCalendar =
+    remember {
+      Calendar.getInstance().apply {
+        add(Calendar.DAY_OF_MONTH, 1)
+        set(Calendar.HOUR_OF_DAY, 19)
+        set(Calendar.MINUTE, 0)
+      }
+    }
+
+  var titulo by remember { mutableStateOf("") }
+  var descripcion by remember { mutableStateOf("") }
+  var lugar by remember { mutableStateOf("Iglesia Mila Toluca • ${ChurchData.ADDRESS_DISPLAY}") }
+  var selectedYear by remember { mutableIntStateOf(initialCalendar.get(Calendar.YEAR)) }
+  var selectedMonthZero by remember { mutableIntStateOf(initialCalendar.get(Calendar.MONTH)) }
+  var selectedDay by remember { mutableIntStateOf(initialCalendar.get(Calendar.DAY_OF_MONTH)) }
+  var selectedHour by remember { mutableIntStateOf(initialCalendar.get(Calendar.HOUR_OF_DAY)) }
+  var selectedMinute by remember { mutableIntStateOf(initialCalendar.get(Calendar.MINUTE)) }
+
+  var imagenBase64 by remember { mutableStateOf("") }
+  var isCompressingImage by remember { mutableStateOf(false) }
+  var deletingEvent by remember { mutableStateOf<ChurchEventItem?>(null) }
+
+  val combinedDateTimeMillis =
+    remember(selectedYear, selectedMonthZero, selectedDay, selectedHour, selectedMinute) {
+      combineDateAndTimeMillis(
+        year = selectedYear,
+        monthZeroBased = selectedMonthZero,
+        dayOfMonth = selectedDay,
+        hourOfDay = selectedHour,
+        minute = selectedMinute,
+      )
+    }
+
+  val formattedDateLabel =
+    remember(combinedDateTimeMillis) {
+      val fmt = SimpleDateFormat("EEEE d 'de' MMMM 'de' yyyy", Locale.forLanguageTag("es-MX"))
+      fmt.format(Date(combinedDateTimeMillis)).replaceFirstChar { it.uppercase() }
+    }
+
+  val compactDateLabel =
+    remember(combinedDateTimeMillis) {
+      val fmt = SimpleDateFormat("EEE d MMM yyyy", Locale.forLanguageTag("es-MX"))
+      fmt.format(Date(combinedDateTimeMillis)).replaceFirstChar { it.uppercase() }
+    }
+
+  val formattedTimeLabel =
+    remember(selectedHour, selectedMinute) {
+      formatEventTime12h(selectedHour, selectedMinute)
+    }
+
+  val previewBitmap =
+    remember(imagenBase64) {
+      imagenBase64.takeIf { it.isNotBlank() }?.let { EventImageCodec.decodeBase64ToBitmap(it)?.asImageBitmap() }
+    }
+
+  val galleryPickerLauncher =
+    rememberLauncherForActivityResult(
+      contract = ActivityResultContracts.GetContent(),
+      onResult = { uri ->
+        if (uri != null) {
+          isCompressingImage = true
+          coroutineScope.launch {
+            val result =
+              withContext(Dispatchers.IO) {
+                EventImageCodec.compressUriToBase64(context, uri)
+              }
+            isCompressingImage = false
+            result.fold(
+              onSuccess = { encoded ->
+                imagenBase64 = encoded
+                val kb = ((encoded.length * 3) / 4 / 1024).coerceAtLeast(1)
+                onFeedback(false, "Imagen optimizada a máx. 480px (${kb} KB) lista para Firestore.")
+              },
+              onFailure = { err ->
+                onFeedback(true, err.localizedMessage ?: "No se pudo procesar la imagen seleccionada.")
+              },
+            )
+          }
+        }
+      },
+    )
+
+  Card(
+    modifier = Modifier.fillMaxWidth(),
+    shape = RoundedCornerShape(20.dp),
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+  ) {
+    Column(modifier = Modifier.padding(18.dp)) {
+      Text(
+        text = "Crear Evento en el Calendario",
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.primary,
+        fontWeight = FontWeight.Bold,
+      )
+      Spacer(modifier = Modifier.height(4.dp))
+      Text(
+        text = "Las fotos se comprimen automáticamente (máx. 480px JPEG 75%) para guardarse gratis en Firestore sin usar Storage.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+
+      Spacer(modifier = Modifier.height(12.dp))
+      HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+      Spacer(modifier = Modifier.height(12.dp))
+
+      OutlinedTextField(
+        value = titulo,
+        onValueChange = { if (it.length <= EventRepository.MAX_TITLE_LENGTH) titulo = it },
+        label = { Text("Título del evento") },
+        singleLine = true,
+        shape = RoundedCornerShape(12.dp),
+        colors =
+          OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = MaterialTheme.colorScheme.primary,
+            focusedLabelColor = MaterialTheme.colorScheme.primary,
+          ),
+        modifier = Modifier.fillMaxWidth().testTag("admin_event_title_input"),
+      )
+
+      Spacer(modifier = Modifier.height(10.dp))
+
+      OutlinedTextField(
+        value = descripcion,
+        onValueChange = { if (it.length <= EventRepository.MAX_DESCRIPTION_LENGTH) descripcion = it },
+        label = { Text("Descripción del evento") },
+        minLines = 3,
+        maxLines = 6,
+        shape = RoundedCornerShape(12.dp),
+        colors =
+          OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = MaterialTheme.colorScheme.primary,
+            focusedLabelColor = MaterialTheme.colorScheme.primary,
+          ),
+        modifier = Modifier.fillMaxWidth().testTag("admin_event_description_input"),
+      )
+
+      Spacer(modifier = Modifier.height(10.dp))
+
+      OutlinedTextField(
+        value = lugar,
+        onValueChange = { if (it.length <= EventRepository.MAX_LUGAR_LENGTH) lugar = it },
+        label = { Text("Lugar del evento") },
+        singleLine = true,
+        shape = RoundedCornerShape(12.dp),
+        colors =
+          OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = MaterialTheme.colorScheme.primary,
+            focusedLabelColor = MaterialTheme.colorScheme.primary,
+          ),
+        modifier = Modifier.fillMaxWidth().testTag("admin_event_place_input"),
+      )
+
+      Spacer(modifier = Modifier.height(12.dp))
+
+      // Selectores nativos de fecha (DatePickerDialog) y hora (TimePickerDialog)
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        OutlinedButton(
+          onClick = {
+            DatePickerDialog(
+              context,
+              { _, y, m, d ->
+                selectedYear = y
+                selectedMonthZero = m
+                selectedDay = d
+              },
+              selectedYear,
+              selectedMonthZero,
+              selectedDay,
+            ).show()
+          },
+          shape = RoundedCornerShape(12.dp),
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+          contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+          modifier = Modifier.weight(1.25f).height(52.dp).testTag("admin_event_date_picker"),
+        ) {
+          Icon(
+            imageVector = Icons.Filled.CalendarMonth,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(18.dp),
+          )
+          Spacer(modifier = Modifier.width(6.dp))
+          Text(
+            text = compactDateLabel,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+
+        OutlinedButton(
+          onClick = {
+            TimePickerDialog(
+              context,
+              { _, h, min ->
+                selectedHour = h
+                selectedMinute = min
+              },
+              selectedHour,
+              selectedMinute,
+              false,
+            ).show()
+          },
+          shape = RoundedCornerShape(12.dp),
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+          contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+          modifier = Modifier.weight(0.9f).height(52.dp).testTag("admin_event_time_picker"),
+        ) {
+          Icon(
+            imageVector = Icons.Filled.Schedule,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(18.dp),
+          )
+          Spacer(modifier = Modifier.width(6.dp))
+          Text(
+            text = formattedTimeLabel,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+      }
+
+      Spacer(modifier = Modifier.height(6.dp))
+      Text(
+        text = "Programado: $formattedDateLabel • $formattedTimeLabel",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+      )
+
+      Spacer(modifier = Modifier.height(12.dp))
+
+      OutlinedButton(
+        onClick = { galleryPickerLauncher.launch("image/*") },
+        enabled = !isCompressingImage,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary),
+        modifier = Modifier.fillMaxWidth().height(50.dp).testTag("admin_event_pick_image_button"),
+      ) {
+        if (isCompressingImage) {
+          CircularProgressIndicator(
+            modifier = Modifier.size(18.dp),
+            color = MaterialTheme.colorScheme.primary,
+            strokeWidth = 2.dp,
+          )
+          Spacer(modifier = Modifier.width(8.dp))
+          Text("Optimizando imagen...", color = MaterialTheme.colorScheme.primary)
+        } else {
+          Icon(
+            imageVector = Icons.Filled.Image,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(18.dp),
+          )
+          Spacer(modifier = Modifier.width(8.dp))
+          Text(
+            text = "🖼️ Elegir Imagen del Evento",
+            color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.SemiBold,
+          )
+        }
+      }
+
+      if (previewBitmap != null) {
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          Image(
+            bitmap = previewBitmap,
+            contentDescription = "Vista previa del evento",
+            contentScale = ContentScale.Crop,
+            modifier =
+              Modifier.size(72.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .border(1.5.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(12.dp)),
+          )
+          Column(modifier = Modifier.weight(1f)) {
+            val kb = ((imagenBase64.length * 3) / 4 / 1024).coerceAtLeast(1)
+            InfoBadgePill(
+              text = "Base64 lista • $kb KB",
+              containerColor = MaterialTheme.colorScheme.primaryContainer,
+              contentColor = MaterialTheme.colorScheme.primary,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            TextButton(onClick = { imagenBase64 = "" }) {
+              Text("Quitar imagen", style = MaterialTheme.typography.labelSmall)
+            }
+          }
+        }
+      }
+
+      Spacer(modifier = Modifier.height(14.dp))
+
+      Button(
+        onClick = {
+          when {
+            !isSignedInWithGoogle ->
+              onFeedback(true, "Conecta tu cuenta Google de administrador arriba.")
+            titulo.isBlank() ->
+              onFeedback(true, "Escribe el título del evento.")
+            lugar.isBlank() ->
+              onFeedback(true, "Indica el lugar del evento.")
+            else -> {
+              onCreateEvent(
+                titulo,
+                descripcion,
+                combinedDateTimeMillis,
+                formattedTimeLabel,
+                lugar,
+                imagenBase64,
+              ) { ok, msg ->
+                onFeedback(!ok, msg)
+                if (ok) {
+                  titulo = ""
+                  descripcion = ""
+                  imagenBase64 = ""
+                }
+              }
+            }
+          }
+        },
+        enabled = !isMutating && !isCompressingImage,
+        modifier = Modifier.fillMaxWidth().height(50.dp).testTag("admin_event_publish_button"),
+        shape = RoundedCornerShape(14.dp),
+        colors =
+          ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+          ),
+      ) {
+        if (isMutating) {
+          CircularProgressIndicator(
+            modifier = Modifier.size(18.dp),
+            color = MaterialTheme.colorScheme.onPrimary,
+            strokeWidth = 2.dp,
+          )
+          Spacer(modifier = Modifier.width(8.dp))
+          Text("Publicando evento...")
+        } else {
+          Icon(
+            imageVector = Icons.Filled.CloudUpload,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+          )
+          Spacer(modifier = Modifier.width(8.dp))
+          Text("Publicar Evento", fontWeight = FontWeight.Bold)
+        }
+      }
+    }
+  }
+
+  // Lista para eliminar eventos
+  Card(
+    modifier = Modifier.fillMaxWidth(),
+    shape = RoundedCornerShape(20.dp),
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+  ) {
+    Column(
+      modifier = Modifier.padding(18.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Icon(
+          imageVector = Icons.Filled.Event,
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.primary,
+          modifier = Modifier.size(20.dp),
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+          text = "Eventos Publicados (${events.size})",
+          style = MaterialTheme.typography.titleMedium,
+          color = MaterialTheme.colorScheme.primary,
+          fontWeight = FontWeight.Bold,
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.weight(1f),
+        )
+      }
+      HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+      if (events.isEmpty()) {
+        Text(
+          text = "No hay eventos registrados todavía.",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      } else {
+        events.forEach { item ->
+          val thumb =
+            remember(item.id, item.imagenBase64) {
+              item.imagenBase64
+                .takeIf { it.isNotBlank() }
+                ?.let { EventImageCodec.decodeBase64ToBitmap(it)?.asImageBitmap() }
+            }
+          Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.background,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+          ) {
+            Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+              ) {
+                Surface(
+                  modifier = Modifier.size(52.dp),
+                  shape = RoundedCornerShape(10.dp),
+                  color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                ) {
+                  if (thumb != null) {
+                    Image(
+                      bitmap = thumb,
+                      contentDescription = item.titulo,
+                      contentScale = ContentScale.Crop,
+                      modifier = Modifier.fillMaxSize(),
+                    )
+                  } else {
+                    Box(contentAlignment = Alignment.Center) {
+                      Icon(
+                        imageVector = Icons.Filled.Event,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                      )
+                    }
+                  }
+                }
+
+                Column(
+                  modifier = Modifier.weight(1f),
+                  verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                  Text(
+                    text = item.titulo,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                  Text(
+                    text = item.formattedDateTimeSummary,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                  Text(
+                    text = item.lugar,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
+              }
+
+              Spacer(modifier = Modifier.height(8.dp))
+              HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+              Spacer(modifier = Modifier.height(4.dp))
+
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+              ) {
+                TextButton(
+                  onClick = { deletingEvent = item },
+                  modifier = Modifier.testTag("admin_event_delete_${item.id}"),
+                ) {
+                  Icon(
+                    imageVector = Icons.Filled.Delete,
+                    contentDescription = "Eliminar evento",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                  )
+                  Spacer(modifier = Modifier.width(4.dp))
+                  Text(
+                    text = "Eliminar",
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  val targetDelete = deletingEvent
+  if (targetDelete != null) {
+    AlertDialog(
+      onDismissRequest = { deletingEvent = null },
+      containerColor = MaterialTheme.colorScheme.surface,
+      title = { Text("Eliminar evento") },
+      text = { Text("¿Seguro que deseas eliminar \"${targetDelete.titulo}\" del calendario?") },
+      confirmButton = {
+        Button(
+          onClick = {
+            onDeleteEvent(targetDelete.id) { ok, msg ->
+              onFeedback(!ok, msg)
+              deletingEvent = null
+            }
+          },
+          colors =
+            ButtonDefaults.buttonColors(
+              containerColor = MaterialTheme.colorScheme.primary,
+              contentColor = MaterialTheme.colorScheme.onPrimary,
+            ),
+        ) {
+          Text("Eliminar")
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { deletingEvent = null }) { Text("Cancelar") }
+      },
+    )
+  }
+}
