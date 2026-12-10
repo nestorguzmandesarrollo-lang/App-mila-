@@ -726,8 +726,8 @@ class SermonRepository(
         notasAdicionales =
           obj.optString(
             "notasAdicionales",
-            "También puedes entregar tu ofrenda de manera presencial en nuestros servicios de Viernes 7:00 p. m. y Domingos 10:00 a. m. en Calle Independencia No. 76.",
-          ),
+            "También puedes entregar tu ofrenda de manera presencial en nuestros servicios de Viernes 7:00 p. m. y Domingos 10:00 a. m. en Calle Independencia Nte. 70, Delegación San Lorenzo Tepaltitlán I.",
+          ).replace("Calle Independencia No. 76", "Calle Independencia Nte. 70, Delegación San Lorenzo Tepaltitlán I"),
       )
     }.getOrDefault(OfrendasConfig())
 

@@ -79,7 +79,7 @@ data class OfrendasConfig(
   val numeroCuenta: String = "",
   val conceptoSugerido: String = "Ofrenda / Diezmo",
   val notasAdicionales: String =
-    "También puedes entregar tu ofrenda de manera presencial en nuestros servicios de Viernes 7:00 p. m. y Domingos 10:00 a. m. en Calle Independencia No. 76.",
+    "También puedes entregar tu ofrenda de manera presencial en nuestros servicios de Viernes 7:00 p. m. y Domingos 10:00 a. m. en Calle Independencia Nte. 70, Delegación San Lorenzo Tepaltitlán I.",
 ) {
   val hasBankAccountDetails: Boolean
     get() = clabe.isNotBlank() || numeroCuenta.isNotBlank()

@@ -10,7 +10,6 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +21,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -36,11 +36,15 @@ import androidx.compose.material.icons.filled.Directions
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Map
-import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.NearMe
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -52,48 +56,36 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.model.ChurchData
 import com.example.model.LocationConfig
-import com.example.ui.components.InfoBadgePill
 import com.example.ui.components.PageTitleHeader
 import com.example.ui.components.bounceOnPress
-import com.example.ui.theme.LocalIsDarkTheme
-import com.example.ui.theme.WarmGoldAccent
+
+internal const val OFFICIAL_CHURCH_TITLE = "Iglesia Cristiana Lazos de Amor | Mila Toluca"
+internal const val OFFICIAL_CHURCH_ADDRESS =
+  "Calle Independencia Nte. 70, Delegación San Lorenzo Tepaltitlán I, C.P. 50010, Toluca, Méx."
+internal const val OFFICIAL_ARRIVAL_REFERENCE =
+  "A 180m de Vía José López Portillo · Esquina Cda. del Cedro"
 
 internal const val DEFAULT_CHURCH_GEO_URI =
-  "geo:0,0?q=Calle+Independencia+76,+San+Lorenzo+Tepaltitlan,+50010+Toluca,+Mexico"
+  "geo:0,0?q=Iglesia+Cristiana+Lazos+de+Amor+%7C+Mila+Toluca"
 
 internal const val DEFAULT_CHURCH_NAV_URI =
-  "google.navigation:q=Calle+Independencia+76,+San+Lorenzo+Tepaltitlan,+50010+Toluca,+Mexico"
+  "google.navigation:q=Iglesia+Cristiana+Lazos+de+Amor+%7C+Mila+Toluca"
 
 internal const val DEFAULT_CHURCH_WEB_SEARCH_URL =
-  "https://www.google.com/maps/search/?api=1&query=Calle+Independencia+76,+San+Lorenzo+Tepaltitlan,+50010+Toluca,+Mexico"
+  "https://www.google.com/maps/search/?api=1&query=Iglesia+Cristiana+Lazos+de+Amor+%7C+Mila+Toluca"
 
 internal const val DEFAULT_CHURCH_WEB_DIR_URL =
-  "https://www.google.com/maps/dir/?api=1&destination=Calle+Independencia+76,+San+Lorenzo+Tepaltitlan,+50010+Toluca,+Mexico"
+  "https://www.google.com/maps/dir/?api=1&destination=Iglesia+Cristiana+Lazos+de+Amor+%7C+Mila+Toluca"
 
 @Composable
 fun LocationScreen(
@@ -107,6 +99,15 @@ fun LocationScreen(
   val clipboardManager = LocalClipboardManager.current
   val scrollState = rememberScrollState()
 
+  val displayAddress =
+    remember(locationConfig) {
+      if (locationConfig.addressLine.contains("Independencia", ignoreCase = true)) {
+        OFFICIAL_CHURCH_ADDRESS
+      } else {
+        locationConfig.fullAddress
+      }
+    }
+
   BoxWithConstraints(
     modifier =
       modifier
@@ -115,7 +116,6 @@ fun LocationScreen(
     contentAlignment = Alignment.TopCenter,
   ) {
     val horizontalPadding = if (maxWidth < 380.dp) 18.dp else 24.dp
-    val mapHeight = if (maxHeight < 660.dp) 244.dp else 290.dp
     val useRowActions = maxWidth >= 520.dp
 
     Column(
@@ -127,124 +127,36 @@ fun LocationScreen(
     ) {
       PageTitleHeader(
         title = "Ubicación",
-        eyebrow = "Mapa de San Lorenzo Tepaltitlán",
+        eyebrow = "Ficha oficial • San Lorenzo Tepaltitlán",
         modifier = Modifier.testTag("location_header"),
       )
 
       Spacer(modifier = Modifier.height(18.dp))
 
-      Card(
-        modifier = Modifier.fillMaxWidth().testTag("location_address_card"),
-        shape = RoundedCornerShape(20.dp),
-        colors =
-          CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-          ),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
-      ) {
-        Row(
-          modifier = Modifier.fillMaxWidth().padding(18.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Surface(
-            modifier = Modifier.size(48.dp),
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-          ) {
-            Box(contentAlignment = Alignment.Center) {
-              Icon(
-                imageVector = Icons.Filled.LocationOn,
-                contentDescription = null,
-                modifier = Modifier.size(26.dp),
-              )
-            }
-          }
-
-          Spacer(modifier = Modifier.width(14.dp))
-
-          Column(modifier = Modifier.weight(1f)) {
-            Text(
-              text = locationConfig.addressLine,
-              style = MaterialTheme.typography.titleLarge,
-              color = MaterialTheme.colorScheme.onSurface,
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-              text = locationConfig.neighborhood,
-              style = MaterialTheme.typography.titleSmall,
-              color = MaterialTheme.colorScheme.primary,
-            )
-            Text(
-              text = locationConfig.cityState,
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-          }
-
-          Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.background,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-          ) {
-            IconButton(
-              onClick = {
-                clipboardManager.setText(AnnotatedString(locationConfig.fullAddress))
-                onShowMessage("Dirección copiada al portapapeles")
-              },
-              modifier = Modifier.testTag("copy_address_button"),
-            ) {
-              Icon(
-                imageVector = Icons.Filled.ContentCopy,
-                contentDescription = "Copiar dirección",
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp),
-              )
-            }
-          }
-        }
-      }
-
-      Spacer(modifier = Modifier.height(16.dp))
-
-      // Mapa vectorial ilustrado offline en Jetpack Compose Canvas
-      SanLorenzoVectorMapCard(
-        locationConfig = locationConfig,
-        height = mapHeight,
-        onOpenMaps = { openGoogleMaps(context, locationConfig.mapsLinkOrQuery, isNavigation = false) },
+      // Tarjeta oficial minimalista y elegante (marfil cálido en modo día / carbón en modo noche)
+      OfficialLocationCard(
+        addressText = displayAddress,
+        onCopyAddress = {
+          clipboardManager.setText(AnnotatedString(displayAddress))
+          onShowMessage("Dirección copiada al portapapeles")
+        },
+        onOpenMaps = {
+          openGoogleMaps(context, locationConfig.mapsLinkOrQuery, isNavigation = false)
+        },
+        onOpenDirections = {
+          openGoogleMaps(context, locationConfig.mapsLinkOrQuery, isNavigation = true)
+        },
+        onShareWhatsApp = {
+          shareLocationViaWhatsApp(
+            context = context,
+            addressText = displayAddress,
+            mapsLinkOrQuery = locationConfig.mapsLinkOrQuery,
+          )
+        },
+        useRowActions = useRowActions,
       )
 
-      Spacer(modifier = Modifier.height(18.dp))
-
-      if (useRowActions) {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-          OpenMapsButton(
-            onClick = { openGoogleMaps(context, locationConfig.mapsLinkOrQuery, isNavigation = false) },
-            modifier = Modifier.weight(1f),
-          )
-          DirectionsButton(
-            onClick = { openGoogleMaps(context, locationConfig.mapsLinkOrQuery, isNavigation = true) },
-            modifier = Modifier.weight(1f),
-          )
-        }
-      } else {
-        OpenMapsButton(
-          onClick = { openGoogleMaps(context, locationConfig.mapsLinkOrQuery, isNavigation = false) },
-          modifier = Modifier.fillMaxWidth(),
-        )
-        Spacer(modifier = Modifier.height(10.dp))
-        DirectionsButton(
-          onClick = { openGoogleMaps(context, locationConfig.mapsLinkOrQuery, isNavigation = true) },
-          modifier = Modifier.fillMaxWidth(),
-        )
-      }
-
-      Spacer(modifier = Modifier.height(22.dp))
+      Spacer(modifier = Modifier.height(20.dp))
 
       val casasInteraction = remember { MutableInteractionSource() }
       Card(
@@ -306,6 +218,271 @@ fun LocationScreen(
       }
 
       Spacer(modifier = Modifier.height(16.dp))
+    }
+  }
+}
+
+@Composable
+private fun OfficialLocationCard(
+  addressText: String,
+  onCopyAddress: () -> Unit,
+  onOpenMaps: () -> Unit,
+  onOpenDirections: () -> Unit,
+  onShareWhatsApp: () -> Unit,
+  useRowActions: Boolean,
+) {
+  Card(
+    modifier = Modifier.fillMaxWidth().testTag("location_address_card"),
+    shape = RoundedCornerShape(24.dp),
+    colors =
+      CardDefaults.cardColors(
+        containerColor = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+      ),
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+    elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+  ) {
+    Column(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 24.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+      // Pin guinda animado suavemente
+      AnimatedGuindaLocationPin()
+
+      Spacer(modifier = Modifier.height(14.dp))
+
+      // Distintivo de ubicación verificada
+      Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+      ) {
+        Row(
+          modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+          Icon(
+            imageVector = Icons.Filled.Verified,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(14.dp),
+          )
+          Text(
+            text = "Ubicación oficial en Google Maps",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.SemiBold,
+          )
+        }
+      }
+
+      Spacer(modifier = Modifier.height(12.dp))
+
+      Text(
+        text = OFFICIAL_CHURCH_TITLE,
+        style = MaterialTheme.typography.headlineSmall,
+        color = MaterialTheme.colorScheme.onSurface,
+        fontWeight = FontWeight.Bold,
+        textAlign = TextAlign.Center,
+      )
+
+      Spacer(modifier = Modifier.height(10.dp))
+
+      // Dirección oficial con botón de copiar
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+      ) {
+        Text(
+          text = addressText,
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          textAlign = TextAlign.Center,
+          modifier = Modifier.weight(1f),
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Surface(
+          shape = CircleShape,
+          color = MaterialTheme.colorScheme.background,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        ) {
+          IconButton(
+            onClick = onCopyAddress,
+            modifier = Modifier.size(48.dp).testTag("copy_address_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Filled.ContentCopy,
+              contentDescription = "Copiar dirección",
+              tint = MaterialTheme.colorScheme.primary,
+              modifier = Modifier.size(19.dp),
+            )
+          }
+        }
+      }
+
+      Spacer(modifier = Modifier.height(14.dp))
+
+      // Referencias de llegada
+      Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.background,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          Icon(
+            imageVector = Icons.Filled.NearMe,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(18.dp),
+          )
+          Text(
+            text = OFFICIAL_ARRIVAL_REFERENCE,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            fontWeight = FontWeight.Medium,
+          )
+        }
+      }
+
+      Spacer(modifier = Modifier.height(20.dp))
+      HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+      Spacer(modifier = Modifier.height(18.dp))
+
+      if (useRowActions) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          OpenMapsButton(
+            onClick = onOpenMaps,
+            modifier = Modifier.weight(1f),
+          )
+          DirectionsButton(
+            onClick = onOpenDirections,
+            modifier = Modifier.weight(1f),
+          )
+        }
+      } else {
+        OpenMapsButton(
+          onClick = onOpenMaps,
+          modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        DirectionsButton(
+          onClick = onOpenDirections,
+          modifier = Modifier.fillMaxWidth(),
+        )
+      }
+
+      Spacer(modifier = Modifier.height(10.dp))
+
+      ShareWhatsAppButton(
+        onClick = onShareWhatsApp,
+        modifier = Modifier.fillMaxWidth(),
+      )
+    }
+  }
+}
+
+@Composable
+private fun AnimatedGuindaLocationPin() {
+  val transition = rememberInfiniteTransition(label = "guinda_pin_animation")
+  val floatY by
+    transition.animateFloat(
+      initialValue = -4f,
+      targetValue = 2f,
+      animationSpec =
+        infiniteRepeatable(
+          animation = tween(durationMillis = 1900, easing = FastOutSlowInEasing),
+          repeatMode = RepeatMode.Reverse,
+        ),
+      label = "pin_float_y",
+    )
+  val haloScale by
+    transition.animateFloat(
+      initialValue = 0.92f,
+      targetValue = 1.18f,
+      animationSpec =
+        infiniteRepeatable(
+          animation = tween(durationMillis = 1900, easing = FastOutSlowInEasing),
+          repeatMode = RepeatMode.Reverse,
+        ),
+      label = "pin_halo_scale",
+    )
+  val haloAlpha by
+    transition.animateFloat(
+      initialValue = 0.24f,
+      targetValue = 0.06f,
+      animationSpec =
+        infiniteRepeatable(
+          animation = tween(durationMillis = 1900, easing = FastOutSlowInEasing),
+          repeatMode = RepeatMode.Reverse,
+        ),
+      label = "pin_halo_alpha",
+    )
+  val shadowScale by
+    transition.animateFloat(
+      initialValue = 0.78f,
+      targetValue = 1.0f,
+      animationSpec =
+        infiniteRepeatable(
+          animation = tween(durationMillis = 1900, easing = FastOutSlowInEasing),
+          repeatMode = RepeatMode.Reverse,
+        ),
+      label = "pin_shadow_scale",
+    )
+
+  Box(
+    modifier = Modifier.size(84.dp).testTag("animated_guinda_pin"),
+    contentAlignment = Alignment.Center,
+  ) {
+    // Halo pulsante guinda suave
+    Box(
+      modifier =
+        Modifier.size(72.dp)
+          .scale(haloScale)
+          .background(
+            color = MaterialTheme.colorScheme.primary.copy(alpha = haloAlpha),
+            shape = CircleShape,
+          ),
+    )
+
+    // Sombra sutil debajo del pin
+    Box(
+      modifier =
+        Modifier.align(Alignment.BottomCenter)
+          .padding(bottom = 10.dp)
+          .size(width = 26.dp, height = 7.dp)
+          .scale(shadowScale)
+          .background(
+            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
+            shape = CircleShape,
+          ),
+    )
+
+    // Pin guinda flotando suavemente
+    Surface(
+      modifier = Modifier.offset(y = floatY.dp).size(54.dp),
+      shape = CircleShape,
+      color = MaterialTheme.colorScheme.primary,
+      contentColor = MaterialTheme.colorScheme.onPrimary,
+      shadowElevation = 6.dp,
+      border = BorderStroke(2.dp, MaterialTheme.colorScheme.surface),
+    ) {
+      Box(contentAlignment = Alignment.Center) {
+        Icon(
+          imageVector = Icons.Filled.LocationOn,
+          contentDescription = "Pin de ubicación oficial de Mila Toluca",
+          modifier = Modifier.size(30.dp),
+        )
+      }
     }
   }
 }
@@ -377,366 +554,31 @@ private fun DirectionsButton(
 }
 
 @Composable
-private fun SanLorenzoVectorMapCard(
-  locationConfig: LocationConfig,
-  height: Dp,
-  onOpenMaps: () -> Unit,
+private fun ShareWhatsAppButton(
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
 ) {
-  val isDark = LocalIsDarkTheme.current
-  val textMeasurer = rememberTextMeasurer()
   val interactionSource = remember { MutableInteractionSource() }
-
-  val infiniteTransition = rememberInfiniteTransition(label = "vector_map_pin_pulse")
-  val pulseFactor by
-    infiniteTransition.animateFloat(
-      initialValue = 0f,
-      targetValue = 1f,
-      animationSpec =
-        infiniteRepeatable(
-          animation = tween(durationMillis = 1700, easing = FastOutSlowInEasing),
-          repeatMode = RepeatMode.Restart,
-        ),
-      label = "pin_ripple",
-    )
-
-  // Paleta adaptativa Claro / Oscuro para el mapa vectorial
-  val landBg = if (isDark) Color(0xFF161412) else Color(0xFFF4EFE6)
-  val blockFill = if (isDark) Color(0xFF211E1B) else Color(0xFFE9E2D4)
-  val blockStroke = if (isDark) Color(0xFF2D2824) else Color(0xFFDCD3C4)
-  val parkFill = if (isDark) Color(0xFF1D2920) else Color(0xFFDCE9D5)
-  val treeFill = if (isDark) Color(0xFF2C4231) else Color(0xFFB5CFA8)
-  val localRoadCasing = if (isDark) Color(0xFF3A342E) else Color(0xFFD6CEC0)
-  val localRoadFill = if (isDark) Color(0xFF2B2723) else Color(0xFFFFFFFF)
-  val arterialCasing = if (isDark) WarmGoldAccent.copy(alpha = 0.55f) else Color(0xFFD6B773)
-  val arterialFill = if (isDark) Color(0xFF3B3224) else Color(0xFFF9E2AA)
-  val arterialDivider = if (isDark) WarmGoldAccent.copy(alpha = 0.40f) else Color(0xFFD7AE52)
-  val crimsonPin = MaterialTheme.colorScheme.primary
-  val streetLabelColor = if (isDark) Color(0xFFE5DFD5) else Color(0xFF474038)
-  val arterialLabelColor = if (isDark) WarmGoldAccent else Color(0xFF6B4C12)
-  val highlightStreetTint = crimsonPin.copy(alpha = if (isDark) 0.45f else 0.30f)
-
-  val streetStyle =
-    TextStyle(
-      color = streetLabelColor,
-      fontSize = 10.sp,
-      fontWeight = FontWeight.SemiBold,
-    )
-  val arterialStyle =
-    TextStyle(
-      color = arterialLabelColor,
-      fontSize = 10.sp,
-      fontWeight = FontWeight.Bold,
-    )
-
-  Card(
-    onClick = onOpenMaps,
+  FilledTonalButton(
+    onClick = onClick,
     interactionSource = interactionSource,
     modifier =
-      Modifier.fillMaxWidth()
-        .height(height)
-        .bounceOnPress(interactionSource, pressedScale = 0.98f)
-        .semantics {
-          contentDescription =
-            "Mapa ilustrado de San Lorenzo Tepaltitlán. Toca para abrir Mila Toluca en Google Maps"
-        }
-        .testTag("google_maps_card"),
-    shape = RoundedCornerShape(22.dp),
-    border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.outline),
-    colors = CardDefaults.cardColors(containerColor = landBg),
-    elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+      modifier
+        .height(50.dp)
+        .bounceOnPress(interactionSource)
+        .testTag("share_whatsapp_location_button"),
+    shape = RoundedCornerShape(14.dp),
   ) {
-    Box(modifier = Modifier.fillMaxSize()) {
-      Canvas(modifier = Modifier.fillMaxSize()) {
-        val w = size.width
-        val h = size.height
-
-        drawRect(color = landBg)
-
-        // Manzanas urbanas de San Lorenzo Tepaltitlán
-        val blocks =
-          listOf(
-            Triple(Offset(w * 0.20f, h * 0.25f), Size(w * 0.19f, h * 0.16f), false),
-            Triple(Offset(w * 0.43f, h * 0.25f), Size(w * 0.18f, h * 0.16f), false),
-            Triple(Offset(w * 0.65f, h * 0.25f), Size(w * 0.24f, h * 0.16f), true),
-            Triple(Offset(w * 0.20f, h * 0.45f), Size(w * 0.19f, h * 0.17f), false),
-            Triple(Offset(w * 0.43f, h * 0.45f), Size(w * 0.18f, h * 0.17f), false),
-            Triple(Offset(w * 0.65f, h * 0.45f), Size(w * 0.24f, h * 0.17f), false),
-            Triple(Offset(w * 0.20f, h * 0.66f), Size(w * 0.19f, h * 0.20f), false),
-            Triple(Offset(w * 0.43f, h * 0.66f), Size(w * 0.18f, h * 0.20f), false),
-            Triple(Offset(w * 0.65f, h * 0.66f), Size(w * 0.24f, h * 0.20f), false),
-          )
-
-        blocks.forEach { (topLeft, blockSize, isPlaza) ->
-          val corner = CornerRadius(10.dp.toPx(), 10.dp.toPx())
-          drawRoundRect(
-            color = if (isPlaza) parkFill else blockFill,
-            topLeft = topLeft,
-            size = blockSize,
-            cornerRadius = corner,
-          )
-          drawRoundRect(
-            color = blockStroke,
-            topLeft = topLeft,
-            size = blockSize,
-            cornerRadius = corner,
-            style = Stroke(width = 1.dp.toPx()),
-          )
-          if (isPlaza) {
-            drawCircle(
-              color = treeFill,
-              radius = 6.dp.toPx(),
-              center = Offset(topLeft.x + blockSize.width * 0.28f, topLeft.y + blockSize.height * 0.42f),
-            )
-            drawCircle(
-              color = treeFill,
-              radius = 5.dp.toPx(),
-              center = Offset(topLeft.x + blockSize.width * 0.68f, topLeft.y + blockSize.height * 0.62f),
-            )
-          }
-        }
-
-        // Vialidades locales (Independencia, Hombres Ilustres, Juárez, Zaragoza)
-        val localRoadWidth = 10.dp.toPx()
-        val localCasingWidth = 12.dp.toPx()
-
-        val localSegments =
-          listOf(
-            // Calle Independencia (horizontal central hacia el templo)
-            Offset(w * 0.13f, h * 0.64f) to Offset(w * 0.96f, h * 0.64f),
-            // Calle Benito Juárez (horizontal paralela media)
-            Offset(w * 0.15f, h * 0.43f) to Offset(w * 0.96f, h * 0.43f),
-            // Calle Hombres Ilustres (vertical central)
-            Offset(w * 0.41f, h * 0.18f) to Offset(w * 0.41f, h * 0.96f),
-            // Calle Ignacio Zaragoza (vertical derecha junto a Mila Toluca)
-            Offset(w * 0.63f, h * 0.18f) to Offset(w * 0.63f, h * 0.96f),
-          )
-
-        localSegments.forEach { (start, end) ->
-          drawLine(
-            color = localRoadCasing,
-            start = start,
-            end = end,
-            strokeWidth = localCasingWidth,
-            cap = StrokeCap.Round,
-          )
-          drawLine(
-            color = localRoadFill,
-            start = start,
-            end = end,
-            strokeWidth = localRoadWidth,
-            cap = StrokeCap.Round,
-          )
-        }
-
-        // Resalte sutil guinda sobre Calle Independencia hasta el No. 76
-        drawLine(
-          color = highlightStreetTint,
-          start = Offset(w * 0.18f, h * 0.64f),
-          end = Offset(w * 0.68f, h * 0.64f),
-          strokeWidth = 3.dp.toPx(),
-          cap = StrokeCap.Round,
-        )
-
-        // Vialidad primaria norte: Blvd. J. López Portillo
-        val lopezStart = Offset(0f, h * 0.19f)
-        val lopezEnd = Offset(w, h * 0.17f)
-        drawLine(
-          color = arterialCasing,
-          start = lopezStart,
-          end = lopezEnd,
-          strokeWidth = 19.dp.toPx(),
-        )
-        drawLine(
-          color = arterialFill,
-          start = lopezStart,
-          end = lopezEnd,
-          strokeWidth = 15.dp.toPx(),
-        )
-        drawLine(
-          color = arterialDivider,
-          start = lopezStart,
-          end = lopezEnd,
-          strokeWidth = 1.5.dp.toPx(),
-          pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f), 0f),
-        )
-
-        // Vialidad primaria oeste: Av. Alfredo del Mazo
-        val mazoStart = Offset(w * 0.16f, 0f)
-        val mazoEnd = Offset(w * 0.11f, h)
-        drawLine(
-          color = arterialCasing,
-          start = mazoStart,
-          end = mazoEnd,
-          strokeWidth = 19.dp.toPx(),
-        )
-        drawLine(
-          color = arterialFill,
-          start = mazoStart,
-          end = mazoEnd,
-          strokeWidth = 15.dp.toPx(),
-        )
-        drawLine(
-          color = arterialDivider,
-          start = mazoStart,
-          end = mazoEnd,
-          strokeWidth = 1.5.dp.toPx(),
-          pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f), 0f),
-        )
-
-        // Etiquetas reales de la zona de San Lorenzo Tepaltitlán (C.P. 50010)
-        val cincoMayoLayout = textMeasurer.measure("Calle 5 de Mayo", style = arterialStyle)
-        drawText(
-          textLayoutResult = cincoMayoLayout,
-          topLeft = Offset(w * 0.28f, h * 0.18f - cincoMayoLayout.size.height / 2f),
-        )
-
-        val chihuahuaLayout = textMeasurer.measure("Calle Chihuahua", style = arterialStyle)
-        rotate(
-          degrees = -87f,
-          pivot = Offset(w * 0.132f, h * 0.60f),
-        ) {
-          drawText(
-            textLayoutResult = chihuahuaLayout,
-            topLeft =
-              Offset(
-                w * 0.132f - chihuahuaLayout.size.width / 2f,
-                h * 0.60f - chihuahuaLayout.size.height / 2f,
-              ),
-          )
-        }
-
-        val independenciaLayout =
-          textMeasurer.measure("Calle Independencia No. 76", style = streetStyle)
-        drawText(
-          textLayoutResult = independenciaLayout,
-          topLeft = Offset(w * 0.22f, h * 0.64f - independenciaLayout.size.height / 2f),
-        )
-
-        val sanLorenzoLayout =
-          textMeasurer.measure("San Lorenzo Tepaltitlán", style = streetStyle)
-        drawText(
-          textLayoutResult = sanLorenzoLayout,
-          topLeft = Offset(w * 0.62f, h * 0.28f),
-        )
-        val cpLayout = textMeasurer.measure("C.P. 50010", style = streetStyle)
-        drawText(
-          textLayoutResult = cpLayout,
-          topLeft = Offset(w * 0.68f, h * 0.35f),
-        )
-
-        // Ubicación exacta del Pin Guinda: Calle Independencia No. 76
-        val pinAnchor = Offset(w * 0.69f, h * 0.60f)
-
-        // Onda pulsante alrededor del pin
-        val pulseRadius = (14f + 22f * pulseFactor).dp.toPx()
-        val pulseAlpha = (1f - pulseFactor) * 0.38f
-        drawCircle(
-          color = crimsonPin.copy(alpha = pulseAlpha),
-          radius = pulseRadius,
-          center = pinAnchor,
-        )
-
-        // Sombra suave debajo del pin
-        drawOval(
-          color = Color.Black.copy(alpha = if (isDark) 0.45f else 0.20f),
-          topLeft = Offset(pinAnchor.x - 10.dp.toPx(), pinAnchor.y - 3.dp.toPx()),
-          size = Size(20.dp.toPx(), 7.dp.toPx()),
-        )
-
-        // Pin guinda vectorial
-        val pinHeadY = pinAnchor.y - 22.dp.toPx()
-        val pinRadius = 12.dp.toPx()
-        val pinPath =
-          Path().apply {
-            moveTo(pinAnchor.x, pinAnchor.y)
-            cubicTo(
-              pinAnchor.x - pinRadius * 0.9f, pinAnchor.y - 9.dp.toPx(),
-              pinAnchor.x - pinRadius, pinHeadY + 4.dp.toPx(),
-              pinAnchor.x - pinRadius, pinHeadY,
-            )
-            cubicTo(
-              pinAnchor.x - pinRadius, pinHeadY - pinRadius * 0.85f,
-              pinAnchor.x + pinRadius, pinHeadY - pinRadius * 0.85f,
-              pinAnchor.x + pinRadius, pinHeadY,
-            )
-            cubicTo(
-              pinAnchor.x + pinRadius, pinHeadY + 4.dp.toPx(),
-              pinAnchor.x + pinRadius * 0.9f, pinAnchor.y - 9.dp.toPx(),
-              pinAnchor.x, pinAnchor.y,
-            )
-            close()
-          }
-        drawPath(path = pinPath, color = crimsonPin)
-        drawPath(
-          path = pinPath,
-          color = Color.White.copy(alpha = 0.85f),
-          style = Stroke(width = 1.6.dp.toPx()),
-        )
-        drawCircle(
-          color = Color.White,
-          radius = 4.6.dp.toPx(),
-          center = Offset(pinAnchor.x, pinHeadY),
-        )
-      }
-
-      // Etiqueta flotante destacada del pin: Mila Toluca · Calle Independencia No. 76
-      Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
-        border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)),
-        shadowElevation = 4.dp,
-        modifier =
-          Modifier.align(Alignment.TopStart)
-            .padding(start = 12.dp, top = 12.dp, end = 64.dp),
-      ) {
-        Row(
-          modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(7.dp),
-        ) {
-          Surface(
-            modifier = Modifier.size(10.dp),
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.primary,
-          ) {}
-          Text(
-            text = "Mila Toluca · ${locationConfig.addressLine}",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-          )
-        }
-      }
-
-      // Insignia de abrir en Google Maps en la esquina superior derecha
-      Surface(
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-        shadowElevation = 3.dp,
-        modifier = Modifier.align(Alignment.TopEnd).padding(10.dp).size(40.dp),
-      ) {
-        Box(contentAlignment = Alignment.Center) {
-          Icon(
-            imageVector = Icons.Filled.OpenInNew,
-            contentDescription = "Abrir en Google Maps",
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(18.dp),
-          )
-        }
-      }
-
-      // Pastilla inferior invitando a tocar el mapa
-      InfoBadgePill(
-        text = "San Lorenzo Tepaltitlán, C.P. 50010 • Abrir Maps",
-        icon = Icons.Filled.LocationOn,
-        containerColor = MaterialTheme.colorScheme.primary,
-        contentColor = MaterialTheme.colorScheme.onPrimary,
-        modifier = Modifier.align(Alignment.BottomStart).padding(12.dp),
-      )
-    }
+    Icon(
+      imageVector = Icons.Filled.Share,
+      contentDescription = null,
+      modifier = Modifier.size(19.dp),
+    )
+    Spacer(modifier = Modifier.width(8.dp))
+    Text(
+      text = "Compartir ubicación por WhatsApp",
+      style = MaterialTheme.typography.labelLarge,
+    )
   }
 }
 
@@ -745,22 +587,22 @@ internal fun buildChurchGoogleMapsUri(
   isNavigation: Boolean,
 ): Uri {
   val trimmed = mapsLinkOrQuery.trim()
+  val isDirectMapsUrl =
+    trimmed.startsWith("geo:") ||
+      trimmed.startsWith("http://") ||
+      trimmed.startsWith("https://")
   val isDefaultLocation =
     trimmed.isBlank() ||
       trimmed.equals(ChurchData.MAPS_QUERY, ignoreCase = true) ||
-      trimmed.contains("Independencia", ignoreCase = true)
+      trimmed.contains("Independencia", ignoreCase = true) ||
+      trimmed.contains("Lazos de Amor", ignoreCase = true)
 
   return when {
-    trimmed.startsWith("geo:") || trimmed.startsWith("http://") || trimmed.startsWith("https://") ->
-      Uri.parse(trimmed)
-    isNavigation && isDefaultLocation ->
-      Uri.parse(DEFAULT_CHURCH_NAV_URI)
-    isNavigation ->
-      Uri.parse("google.navigation:q=${Uri.encode(trimmed)}")
-    isDefaultLocation ->
-      Uri.parse(DEFAULT_CHURCH_GEO_URI)
-    else ->
-      Uri.parse("geo:0,0?q=${Uri.encode(trimmed)}")
+    isDirectMapsUrl -> Uri.parse(trimmed)
+    isNavigation && isDefaultLocation -> Uri.parse(DEFAULT_CHURCH_NAV_URI)
+    isNavigation -> Uri.parse("google.navigation:q=${Uri.encode(trimmed)}")
+    isDefaultLocation -> Uri.parse(DEFAULT_CHURCH_GEO_URI)
+    else -> Uri.parse("geo:0,0?q=${Uri.encode(trimmed)}")
   }
 }
 
@@ -773,10 +615,11 @@ internal fun buildChurchGoogleMapsWebFallbackUrl(
   val isDefaultLocation =
     trimmed.isBlank() ||
       trimmed.equals(ChurchData.MAPS_QUERY, ignoreCase = true) ||
-      trimmed.contains("Independencia", ignoreCase = true)
+      trimmed.contains("Independencia", ignoreCase = true) ||
+      trimmed.contains("Lazos de Amor", ignoreCase = true)
 
   return when {
-    isDirectUrl && !isNavigation -> trimmed
+    isDirectUrl -> trimmed
     isNavigation && isDefaultLocation -> DEFAULT_CHURCH_WEB_DIR_URL
     isNavigation -> "https://www.google.com/maps/dir/?api=1&destination=${Uri.encode(trimmed)}"
     isDefaultLocation -> DEFAULT_CHURCH_WEB_SEARCH_URL
@@ -784,24 +627,86 @@ internal fun buildChurchGoogleMapsWebFallbackUrl(
   }
 }
 
+internal fun buildWhatsAppLocationShareText(
+  addressText: String,
+  mapsLinkOrQuery: String,
+): String {
+  val shareUrl = buildChurchGoogleMapsWebFallbackUrl(mapsLinkOrQuery, isNavigation = false)
+  return buildString {
+    appendLine(OFFICIAL_CHURCH_TITLE)
+    appendLine(addressText)
+    appendLine("Referencia: $OFFICIAL_ARRIVAL_REFERENCE")
+    append("Ver en Google Maps: $shareUrl")
+  }
+}
+
 private fun openGoogleMaps(context: Context, mapsLinkOrQuery: String, isNavigation: Boolean) {
   val trimmed = mapsLinkOrQuery.trim()
   val primaryUri = buildChurchGoogleMapsUri(trimmed, isNavigation)
+  val fallbackGeoUri = Uri.parse(DEFAULT_CHURCH_GEO_URI)
+  val fallbackWebUrl = buildChurchGoogleMapsWebFallbackUrl(trimmed, isNavigation)
 
-  val primaryIntent =
+  val mapsPackageIntent =
     Intent(Intent.ACTION_VIEW, primaryUri).apply {
       setPackage("com.google.android.apps.maps")
     }
-  val fallbackWebUrl = buildChurchGoogleMapsWebFallbackUrl(trimmed, isNavigation)
-  val fallbackIntent = Intent(Intent.ACTION_VIEW, Uri.parse(fallbackWebUrl))
+  val genericPrimaryIntent = Intent(Intent.ACTION_VIEW, primaryUri)
+  val geoBackupIntent = Intent(Intent.ACTION_VIEW, fallbackGeoUri)
+  val webFallbackIntent = Intent(Intent.ACTION_VIEW, Uri.parse(fallbackWebUrl))
 
   runCatching {
-    if (primaryIntent.resolveActivity(context.packageManager) != null) {
-      context.startActivity(primaryIntent)
-    } else {
-      context.startActivity(fallbackIntent)
+    when {
+      mapsPackageIntent.resolveActivity(context.packageManager) != null ->
+        context.startActivity(mapsPackageIntent)
+      genericPrimaryIntent.resolveActivity(context.packageManager) != null ->
+        context.startActivity(genericPrimaryIntent)
+      geoBackupIntent.resolveActivity(context.packageManager) != null ->
+        context.startActivity(geoBackupIntent)
+      else ->
+        context.startActivity(webFallbackIntent)
     }
   }.onFailure {
-    runCatching { context.startActivity(fallbackIntent) }
+    runCatching { context.startActivity(webFallbackIntent) }
+  }
+}
+
+private fun shareLocationViaWhatsApp(
+  context: Context,
+  addressText: String,
+  mapsLinkOrQuery: String,
+) {
+  val message = buildWhatsAppLocationShareText(addressText, mapsLinkOrQuery)
+  val whatsAppIntent =
+    Intent(Intent.ACTION_SEND).apply {
+      type = "text/plain"
+      putExtra(Intent.EXTRA_TEXT, message)
+      setPackage("com.whatsapp")
+    }
+  val whatsAppBusinessIntent =
+    Intent(Intent.ACTION_SEND).apply {
+      type = "text/plain"
+      putExtra(Intent.EXTRA_TEXT, message)
+      setPackage("com.whatsapp.w4b")
+    }
+  val chooserIntent =
+    Intent.createChooser(
+      Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_TEXT, message)
+      },
+      "Compartir ubicación de Mila Toluca",
+    )
+
+  runCatching {
+    when {
+      whatsAppIntent.resolveActivity(context.packageManager) != null ->
+        context.startActivity(whatsAppIntent)
+      whatsAppBusinessIntent.resolveActivity(context.packageManager) != null ->
+        context.startActivity(whatsAppBusinessIntent)
+      else ->
+        context.startActivity(chooserIntent)
+    }
+  }.onFailure {
+    runCatching { context.startActivity(chooserIntent) }
   }
 }

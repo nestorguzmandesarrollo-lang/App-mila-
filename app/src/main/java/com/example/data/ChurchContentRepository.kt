@@ -184,11 +184,18 @@ class ChurchContentRepository(
   private fun decodeLocation(raw: String): LocationConfig? =
     runCatching {
       val obj = JSONObject(raw)
+      val savedAddress = obj.optString("addressLine", ChurchData.ADDRESS_DISPLAY)
+      val savedQuery = obj.optString("mapsLinkOrQuery", ChurchData.MAPS_QUERY)
+      if (savedAddress.contains("Independencia No. 76", ignoreCase = true) ||
+        savedQuery.contains("Independencia 76", ignoreCase = true)
+      ) {
+        return@runCatching LocationConfig()
+      }
       LocationConfig(
-        addressLine = obj.optString("addressLine", ChurchData.ADDRESS_DISPLAY),
+        addressLine = savedAddress,
         neighborhood = obj.optString("neighborhood", ChurchData.NEIGHBORHOOD_DISPLAY),
-        cityState = obj.optString("cityState", "Toluca, Estado de México"),
-        mapsLinkOrQuery = obj.optString("mapsLinkOrQuery", ChurchData.MAPS_QUERY),
+        cityState = obj.optString("cityState", ChurchData.CITY_STATE_DISPLAY),
+        mapsLinkOrQuery = savedQuery,
       )
     }.getOrNull()
 }

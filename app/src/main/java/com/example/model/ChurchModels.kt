@@ -96,7 +96,7 @@ data class FeaturedEventConfig(
 data class LocationConfig(
   val addressLine: String = ChurchData.ADDRESS_DISPLAY,
   val neighborhood: String = ChurchData.NEIGHBORHOOD_DISPLAY,
-  val cityState: String = "C.P. 50010, Toluca, Estado de México",
+  val cityState: String = ChurchData.CITY_STATE_DISPLAY,
   val mapsLinkOrQuery: String = ChurchData.MAPS_QUERY,
 ) {
   val fullAddress: String
@@ -124,12 +124,13 @@ data class CasaDePazItem(
 
 object ChurchData {
   const val ADMIN_DEFAULT_PIN = "2026"
-  const val ADDRESS_DISPLAY = "Calle Independencia No. 76"
-  const val NEIGHBORHOOD_DISPLAY = "San Lorenzo Tepaltitlán"
+  const val ADDRESS_DISPLAY = "Calle Independencia Nte. 70"
+  const val NEIGHBORHOOD_DISPLAY = "Delegación San Lorenzo Tepaltitlán I"
+  const val CITY_STATE_DISPLAY = "C.P. 50010, Toluca, Méx."
   const val FULL_ADDRESS =
-    "Calle Independencia No. 76, San Lorenzo Tepaltitlán, C.P. 50010, Toluca, Estado de México"
+    "Calle Independencia Nte. 70, Delegación San Lorenzo Tepaltitlán I, C.P. 50010, Toluca, Méx."
   const val MAPS_QUERY =
-    "Calle Independencia 76, San Lorenzo Tepaltitlan, 50010 Toluca, Mexico"
+    "Iglesia Cristiana Lazos de Amor | Mila Toluca"
 
   const val MISSION_TEXT =
     "Llevar el mensaje de amor, paz y esperanza a cada familia de San Lorenzo Tepaltitlán y sus alrededores, formando discípulos firmes en la fe a través de la Palabra, la oración y el servicio comunitario."

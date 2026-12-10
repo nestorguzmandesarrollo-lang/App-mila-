@@ -192,14 +192,14 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `location maps uri builder targets Mila Toluca geo uri and navigation`() {
+  fun `location maps uri builder targets Mila Toluca geo uri navigation and whatsapp share`() {
     val defaultViewUri =
       com.example.ui.screens.buildChurchGoogleMapsUri(
-        mapsLinkOrQuery = "Calle Independencia 76, San Lorenzo Tepaltitlan, 50010 Toluca, Mexico",
+        mapsLinkOrQuery = "Iglesia Cristiana Lazos de Amor | Mila Toluca",
         isNavigation = false,
       )
     assertEquals(
-      "geo:0,0?q=Calle+Independencia+76,+San+Lorenzo+Tepaltitlan,+50010+Toluca,+Mexico",
+      "geo:0,0?q=Iglesia+Cristiana+Lazos+de+Amor+%7C+Mila+Toluca",
       defaultViewUri.toString(),
     )
 
@@ -209,26 +209,36 @@ class ExampleRobolectricTest {
         isNavigation = true,
       )
     assertEquals(
-      "google.navigation:q=Calle+Independencia+76,+San+Lorenzo+Tepaltitlan,+50010+Toluca,+Mexico",
+      "google.navigation:q=Iglesia+Cristiana+Lazos+de+Amor+%7C+Mila+Toluca",
       defaultNavUri.toString(),
     )
 
     val webSearchUrl =
       com.example.ui.screens.buildChurchGoogleMapsWebFallbackUrl(
-        mapsLinkOrQuery = "Calle Independencia 76, San Lorenzo Tepaltitlan, Toluca",
+        mapsLinkOrQuery = "Calle Independencia Nte. 70, Delegación San Lorenzo Tepaltitlán I",
         isNavigation = false,
       )
     assertEquals(
-      "https://www.google.com/maps/search/?api=1&query=Calle+Independencia+76,+San+Lorenzo+Tepaltitlan,+50010+Toluca,+Mexico",
+      "https://www.google.com/maps/search/?api=1&query=Iglesia+Cristiana+Lazos+de+Amor+%7C+Mila+Toluca",
       webSearchUrl,
     )
 
-    val customUrlUri =
+    val cidUrlUri =
       com.example.ui.screens.buildChurchGoogleMapsUri(
-        mapsLinkOrQuery = "https://maps.google.com/?q=19.290100,-99.655200",
+        mapsLinkOrQuery = "https://maps.google.com/?cid=1234567890",
         isNavigation = false,
       )
-    assertEquals("https://maps.google.com/?q=19.290100,-99.655200", customUrlUri.toString())
+    assertEquals("https://maps.google.com/?cid=1234567890", cidUrlUri.toString())
+
+    val shareText =
+      com.example.ui.screens.buildWhatsAppLocationShareText(
+        addressText = com.example.ui.screens.OFFICIAL_CHURCH_ADDRESS,
+        mapsLinkOrQuery = "",
+      )
+    assertTrue(shareText.contains("Iglesia Cristiana Lazos de Amor | Mila Toluca"))
+    assertTrue(shareText.contains("Calle Independencia Nte. 70"))
+    assertTrue(shareText.contains("A 180m de Vía José López Portillo"))
+    assertTrue(shareText.contains("https://www.google.com/maps/search/"))
   }
 
   @Test
