@@ -17,7 +17,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -111,66 +111,164 @@ fun PastoralChatScreen(
 
   Scaffold(
     containerColor = MaterialTheme.colorScheme.background,
-    contentWindowInsets = WindowInsets.statusBars,
+    contentWindowInsets = WindowInsets(0, 0, 0, 0),
     topBar = {
-      TopAppBar(
-        title = {
-          Column {
-            Text(
-              text = "Consejería Pastoral",
-              style = MaterialTheme.typography.titleLarge,
-              color = MaterialTheme.colorScheme.onSurface,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-              text = "Chat privado 1 a 1 • Equipo Pastoral Mila",
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.primary,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-          }
-        },
-        navigationIcon = {
-          IconButton(
-            onClick = onBack,
-            modifier = Modifier.testTag("pastoral_chat_back"),
+      Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surface,
+        shadowElevation = 1.dp,
+      ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+          TopAppBar(
+            modifier = Modifier.statusBarsPadding(),
+            windowInsets = WindowInsets(0, 0, 0, 0),
+            title = {
+              Column {
+                Text(
+                  text = "Consejería Pastoral",
+                  style = MaterialTheme.typography.titleLarge,
+                  color = MaterialTheme.colorScheme.onSurface,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                  text = "Chat privado 1 a 1 • Equipo Pastoral Mila",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.primary,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+            },
+            navigationIcon = {
+              IconButton(
+                onClick = onBack,
+                modifier = Modifier.testTag("pastoral_chat_back"),
+              ) {
+                Icon(
+                  imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                  contentDescription = "Volver",
+                  tint = MaterialTheme.colorScheme.primary,
+                )
+              }
+            },
+            actions = {
+              TextButton(
+                onClick = { showNameDialog = true },
+                modifier = Modifier.testTag("pastoral_chat_edit_name"),
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.Edit,
+                  contentDescription = "Editar tu nombre",
+                  tint = MaterialTheme.colorScheme.primary,
+                  modifier = Modifier.size(16.dp),
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                  text = "Mi nombre",
+                  style = MaterialTheme.typography.labelMedium,
+                  color = MaterialTheme.colorScheme.primary,
+                  fontWeight = FontWeight.SemiBold,
+                  maxLines = 1,
+                  softWrap = false,
+                )
+              }
+            },
+            colors =
+              TopAppBarDefaults.topAppBarColors(
+                containerColor = MaterialTheme.colorScheme.surface,
+              ),
+          )
+          HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+        }
+      }
+    },
+    bottomBar = {
+      if (isSignedInWithGoogle) {
+        // Barra inferior de escritura siempre visible y protegida por navigationBarsPadding + imePadding
+        Surface(
+          modifier = Modifier.fillMaxWidth(),
+          color = MaterialTheme.colorScheme.surface,
+          tonalElevation = 2.dp,
+        ) {
+          Box(
+            modifier = Modifier.fillMaxWidth().navigationBarsPadding().imePadding(),
+            contentAlignment = Alignment.Center,
           ) {
-            Icon(
-              imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-              contentDescription = "Volver",
-              tint = MaterialTheme.colorScheme.primary,
-            )
+            Column(modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth()) {
+              HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+              Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                OutlinedTextField(
+                  value = draftText,
+                  onValueChange = {
+                    if (it.length <= PastoralChatRepository.MAX_MESSAGE_LENGTH) {
+                      draftText = it
+                      localError = null
+                    }
+                  },
+                  placeholder = { Text("Escribe tu mensaje al equipo pastoral...") },
+                  minLines = 1,
+                  maxLines = 4,
+                  shape = RoundedCornerShape(18.dp),
+                  colors =
+                    OutlinedTextFieldDefaults.colors(
+                      focusedContainerColor = MaterialTheme.colorScheme.background,
+                      unfocusedContainerColor = MaterialTheme.colorScheme.background,
+                      focusedBorderColor = MaterialTheme.colorScheme.primary,
+                      unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+                    ),
+                  modifier = Modifier.weight(1f).testTag("pastoral_chat_input"),
+                )
+
+                val canSend = draftText.trim().isNotEmpty() && !isSending
+                Surface(
+                  modifier = Modifier.size(50.dp),
+                  shape = CircleShape,
+                  color =
+                    if (canSend) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
+                ) {
+                  IconButton(
+                    onClick = {
+                      val toSend = draftText.trim()
+                      if (toSend.isEmpty()) return@IconButton
+                      localError = null
+                      onSendMessage(toSend) { ok, errMsg ->
+                        if (ok) {
+                          draftText = ""
+                        } else {
+                          localError = errMsg
+                        }
+                      }
+                    },
+                    enabled = canSend,
+                    modifier = Modifier.testTag("pastoral_chat_send_button"),
+                  ) {
+                    if (isSending) {
+                      CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        strokeWidth = 2.dp,
+                      )
+                    } else {
+                      Icon(
+                        imageVector = Icons.AutoMirrored.Filled.Send,
+                        contentDescription = "Enviar mensaje",
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(20.dp),
+                      )
+                    }
+                  }
+                }
+              }
+            }
           }
-        },
-        actions = {
-          TextButton(
-            onClick = { showNameDialog = true },
-            modifier = Modifier.testTag("pastoral_chat_edit_name"),
-          ) {
-            Icon(
-              imageVector = Icons.Filled.Edit,
-              contentDescription = "Editar tu nombre",
-              tint = MaterialTheme.colorScheme.primary,
-              modifier = Modifier.size(16.dp),
-            )
-            Spacer(modifier = Modifier.width(4.dp))
-            Text(
-              text = "Mi nombre",
-              style = MaterialTheme.typography.labelMedium,
-              color = MaterialTheme.colorScheme.primary,
-              fontWeight = FontWeight.SemiBold,
-              maxLines = 1,
-              softWrap = false,
-            )
-          }
-        },
-        colors =
-          TopAppBarDefaults.topAppBarColors(
-            containerColor = MaterialTheme.colorScheme.surface,
-          ),
-      )
+        }
+      }
     },
   ) { innerPadding ->
     Box(
@@ -181,8 +279,9 @@ fun PastoralChatScreen(
         modifier =
           Modifier.widthIn(max = 680.dp)
             .fillMaxSize()
-            .imePadding()
-            .navigationBarsPadding(),
+            .let { mod ->
+              if (!isSignedInWithGoogle) mod.navigationBarsPadding() else mod
+            },
       ) {
         // Cinta informativa de privacidad y nombre visible
         Surface(
@@ -335,7 +434,13 @@ fun PastoralChatScreen(
             }
           }
 
-          val activeError = localError ?: chatError
+          val activeError =
+            (localError ?: chatError)?.takeUnless { err ->
+              val lower = err.lowercase()
+              lower.contains("offline") ||
+                lower.contains("failed to get document") ||
+                lower.contains("unavailable")
+            }
           if (activeError != null) {
             Surface(
               modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
@@ -370,85 +475,6 @@ fun PastoralChatScreen(
             } else {
               items(items = messages, key = { it.id }) { msg ->
                 PastoralChatBubble(message = msg)
-              }
-            }
-          }
-
-          // Barra inferior de escritura protegida por imePadding()
-          Surface(
-            modifier = Modifier.fillMaxWidth(),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 2.dp,
-          ) {
-            Column {
-              HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-              Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-              ) {
-                OutlinedTextField(
-                  value = draftText,
-                  onValueChange = {
-                    if (it.length <= PastoralChatRepository.MAX_MESSAGE_LENGTH) {
-                      draftText = it
-                      localError = null
-                    }
-                  },
-                  placeholder = { Text("Escribe tu mensaje al equipo pastoral...") },
-                  minLines = 1,
-                  maxLines = 4,
-                  shape = RoundedCornerShape(18.dp),
-                  colors =
-                    OutlinedTextFieldDefaults.colors(
-                      focusedContainerColor = MaterialTheme.colorScheme.background,
-                      unfocusedContainerColor = MaterialTheme.colorScheme.background,
-                      focusedBorderColor = MaterialTheme.colorScheme.primary,
-                      unfocusedBorderColor = MaterialTheme.colorScheme.outline,
-                    ),
-                  modifier = Modifier.weight(1f).testTag("pastoral_chat_input"),
-                )
-
-                val canSend = draftText.trim().isNotEmpty() && !isSending
-                Surface(
-                  modifier = Modifier.size(50.dp),
-                  shape = CircleShape,
-                  color =
-                    if (canSend) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
-                ) {
-                  IconButton(
-                    onClick = {
-                      val toSend = draftText.trim()
-                      if (toSend.isEmpty()) return@IconButton
-                      localError = null
-                      onSendMessage(toSend) { ok, errMsg ->
-                        if (ok) {
-                          draftText = ""
-                        } else {
-                          localError = errMsg
-                        }
-                      }
-                    },
-                    enabled = canSend,
-                    modifier = Modifier.testTag("pastoral_chat_send_button"),
-                  ) {
-                    if (isSending) {
-                      CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        strokeWidth = 2.dp,
-                      )
-                    } else {
-                      Icon(
-                        imageVector = Icons.AutoMirrored.Filled.Send,
-                        contentDescription = "Enviar mensaje",
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(20.dp),
-                      )
-                    }
-                  }
-                }
               }
             }
           }

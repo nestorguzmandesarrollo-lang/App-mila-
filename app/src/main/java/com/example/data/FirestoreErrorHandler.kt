@@ -16,6 +16,25 @@ enum class OperationType(val value: String) {
   WRITE("write"),
 }
 
+fun isFirestoreOfflineOrTransientError(exception: Throwable): Boolean {
+  val causes = generateSequence(exception) { it.cause }.toList()
+  val firestoreError = causes.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+  if (firestoreError != null &&
+    (firestoreError.code == FirebaseFirestoreException.Code.UNAVAILABLE ||
+      firestoreError.code == FirebaseFirestoreException.Code.DEADLINE_EXCEEDED)
+  ) {
+    return true
+  }
+  return causes.any { cause ->
+    val msg = cause.message.orEmpty().lowercase()
+    msg.contains("client is offline") ||
+      msg.contains("failed to get document") ||
+      msg.contains("unavailable") ||
+      msg.contains("unable to resolve host") ||
+      msg.contains("offline")
+  }
+}
+
 fun handleFirestoreError(
   exception: Throwable,
   operationType: OperationType,

@@ -13,6 +13,7 @@ import com.example.data.EventRepository
 import com.example.data.PastoralChatRepository
 import com.example.data.SermonRepository
 import com.example.data.UpdateCheckResult
+import com.example.data.isFirestoreOfflineOrTransientError
 import com.example.model.AdminConfigData
 import com.example.model.AdminSessionState
 import com.example.model.AppDestination
@@ -377,12 +378,15 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
                       .catch { error ->
                         val firestoreError = unwrapFirestoreException(error)
                         if (firestoreError == null && error is CancellationException) throw error
-                        _uiState.update {
-                          it.copy(
-                            pastoralChatError =
-                              (firestoreError ?: error).localizedMessage
-                                ?: "No se pudo conectar el chat pastoral."
-                          )
+                        val rootError = firestoreError ?: error
+                        if (!isFirestoreOfflineOrTransientError(rootError)) {
+                          _uiState.update {
+                            it.copy(
+                              pastoralChatError =
+                                rootError.localizedMessage
+                                  ?: "No se pudo conectar el chat pastoral."
+                            )
+                          }
                         }
                       }
                       .collect { thread ->
@@ -404,12 +408,15 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
                       .catch { error ->
                         val firestoreError = unwrapFirestoreException(error)
                         if (firestoreError == null && error is CancellationException) throw error
-                        emit(
-                          ChatMessagesSyncEvent.Error(
-                            (firestoreError ?: error).localizedMessage
-                              ?: "No se pudieron cargar los mensajes."
+                        val rootError = firestoreError ?: error
+                        if (!isFirestoreOfflineOrTransientError(rootError)) {
+                          emit(
+                            ChatMessagesSyncEvent.Error(
+                              rootError.localizedMessage
+                                ?: "No se pudieron cargar los mensajes."
+                            )
                           )
-                        )
+                        }
                       }
                       .collect { event ->
                         when (event) {
@@ -454,11 +461,13 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
                       val firestoreError = unwrapFirestoreException(error)
                       if (firestoreError == null && error is CancellationException) throw error
                       val rootError = firestoreError ?: error
-                      emit(
-                        ComunicadoSyncEvent.Error(
-                          rootError.localizedMessage ?: "No se pudo sincronizar con la nube"
+                      if (!isFirestoreOfflineOrTransientError(rootError)) {
+                        emit(
+                          ComunicadoSyncEvent.Error(
+                            rootError.localizedMessage ?: "No se pudo sincronizar con la nube"
+                          )
                         )
-                      )
+                      }
                     }
                     .collect { event ->
                       when (event) {
@@ -493,11 +502,13 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
                       val firestoreError = unwrapFirestoreException(error)
                       if (firestoreError == null && error is CancellationException) throw error
                       val rootError = firestoreError ?: error
-                      emit(
-                        SermonsSyncEvent.Error(
-                          rootError.localizedMessage ?: "No se pudieron sincronizar las prédicas"
+                      if (!isFirestoreOfflineOrTransientError(rootError)) {
+                        emit(
+                          SermonsSyncEvent.Error(
+                            rootError.localizedMessage ?: "No se pudieron sincronizar las prédicas"
+                          )
                         )
-                      )
+                      }
                     }
                     .collect { event ->
                       when (event) {
@@ -532,11 +543,13 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
                       val firestoreError = unwrapFirestoreException(error)
                       if (firestoreError == null && error is CancellationException) throw error
                       val rootError = firestoreError ?: error
-                      emit(
-                        EventsSyncEvent.Error(
-                          rootError.localizedMessage ?: "No se pudieron sincronizar los eventos"
+                      if (!isFirestoreOfflineOrTransientError(rootError)) {
+                        emit(
+                          EventsSyncEvent.Error(
+                            rootError.localizedMessage ?: "No se pudieron sincronizar los eventos"
+                          )
                         )
-                      )
+                      }
                     }
                     .collect { event ->
                       when (event) {
@@ -624,15 +637,17 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
             val firestoreError = unwrapFirestoreException(error)
             if (firestoreError == null && error is CancellationException) throw error
             val rootError = firestoreError ?: error
-            val msg =
-              if (rootError is FirebaseFirestoreException &&
-                rootError.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
-              ) {
-                "Conecta un correo autorizado en Firebase para abrir la bandeja de consejería."
-              } else {
-                rootError.localizedMessage ?: "Sin conexión a la bandeja de consejería."
-              }
-            emit(AdminChatsSyncEvent.Error(msg))
+            if (!isFirestoreOfflineOrTransientError(rootError)) {
+              val msg =
+                if (rootError is FirebaseFirestoreException &&
+                  rootError.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
+                ) {
+                  "Conecta un correo autorizado en Firebase para abrir la bandeja de consejería."
+                } else {
+                  rootError.localizedMessage ?: "Sin conexión a la bandeja de consejería."
+                }
+              emit(AdminChatsSyncEvent.Error(msg))
+            }
           }
           .collect { event ->
             when (event) {
@@ -918,9 +933,14 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
           onResult(true, "Mensaje enviado.")
         },
         onFailure = { err ->
-          val msg = err.localizedMessage ?: "No se pudo enviar tu mensaje."
-          _uiState.update { it.copy(isSendingChatMessage = false, pastoralChatError = msg) }
-          onResult(false, msg)
+          if (isFirestoreOfflineOrTransientError(err)) {
+            _uiState.update { it.copy(isSendingChatMessage = false, pastoralChatError = null) }
+            onResult(true, "Mensaje enviado.")
+          } else {
+            val msg = err.localizedMessage ?: "No se pudo enviar tu mensaje."
+            _uiState.update { it.copy(isSendingChatMessage = false, pastoralChatError = msg) }
+            onResult(false, msg)
+          }
         },
       )
     }
@@ -948,11 +968,14 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
           .catch { error ->
             val firestoreError = unwrapFirestoreException(error)
             if (firestoreError == null && error is CancellationException) throw error
-            _uiState.update {
-              it.copy(
-                adminChatsError =
-                  (firestoreError ?: error).localizedMessage ?: "No se pudieron cargar los mensajes."
-              )
+            val rootError = firestoreError ?: error
+            if (!isFirestoreOfflineOrTransientError(rootError)) {
+              _uiState.update {
+                it.copy(
+                  adminChatsError =
+                    rootError.localizedMessage ?: "No se pudieron cargar los mensajes."
+                )
+              }
             }
           }
           .collect { msgs ->

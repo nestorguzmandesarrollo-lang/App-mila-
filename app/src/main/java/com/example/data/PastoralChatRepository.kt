@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 
 private val Context.pastoralChatDataStore: DataStore<Preferences> by
   preferencesDataStore(name = "mila_pastoral_chat_prefs")
@@ -154,6 +155,9 @@ class PastoralChatRepository(
     val registration =
       docRef.addSnapshotListener { snapshot, error ->
         if (error != null) {
+          if (isFirestoreOfflineOrTransientError(error)) {
+            return@addSnapshotListener
+          }
           if (firebaseAuth.currentUser?.uid == uid) {
             handleFirestoreError(error, OperationType.GET, "$COLLECTION_CHATS/$chatId")
           }
@@ -188,6 +192,9 @@ class PastoralChatRepository(
     val registration =
       query.addSnapshotListener { snapshot, error ->
         if (error != null) {
+          if (isFirestoreOfflineOrTransientError(error)) {
+            return@addSnapshotListener
+          }
           if (firebaseAuth.currentUser?.uid == uid) {
             handleFirestoreError(
               error,
@@ -227,6 +234,9 @@ class PastoralChatRepository(
     val registration =
       query.addSnapshotListener { snapshot, error ->
         if (error != null) {
+          if (isFirestoreOfflineOrTransientError(error)) {
+            return@addSnapshotListener
+          }
           if (firebaseAuth.currentUser?.uid == uid) {
             handleFirestoreError(error, OperationType.LIST, COLLECTION_CHATS)
           }
@@ -265,6 +275,9 @@ class PastoralChatRepository(
     val registration =
       query.addSnapshotListener { snapshot, error ->
         if (error != null) {
+          if (isFirestoreOfflineOrTransientError(error)) {
+            return@addSnapshotListener
+          }
           if (firebaseAuth.currentUser?.uid == uid) {
             handleFirestoreError(
               error,
@@ -313,12 +326,7 @@ class PastoralChatRepository(
       val messageRef = threadRef.collection(SUBCOLLECTION_MENSAJES).document(messageId)
       val preview = cleanText.take(MAX_PREVIEW_LENGTH)
 
-      val shouldCreate =
-        if (threadExists) {
-          false
-        } else {
-          !threadRef.get().await().exists()
-        }
+      val shouldCreate = !threadExists
 
       val batch = firestore.batch()
       if (shouldCreate) {
@@ -357,14 +365,27 @@ class PastoralChatRepository(
           "timestamp" to FieldValue.serverTimestamp(),
         )
       batch.set(messageRef, messagePayload)
-      batch.commit().await()
+
+      // Con PersistentCacheSettings, commit() escribe de inmediato en caché local y sincroniza
+      // automáticamente en segundo plano aunque el cliente esté sincronizando o sin conexión.
+      val commitTask = batch.commit()
+      commitTask.addOnFailureListener { err ->
+        if (!isFirestoreOfflineOrTransientError(err)) {
+          handleFirestoreError(err, OperationType.WRITE, docPath)
+        }
+      }
+      withTimeoutOrNull(1800L) { commitTask.await() }
 
       Result.success(Unit)
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
-      handleFirestoreError(e, OperationType.WRITE, docPath)
-      Result.failure(e)
+      if (isFirestoreOfflineOrTransientError(e)) {
+        Result.success(Unit)
+      } else {
+        handleFirestoreError(e, OperationType.WRITE, docPath)
+        Result.failure(e)
+      }
     }
   }
 
@@ -415,14 +436,24 @@ class PastoralChatRepository(
           "archivado" to false,
         ),
       )
-      batch.commit().await()
+      val commitTask = batch.commit()
+      commitTask.addOnFailureListener { err ->
+        if (!isFirestoreOfflineOrTransientError(err)) {
+          handleFirestoreError(err, OperationType.WRITE, docPath)
+        }
+      }
+      withTimeoutOrNull(1800L) { commitTask.await() }
 
       Result.success(Unit)
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
-      handleFirestoreError(e, OperationType.WRITE, docPath)
-      Result.failure(e)
+      if (isFirestoreOfflineOrTransientError(e)) {
+        Result.success(Unit)
+      } else {
+        handleFirestoreError(e, OperationType.WRITE, docPath)
+        Result.failure(e)
+      }
     }
   }
 
@@ -432,22 +463,27 @@ class PastoralChatRepository(
       if (chatId.isBlank()) return Result.success(Unit)
       val firestore = db ?: return Result.success(Unit)
       if (auth?.currentUser?.uid.isNullOrBlank()) return Result.success(Unit)
-      firestore
-        .collection(COLLECTION_CHATS)
-        .document(chatId)
-        .update(
-          mapOf(
-            "no_leido_admin" to false,
-            "fecha_actualizacion" to FieldValue.serverTimestamp(),
+      val task =
+        firestore
+          .collection(COLLECTION_CHATS)
+          .document(chatId)
+          .update(
+            mapOf(
+              "no_leido_admin" to false,
+              "fecha_actualizacion" to FieldValue.serverTimestamp(),
+            )
           )
-        )
-        .await()
+      withTimeoutOrNull(1500L) { task.await() }
       Result.success(Unit)
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
-      handleFirestoreError(e, OperationType.UPDATE, docPath)
-      Result.failure(e)
+      if (isFirestoreOfflineOrTransientError(e)) {
+        Result.success(Unit)
+      } else {
+        handleFirestoreError(e, OperationType.UPDATE, docPath)
+        Result.failure(e)
+      }
     }
   }
 
@@ -457,22 +493,27 @@ class PastoralChatRepository(
       if (chatId.isBlank()) return Result.success(Unit)
       val firestore = db ?: return Result.success(Unit)
       if (auth?.currentUser?.uid.isNullOrBlank()) return Result.success(Unit)
-      firestore
-        .collection(COLLECTION_CHATS)
-        .document(chatId)
-        .update(
-          mapOf(
-            "no_leido_congregante" to false,
-            "fecha_actualizacion" to FieldValue.serverTimestamp(),
+      val task =
+        firestore
+          .collection(COLLECTION_CHATS)
+          .document(chatId)
+          .update(
+            mapOf(
+              "no_leido_congregante" to false,
+              "fecha_actualizacion" to FieldValue.serverTimestamp(),
+            )
           )
-        )
-        .await()
+      withTimeoutOrNull(1500L) { task.await() }
       Result.success(Unit)
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
-      handleFirestoreError(e, OperationType.UPDATE, docPath)
-      Result.failure(e)
+      if (isFirestoreOfflineOrTransientError(e)) {
+        Result.success(Unit)
+      } else {
+        handleFirestoreError(e, OperationType.UPDATE, docPath)
+        Result.failure(e)
+      }
     }
   }
 
@@ -483,23 +524,28 @@ class PastoralChatRepository(
       val firestore = db ?: error("Firebase no está disponible en esta compilación.")
       auth?.currentUser?.uid ?: error("Conecta tu cuenta Google pastoral.")
 
-      firestore
-        .collection(COLLECTION_CHATS)
-        .document(chatId)
-        .update(
-          mapOf(
-            "archivado" to archived,
-            "no_leido_admin" to false,
-            "fecha_actualizacion" to FieldValue.serverTimestamp(),
+      val task =
+        firestore
+          .collection(COLLECTION_CHATS)
+          .document(chatId)
+          .update(
+            mapOf(
+              "archivado" to archived,
+              "no_leido_admin" to false,
+              "fecha_actualizacion" to FieldValue.serverTimestamp(),
+            )
           )
-        )
-        .await()
+      withTimeoutOrNull(1800L) { task.await() }
       Result.success(Unit)
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
-      handleFirestoreError(e, OperationType.UPDATE, docPath)
-      Result.failure(e)
+      if (isFirestoreOfflineOrTransientError(e)) {
+        Result.success(Unit)
+      } else {
+        handleFirestoreError(e, OperationType.UPDATE, docPath)
+        Result.failure(e)
+      }
     }
   }
 

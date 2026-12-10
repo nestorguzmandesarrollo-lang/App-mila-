@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -70,6 +71,9 @@ class EventRepository(
     val registration =
       query.addSnapshotListener { snapshot, error ->
         if (error != null) {
+          if (isFirestoreOfflineOrTransientError(error)) {
+            return@addSnapshotListener
+          }
           if (firebaseAuth.currentUser?.uid == uid) {
             handleFirestoreError(error, OperationType.LIST, COLLECTION_EVENTOS)
           }
@@ -169,7 +173,13 @@ class EventRepository(
           "updatedAt" to FieldValue.serverTimestamp(),
         )
 
-      firestore.collection(COLLECTION_EVENTOS).document(eventoId).set(payload).await()
+      val setTask = firestore.collection(COLLECTION_EVENTOS).document(eventoId).set(payload)
+      setTask.addOnFailureListener { err ->
+        if (!isFirestoreOfflineOrTransientError(err)) {
+          handleFirestoreError(err, OperationType.WRITE, docPath)
+        }
+      }
+      withTimeoutOrNull(2000L) { setTask.await() }
 
       val created =
         ChurchEventItem(
@@ -203,15 +213,25 @@ class EventRepository(
       auth?.currentUser?.uid
         ?: error("Conecta tu cuenta Google autorizada para eliminar el evento.")
 
-      firestore.collection(COLLECTION_EVENTOS).document(eventoId).delete().await()
+      val delTask = firestore.collection(COLLECTION_EVENTOS).document(eventoId).delete()
+      delTask.addOnFailureListener { err ->
+        if (!isFirestoreOfflineOrTransientError(err)) {
+          handleFirestoreError(err, OperationType.DELETE, docPath)
+        }
+      }
+      withTimeoutOrNull(2000L) { delTask.await() }
       val updatedLocal = observeLocalEvents().first().filterNot { it.id == eventoId }
       saveLocalEvents(updatedLocal)
       Result.success(Unit)
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
-      handleFirestoreError(e, OperationType.DELETE, docPath)
-      Result.failure(e)
+      if (isFirestoreOfflineOrTransientError(e)) {
+        Result.success(Unit)
+      } else {
+        handleFirestoreError(e, OperationType.DELETE, docPath)
+        Result.failure(e)
+      }
     }
   }
 

@@ -19,6 +19,9 @@ import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreSettings
+import com.google.firebase.firestore.PersistentCacheSettings
+import com.google.firebase.firestore.Source
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -26,6 +29,7 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 
 private val Context.comunicadoDataStore: DataStore<Preferences> by
   preferencesDataStore(name = "avisos_comunicado_store")
@@ -87,6 +91,9 @@ class ComunicadoRepository(
     val registration =
       docRef.addSnapshotListener { snapshot, error ->
         if (error != null) {
+          if (isFirestoreOfflineOrTransientError(error)) {
+            return@addSnapshotListener
+          }
           if (firebaseAuth.currentUser?.uid == uid) {
             handleFirestoreError(error, OperationType.GET, docRef.path)
           }
@@ -151,30 +158,38 @@ class ComunicadoRepository(
           ?: error("Inicia sesión con tu cuenta de administrador de Google para publicar.")
 
       val docRef = firestore.collection(COLLECTION_IGLESIA).document(DOC_COMUNICADO_PRINCIPAL)
-      val existingSnapshot = docRef.get().await()
+      val existsInCache =
+        runCatching { docRef.get(Source.CACHE).await().exists() }.getOrDefault(false)
 
-      if (!existingSnapshot.exists()) {
-        val createPayload =
-          mapOf(
-            "titulo" to cleanTitle,
-            "contenido" to cleanBody,
-            "autorNombre" to cleanAuthor,
-            "authorId" to uid,
-            "createdAt" to FieldValue.serverTimestamp(),
-            "updatedAt" to FieldValue.serverTimestamp(),
-          )
-        docRef.set(createPayload).await()
-      } else {
-        val updatePayload =
-          mapOf(
-            "titulo" to cleanTitle,
-            "contenido" to cleanBody,
-            "autorNombre" to cleanAuthor,
-            "authorId" to uid,
-            "updatedAt" to FieldValue.serverTimestamp(),
-          )
-        docRef.update(updatePayload).await()
+      val writeTask =
+        if (!existsInCache) {
+          val createPayload =
+            mapOf(
+              "titulo" to cleanTitle,
+              "contenido" to cleanBody,
+              "autorNombre" to cleanAuthor,
+              "authorId" to uid,
+              "createdAt" to FieldValue.serverTimestamp(),
+              "updatedAt" to FieldValue.serverTimestamp(),
+            )
+          docRef.set(createPayload)
+        } else {
+          val updatePayload =
+            mapOf(
+              "titulo" to cleanTitle,
+              "contenido" to cleanBody,
+              "autorNombre" to cleanAuthor,
+              "authorId" to uid,
+              "updatedAt" to FieldValue.serverTimestamp(),
+            )
+          docRef.update(updatePayload)
+        }
+      writeTask.addOnFailureListener { err ->
+        if (!isFirestoreOfflineOrTransientError(err)) {
+          handleFirestoreError(err, OperationType.WRITE, docPath)
+        }
       }
+      withTimeoutOrNull(2000L) { writeTask.await() }
 
       val published =
         ComunicadoUi(
@@ -211,6 +226,8 @@ class ComunicadoRepository(
     const val MAX_BODY_LENGTH = 10000
     const val MAX_AUTHOR_LENGTH = 120
 
+    @Volatile private var configuredFirestore: FirebaseFirestore? = null
+
     private fun ensureFirebaseInitialized(context: Context): Boolean =
       runCatching {
         if (FirebaseApp.getApps(context).isEmpty()) {
@@ -221,9 +238,19 @@ class ComunicadoRepository(
 
     fun resolveFirestore(context: Context): FirebaseFirestore? {
       if (!ensureFirebaseInitialized(context)) return null
+      configuredFirestore?.let { return it }
       return runCatching {
         val dbId = context.getString(R.string.firestore_database_id)
-        FirebaseFirestore.getInstance(dbId)
+        val instance = FirebaseFirestore.getInstance(dbId)
+        runCatching {
+          val settings =
+            FirebaseFirestoreSettings.Builder()
+              .setLocalCacheSettings(PersistentCacheSettings.newBuilder().build())
+              .build()
+          instance.firestoreSettings = settings
+        }
+        configuredFirestore = instance
+        instance
       }.getOrNull()
     }
 

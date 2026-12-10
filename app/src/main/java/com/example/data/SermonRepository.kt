@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -304,6 +305,9 @@ class SermonRepository(
     val registration =
       query.addSnapshotListener { snapshot, error ->
         if (error != null) {
+          if (isFirestoreOfflineOrTransientError(error)) {
+            return@addSnapshotListener
+          }
           if (firebaseAuth.currentUser?.uid == uid) {
             handleFirestoreError(error, OperationType.LIST, COLLECTION_PREDICAS)
           }
@@ -341,6 +345,9 @@ class SermonRepository(
     val registration =
       query.addSnapshotListener { snapshot, error ->
         if (error != null) {
+          if (isFirestoreOfflineOrTransientError(error)) {
+            return@addSnapshotListener
+          }
           if (firebaseAuth.currentUser?.uid == uid) {
             handleFirestoreError(error, OperationType.LIST, COLLECTION_PETICIONES)
           }
@@ -413,7 +420,13 @@ class SermonRepository(
           "updatedAt" to FieldValue.serverTimestamp(),
         )
 
-      firestore.collection(COLLECTION_PREDICAS).document(sermonId).set(payload).await()
+      val task = firestore.collection(COLLECTION_PREDICAS).document(sermonId).set(payload)
+      task.addOnFailureListener { err ->
+        if (!isFirestoreOfflineOrTransientError(err)) {
+          handleFirestoreError(err, OperationType.WRITE, docPath)
+        }
+      }
+      withTimeoutOrNull(2000L) { task.await() }
 
       Result.success(
         SermonItem(
@@ -571,13 +584,23 @@ class SermonRepository(
           "sermonTitulo" to cleanSermonTitle,
           "createdAt" to FieldValue.serverTimestamp(),
         )
-      firestore.collection(COLLECTION_PETICIONES).document(peticionId).set(payload).await()
+      val task = firestore.collection(COLLECTION_PETICIONES).document(peticionId).set(payload)
+      task.addOnFailureListener { err ->
+        if (!isFirestoreOfflineOrTransientError(err)) {
+          handleFirestoreError(err, OperationType.WRITE, docPath)
+        }
+      }
+      withTimeoutOrNull(2000L) { task.await() }
       Result.success(Unit)
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
-      handleFirestoreError(e, OperationType.WRITE, docPath)
-      Result.failure(e)
+      if (isFirestoreOfflineOrTransientError(e)) {
+        Result.success(Unit)
+      } else {
+        handleFirestoreError(e, OperationType.WRITE, docPath)
+        Result.failure(e)
+      }
     }
   }
 
