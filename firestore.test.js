@@ -370,3 +370,134 @@ test("Eventos: miembros autenticados pueden listar con filtro fecha_millis > 0 p
   await assertSucceeds(adminDb.collection("eventos").doc("evento_1").delete());
 });
 
+test("Consejería pastoral: aislamiento 1 a 1, congregante crea/envía mensajes, otro usuario es bloqueado y admin responde/archiva", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const memberDb = testEnv
+    .authenticatedContext(MEMBER_UID, { email: "miembro@example.com", email_verified: true })
+    .firestore();
+  const otherMemberDb = testEnv
+    .authenticatedContext("other_member_uid_003", { email: "otro@example.com", email_verified: true })
+    .firestore();
+  const adminDb = testEnv
+    .authenticatedContext(ADMIN_UID, { email: ADMIN_EMAIL, email_verified: true })
+    .firestore();
+
+  const chatId = "chat_dev_abc123";
+  const nowPast = new Date(Date.now() - 2000);
+
+  // No autenticado no puede leer ni escribir chats ni mensajes
+  await assertFails(unauthDb.collection("chats_pastorales").doc(chatId).get());
+  await assertFails(unauthDb.collection("chats_pastorales").get());
+
+  // Congregante puede escuchar su propio chat aún inexistente (get == null)
+  await assertSucceeds(memberDb.collection("chats_pastorales").doc(chatId).get());
+
+  // Congregante crea conversación y envía primer mensaje
+  await assertSucceeds(
+    memberDb.collection("chats_pastorales").doc(chatId).set({
+      chat_id: chatId,
+      ownerUid: MEMBER_UID,
+      nombre_congregante: "Ana Torres",
+      ultimo_mensaje: "Hola pastor, necesito consejo sobre mi familia.",
+      fecha_actualizacion: nowPast,
+      no_leido_admin: true,
+      no_leido_congregante: false,
+      archivado: false,
+      createdAt: nowPast,
+    })
+  );
+
+  await assertSucceeds(
+    memberDb.collection("chats_pastorales").doc(chatId).collection("mensajes").doc("msg_1").set({
+      ownerUid: MEMBER_UID,
+      texto: "Hola pastor, necesito consejo sobre mi familia.",
+      emisor: "congregante",
+      nombre_emisor: "Ana Torres",
+      timestamp: nowPast,
+    })
+  );
+
+  // Congregante no puede hacerse pasar por pastor
+  await assertFails(
+    memberDb.collection("chats_pastorales").doc(chatId).collection("mensajes").doc("msg_fake_pastor").set({
+      ownerUid: MEMBER_UID,
+      texto: "Falso mensaje pastoral",
+      emisor: "pastor",
+      nombre_emisor: "Equipo Pastoral Mila",
+      timestamp: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Congregante puede listar sus propios mensajes filtrando por ownerUid
+  await assertSucceeds(
+    memberDb
+      .collection("chats_pastorales")
+      .doc(chatId)
+      .collection("mensajes")
+      .where("ownerUid", "==", MEMBER_UID)
+      .get()
+  );
+
+  // Otro congregante NO puede leer el chat, ni listar chats, ni leer/escribir mensajes ajenos
+  await assertFails(otherMemberDb.collection("chats_pastorales").doc(chatId).get());
+  await assertFails(otherMemberDb.collection("chats_pastorales").get());
+  await assertFails(
+    otherMemberDb
+      .collection("chats_pastorales")
+      .doc(chatId)
+      .collection("mensajes")
+      .where("ownerUid", "==", MEMBER_UID)
+      .get()
+  );
+  await assertFails(
+    otherMemberDb.collection("chats_pastorales").doc(chatId).collection("mensajes").doc("msg_hijack").set({
+      ownerUid: MEMBER_UID,
+      texto: "Intento intruso",
+      emisor: "congregante",
+      nombre_emisor: "Intruso",
+      timestamp: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Admin lista bandeja de consejería, lee mensajes, responde como pastor y archiva conversación
+  await assertSucceeds(adminDb.collection("chats_pastorales").orderBy("fecha_actualizacion", "desc").get());
+  await assertSucceeds(
+    adminDb.collection("chats_pastorales").doc(chatId).collection("mensajes").orderBy("timestamp", "asc").get()
+  );
+
+  await assertSucceeds(
+    adminDb.collection("chats_pastorales").doc(chatId).collection("mensajes").doc("msg_2").set({
+      ownerUid: MEMBER_UID,
+      texto: "Hola Ana, con gusto oramos contigo y platicamos hoy.",
+      emisor: "pastor",
+      nombre_emisor: "Equipo Pastoral Mila",
+      timestamp: new Date(Date.now() - 1000),
+    })
+  );
+
+  await assertSucceeds(
+    adminDb.collection("chats_pastorales").doc(chatId).update({
+      ultimo_mensaje: "Hola Ana, con gusto oramos contigo y platicamos hoy.",
+      fecha_actualizacion: new Date(Date.now() - 1000),
+      no_leido_admin: false,
+      no_leido_congregante: true,
+    })
+  );
+
+  await assertSucceeds(
+    adminDb.collection("chats_pastorales").doc(chatId).update({
+      archivado: true,
+      no_leido_admin: false,
+      fecha_actualizacion: new Date(Date.now() - 500),
+    })
+  );
+
+  // Mensajes son inmutables (update prohibido incluso para admin)
+  await assertFails(
+    adminDb.collection("chats_pastorales").doc(chatId).collection("mensajes").doc("msg_2").update({
+      texto: "Texto alterado",
+    })
+  );
+});
+
+

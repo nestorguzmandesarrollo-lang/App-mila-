@@ -75,13 +75,14 @@ class MoodWordViewModel(application: Application) : AndroidViewModel(application
 
   private val pastoralSystemInstruction = content {
     text(
-      "Eres un consejero cristiano cálido, empático y pastoral de la iglesia Mila Toluca. " +
-        "Respondes SIEMPRE en español con fidelidad bíblica y esperanza en Cristo. " +
+      "Eres un consejero cristiano cálido, empático y pastoral de la iglesia Mila Toluca en México. " +
+        "Respondes SIEMPRE en español natural de México y Latinoamérica (usa trato cercano 'tú' o 'ustedes'; " +
+        "NUNCA uses 'vosotros', 'estéis', 'vuestro', 'os', 'venid' ni modismos de España). " +
         "Entrega únicamente JSON válido siguiendo el esquema solicitado: " +
-        "1) versiculoTexto: cita exacta en versión Reina-Valera 1960 (RVR1960), " +
-        "2) versiculoCita: libro, capítulo, versículo y '(RVR1960)', " +
-        "3) reflexion: 2 a 3 líneas claras y cercanas de aliento pastoral basadas en ese pasaje, " +
-        "4) oracion: 1 o 2 líneas breves en primera persona para que el usuario pueda orar."
+        "1) versiculoTexto: cita bíblica fiel en versión Nueva Traducción Viviente (NTV) o Nueva Versión Internacional (NVI) en español latinoamericano, " +
+        "2) versiculoCita: libro, capítulo, versículo y la sigla de la versión entre paréntesis, por ejemplo '(NTV)' o '(NVI)', " +
+        "3) reflexion: 2 a 3 líneas claras y cercanas de aliento pastoral en español de México basadas en ese pasaje, " +
+        "4) oracion: 1 o 2 líneas breves en primera persona para que la persona pueda orar."
     )
   }
 
@@ -91,15 +92,16 @@ class MoodWordViewModel(application: Application) : AndroidViewModel(application
         mapOf(
           "versiculoTexto" to
             Schema.string(
-              description = "Texto exacto del versículo bíblico en versión Reina-Valera 1960."
+              description =
+                "Texto del versículo bíblico en español latinoamericano (preferentemente NTV o NVI, sin vosotros ni estéis)."
             ),
           "versiculoCita" to
             Schema.string(
-              description = "Referencia bíblica exacta, por ejemplo: Salmos 34:18 (RVR1960)."
+              description = "Referencia bíblica con sigla de versión, por ejemplo: Salmos 34:18 (NTV)."
             ),
           "reflexion" to
             Schema.string(
-              description = "Reflexión breve de 2 a 3 líneas de aliento basada en el versículo."
+              description = "Reflexión breve de 2 a 3 líneas en español de México/Latinoamérica."
             ),
           "oracion" to
             Schema.string(
@@ -198,15 +200,15 @@ class MoodWordViewModel(application: Application) : AndroidViewModel(application
 
     val userPrompt = buildString {
       if (customText.isNotEmpty()) {
-        appendLine("La persona escribió exactamente con sus propias palabras cómo se siente hoy:")
+        appendLine("La persona escribió con sus propias palabras cómo se siente hoy:")
         appendLine("\"$customText\"")
         appendLine(
-          "Responde directamente a lo que escribió eligiendo un versículo en versión Reina-Valera 1960 (RVR1960), una reflexión pastoral breve de 2 a 3 líneas y una oración corta de 1 a 2 líneas."
+          "Responde directamente a lo que escribió en español de México/Latinoamérica (sin 'vosotros' ni 'estéis'), eligiendo un versículo en Nueva Traducción Viviente (NTV) o NVI con su sigla en la cita, una reflexión pastoral breve de 2 a 3 líneas y una oración corta de 1 a 2 líneas."
         )
       } else if (effectiveEmotion != null) {
         appendLine("Estado de ánimo seleccionado: ${effectiveEmotion.label}.")
         appendLine(
-          "Brinda un versículo bíblico en versión Reina-Valera 1960 (RVR1960), una reflexión breve de 2 a 3 líneas y una oración corta de 1 a 2 líneas."
+          "Brinda en español de México/Latinoamérica (sin 'vosotros' ni 'estéis') un versículo bíblico en versión NTV o NVI con su sigla en la cita, una reflexión breve de 2 a 3 líneas y una oración corta de 1 a 2 líneas."
         )
       }
       if (citationsToAvoid.isNotEmpty()) {

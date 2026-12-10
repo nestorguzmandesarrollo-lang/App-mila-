@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class BibleUiState(
+  val selectedTranslation: BibleTranslation = BibleTranslation.DEFAULT,
   val selectedBookId: Int = 19, // Salmos
   val selectedChapter: Int = 23, // Salmos 23 por defecto
   val selectedVerse: Int? = null,
@@ -44,7 +45,35 @@ class BibleViewModel(application: Application) : AndroidViewModel(application) {
   private var searchJob: Job? = null
 
   init {
-    loadChapter(bookId = _uiState.value.selectedBookId, chapter = _uiState.value.selectedChapter)
+    viewModelScope.launch {
+      val savedTranslation = repository.getSavedTranslation()
+      val current = _uiState.value
+      _uiState.update { it.copy(selectedTranslation = savedTranslation) }
+      loadChapter(
+        bookId = current.selectedBookId,
+        chapter = current.selectedChapter,
+        targetVerse = current.selectedVerse,
+        translation = savedTranslation,
+      )
+    }
+  }
+
+  fun selectTranslation(translation: BibleTranslation) {
+    val current = _uiState.value
+    if (current.selectedTranslation == translation && !current.isLoadingChapter) return
+    _uiState.update { it.copy(selectedTranslation = translation) }
+    viewModelScope.launch {
+      repository.saveSelectedTranslation(translation)
+    }
+    if (current.hasSearched && current.searchQuery.trim().length >= 2) {
+      executeSearch()
+    }
+    loadChapter(
+      bookId = current.selectedBookId,
+      chapter = current.selectedChapter,
+      targetVerse = current.selectedVerse,
+      translation = translation,
+    )
   }
 
   fun selectBook(bookId: Int) {
@@ -94,7 +123,8 @@ class BibleViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun executeSearch() {
-    val query = _uiState.value.searchQuery.trim()
+    val state = _uiState.value
+    val query = state.searchQuery.trim()
     if (query.length < 2) return
     searchJob?.cancel()
 
@@ -109,10 +139,11 @@ class BibleViewModel(application: Application) : AndroidViewModel(application) {
       return
     }
 
+    val translation = state.selectedTranslation
     searchJob =
       viewModelScope.launch {
         _uiState.update { it.copy(isSearching = true, hasSearched = true) }
-        val results = repository.searchKeyword(query)
+        val results = repository.searchKeyword(query = query, translation = translation)
         _uiState.update { it.copy(isSearching = false, searchResults = results) }
       }
   }
@@ -136,15 +167,26 @@ class BibleViewModel(application: Application) : AndroidViewModel(application) {
 
   fun retryCurrentChapter() {
     val state = _uiState.value
-    loadChapter(state.selectedBookId, state.selectedChapter, state.selectedVerse)
+    loadChapter(
+      bookId = state.selectedBookId,
+      chapter = state.selectedChapter,
+      targetVerse = state.selectedVerse,
+      translation = state.selectedTranslation,
+    )
   }
 
-  private fun loadChapter(bookId: Int, chapter: Int, targetVerse: Int? = null) {
+  private fun loadChapter(
+    bookId: Int,
+    chapter: Int,
+    targetVerse: Int? = null,
+    translation: BibleTranslation = _uiState.value.selectedTranslation,
+  ) {
     chapterJob?.cancel()
     chapterJob =
       viewModelScope.launch {
         _uiState.update {
           it.copy(
+            selectedTranslation = translation,
             selectedBookId = bookId,
             selectedChapter = chapter,
             selectedVerse = targetVerse,
@@ -153,7 +195,7 @@ class BibleViewModel(application: Application) : AndroidViewModel(application) {
             errorMessage = null,
           )
         }
-        when (val result = repository.getChapter(bookId, chapter)) {
+        when (val result = repository.getChapter(bookId, chapter, translation)) {
           is BibleChapterResult.Success -> {
             _uiState.update {
               it.copy(

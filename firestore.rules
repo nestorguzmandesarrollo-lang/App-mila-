@@ -85,6 +85,23 @@ service cloud.firestore {
              data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128;
     }
 
+    function isValidChatPastoral(data) {
+      return data.chat_id is string && data.chat_id.size() >= 1 && data.chat_id.size() <= 128 &&
+             data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             data.nombre_congregante is string && data.nombre_congregante.size() >= 1 && data.nombre_congregante.size() <= 100 &&
+             data.ultimo_mensaje is string && data.ultimo_mensaje.size() >= 1 && data.ultimo_mensaje.size() <= 500 &&
+             data.no_leido_admin is bool &&
+             data.no_leido_congregante is bool &&
+             data.archivado is bool;
+    }
+
+    function isValidMensajePastoral(data) {
+      return data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             data.texto is string && data.texto.size() >= 1 && data.texto.size() <= 2000 &&
+             data.emisor is string && data.emisor in ['congregante', 'pastor'] &&
+             data.nombre_emisor is string && data.nombre_emisor.size() >= 1 && data.nombre_emisor.size() <= 100;
+    }
+
     match /admins/{adminUid} {
       allow get: if isSignedIn() && isValidId(adminUid) && (request.auth.uid == adminUid || isBootstrappedAdmin());
       allow list: if false;
@@ -205,6 +222,78 @@ service cloud.firestore {
                        isAdmin();
 
       allow delete: if isSignedIn() && isValidId(eventoId) && isAdmin();
+    }
+
+    match /chats_pastorales/{chatId} {
+      allow get: if isSignedIn() &&
+                    isValidId(chatId) &&
+                    (resource == null || resource.data.ownerUid == request.auth.uid || isAdmin());
+
+      allow list: if isSignedIn() &&
+                     (resource.data.ownerUid == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() &&
+                       isValidId(chatId) &&
+                       incoming().chat_id == chatId &&
+                       incoming().ownerUid == request.auth.uid &&
+                       incoming().archivado == false &&
+                       incoming().keys().hasAll(['chat_id', 'ownerUid', 'nombre_congregante', 'ultimo_mensaje', 'fecha_actualizacion', 'no_leido_admin', 'no_leido_congregante', 'archivado', 'createdAt']) &&
+                       incoming().keys().hasOnly(['chat_id', 'ownerUid', 'nombre_congregante', 'ultimo_mensaje', 'fecha_actualizacion', 'no_leido_admin', 'no_leido_congregante', 'archivado', 'createdAt']) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().fecha_actualizacion is timestamp && incoming().fecha_actualizacion <= request.time &&
+                       isValidChatPastoral(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(chatId) &&
+                       isValidChatPastoral(incoming()) &&
+                       incoming().chat_id == existing().chat_id &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().fecha_actualizacion is timestamp && incoming().fecha_actualizacion <= request.time &&
+                       (
+                         (
+                           existing().ownerUid == request.auth.uid &&
+                           (incoming().archivado == false || incoming().archivado == existing().archivado) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['nombre_congregante', 'ultimo_mensaje', 'fecha_actualizacion', 'no_leido_admin', 'no_leido_congregante', 'archivado'])
+                         ) ||
+                         (
+                           isAdmin() &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['ultimo_mensaje', 'fecha_actualizacion', 'no_leido_admin', 'no_leido_congregante', 'archivado'])
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidId(chatId) && isAdmin();
+
+      match /mensajes/{mensajeId} {
+        allow get: if isSignedIn() &&
+                      isValidId(chatId) &&
+                      isValidId(mensajeId) &&
+                      (resource.data.ownerUid == request.auth.uid || isAdmin());
+
+        allow list: if isSignedIn() &&
+                       isValidId(chatId) &&
+                       (resource.data.ownerUid == request.auth.uid || isAdmin());
+
+        allow create: if isSignedIn() &&
+                         isValidId(chatId) &&
+                         isValidId(mensajeId) &&
+                         incoming().keys().hasAll(['ownerUid', 'texto', 'emisor', 'nombre_emisor', 'timestamp']) &&
+                         incoming().keys().hasOnly(['ownerUid', 'texto', 'emisor', 'nombre_emisor', 'timestamp']) &&
+                         incoming().timestamp is timestamp && incoming().timestamp <= request.time &&
+                         isValidMensajePastoral(incoming()) &&
+                         (
+                           (incoming().emisor == 'congregante' && incoming().ownerUid == request.auth.uid) ||
+                           (
+                             incoming().emisor == 'pastor' &&
+                             isAdmin() &&
+                             exists(/databases/$(database)/documents/chats_pastorales/$(chatId)) &&
+                             incoming().ownerUid == get(/databases/$(database)/documents/chats_pastorales/$(chatId)).data.ownerUid
+                           )
+                         );
+
+        allow update: if false;
+        allow delete: if isSignedIn() && isValidId(chatId) && isValidId(mensajeId) && isAdmin();
+      }
     }
   }
 }

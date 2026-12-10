@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Event
+import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Settings
@@ -86,6 +87,8 @@ import com.example.model.AdminConfigData
 import com.example.model.AdminSessionState
 import com.example.model.ChurchEventItem
 import com.example.model.OfrendasConfig
+import com.example.model.PastoralChatMessage
+import com.example.model.PastoralChatThread
 import com.example.model.PrayerRequestItem
 import com.example.model.SermonItem
 import com.example.model.buildEmbeddedVideoInfo
@@ -94,6 +97,7 @@ import com.example.ui.components.InfoBadgePill
 private enum class PastoralTab(val label: String) {
   PREDICAS("Prédicas"),
   EVENTOS("Eventos"),
+  CONSEJERIA("Consejería"),
   ORACION("Oración"),
   IGLESIA("Iglesia y Acceso"),
 }
@@ -105,6 +109,11 @@ fun PredicasAdminScreen(
   events: List<ChurchEventItem>,
   prayerRequests: List<PrayerRequestItem>,
   prayerRequestsError: String?,
+  adminChatThreads: List<PastoralChatThread> = emptyList(),
+  selectedAdminChatId: String? = null,
+  adminChatMessages: List<PastoralChatMessage> = emptyList(),
+  adminChatsError: String? = null,
+  isSendingChatReply: Boolean = false,
   ofrendasConfig: OfrendasConfig,
   adminSession: AdminSessionState,
   adminConfig: AdminConfigData,
@@ -144,19 +153,28 @@ fun PredicasAdminScreen(
   ) -> Unit,
   onDeleteEvent: (eventoId: String, onDone: (Boolean, String) -> Unit) -> Unit,
   onDeletePrayerRequest: (peticionId: String, onDone: (Boolean, String) -> Unit) -> Unit,
+  onSelectAdminChatThread: (String?) -> Unit = {},
+  onSendPastorChatReply: (PastoralChatThread, String, onDone: (Boolean, String) -> Unit) -> Unit = { _, _, _ -> },
+  onSetAdminChatArchived: (String, Boolean, onDone: (Boolean, String) -> Unit) -> Unit = { _, _, _ -> },
   onSaveOfrendasConfig: (OfrendasConfig, onDone: () -> Unit) -> Unit,
   onSaveAdminAccessConfig: (pinMaestro: String, correos: List<String>, onDone: (Boolean, String) -> Unit) -> Unit,
   onOpenGeneralChurchAdmin: () -> Unit,
   onSignOutAdmin: () -> Unit,
   onClose: () -> Unit,
 ) {
-  BackHandler(onBack = onClose)
+  var activeTab by rememberSaveable { mutableStateOf(PastoralTab.PREDICAS) }
+  BackHandler {
+    if (activeTab == PastoralTab.CONSEJERIA && selectedAdminChatId != null) {
+      onSelectAdminChatThread(null)
+    } else {
+      onClose()
+    }
+  }
 
   val context = LocalContext.current
   val coroutineScope = rememberCoroutineScope()
   val credentialManager = remember(context) { CredentialManager.create(context) }
 
-  var activeTab by rememberSaveable { mutableStateOf(PastoralTab.PREDICAS) }
   var isSigningInGoogle by remember { mutableStateOf(false) }
   var feedbackMessage by remember { mutableStateOf<String?>(null) }
   var isFeedbackError by remember { mutableStateOf(false) }
@@ -268,10 +286,15 @@ fun PredicasAdminScreen(
           modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
           horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+          val unreadChatsCount = remember(adminChatThreads) {
+            adminChatThreads.count { it.noLeidoAdmin && !it.archivado }
+          }
           PastoralTab.entries.forEach { tab ->
             val selected = tab == activeTab
             val labelText =
               when {
+                tab == PastoralTab.CONSEJERIA && unreadChatsCount > 0 ->
+                  "${tab.label} ($unreadChatsCount)"
                 tab == PastoralTab.ORACION && prayerRequests.isNotEmpty() ->
                   "${tab.label} (${prayerRequests.size})"
                 tab == PastoralTab.EVENTOS && events.isNotEmpty() ->
@@ -287,6 +310,7 @@ fun PredicasAdminScreen(
                     when (tab) {
                       PastoralTab.PREDICAS -> Icons.Filled.LiveTv
                       PastoralTab.EVENTOS -> Icons.Filled.Event
+                      PastoralTab.CONSEJERIA -> Icons.Filled.Forum
                       PastoralTab.ORACION -> Icons.Filled.VolunteerActivism
                       PastoralTab.IGLESIA -> Icons.Filled.Settings
                     },
@@ -941,6 +965,24 @@ fun PredicasAdminScreen(
               isMutating = isMutatingEvent,
               onCreateEvent = onCreateEvent,
               onDeleteEvent = onDeleteEvent,
+              onFeedback = { isError, message ->
+                isFeedbackError = isError
+                feedbackMessage = message
+              },
+            )
+          }
+
+          PastoralTab.CONSEJERIA -> {
+            PastoralChatAdminSection(
+              threads = adminChatThreads,
+              selectedChatId = selectedAdminChatId,
+              selectedMessages = adminChatMessages,
+              adminChatsError = adminChatsError,
+              isSignedInWithGoogle = isSignedInWithGoogle,
+              isSendingReply = isSendingChatReply,
+              onSelectThread = onSelectAdminChatThread,
+              onSendPastorReply = onSendPastorChatReply,
+              onSetThreadArchived = onSetAdminChatArchived,
               onFeedback = { isError, message ->
                 isFeedbackError = isError
                 feedbackMessage = message

@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.LocationOn
@@ -111,6 +112,7 @@ fun HomeScreen(
   isCheckingForUpdate: Boolean = false,
   eventsCount: Int = 0,
   nextEventTitle: String? = null,
+  hasUnreadPastorReply: Boolean = false,
   onToggleDarkMode: () -> Unit = {},
   onCheckForUpdates: () -> Unit = {},
   onNavigate: (AppDestination) -> Unit,
@@ -121,6 +123,7 @@ fun HomeScreen(
   onOpenEstadoAnimo: () -> Unit,
   onOpenReflexionDelDia: () -> Unit,
   onOpenEvents: () -> Unit = {},
+  onOpenPastoralChat: () -> Unit = {},
   onRequestAdminAccess: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -141,8 +144,10 @@ fun HomeScreen(
       locationConfig.addressLine,
       eventsCount,
       nextEventTitle,
+      hasUnreadPastorReply,
       onOpenEstadoAnimo,
       onOpenReflexionDelDia,
+      onOpenPastoralChat,
       onOpenAvisos,
       onOpenEvents,
       onNavigate,
@@ -165,6 +170,17 @@ fun HomeScreen(
           isProtagonist = true,
           protagonistTag = "Para ti",
           onClick = onOpenEstadoAnimo,
+        ),
+        HomeExploreGridItem(
+          title = "Hablar con un Pastor",
+          subtitle =
+            if (hasUnreadPastorReply) "Tienes una nueva respuesta pastoral"
+            else "Consejería privada 1 a 1",
+          icon = Icons.Filled.Forum,
+          testTag = "home_card_consejeria_pastoral",
+          isProtagonist = true,
+          protagonistTag = if (hasUnreadPastorReply) "Nuevo" else "Privado",
+          onClick = onOpenPastoralChat,
         ),
         HomeExploreGridItem(
           title = "Reflexión del día",
@@ -198,7 +214,7 @@ fun HomeScreen(
         ),
         HomeExploreGridItem(
           title = "Biblia",
-          subtitle = "Reina-Valera 1960 y buscador",
+          subtitle = "NTV, NVI, DHH y RVR1960",
           icon = Icons.Filled.MenuBook,
           testTag = "home_card_biblia",
           onClick = { onNavigate(AppDestination.BIBLIA) },

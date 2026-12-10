@@ -217,7 +217,7 @@ fun MoodInteractiveSection(
             )
             Spacer(modifier = Modifier.width(12.dp))
             Text(
-              text = "Toca una emoción o envía tu mensaje para recibir un versículo Reina-Valera 1960, una reflexión pastoral y una oración.",
+              text = "Toca una emoción o envía tu mensaje para recibir un versículo bíblico (NTV/NVI), una reflexión pastoral y una oración.",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -431,7 +431,7 @@ fun PastoralVerseResultCard(
       ) {
         InfoBadgePill(
           text =
-            if (result.isOfflineFallback) "PALABRA RVR1960 • OFFLINE"
+            if (result.isOfflineFallback) "PALABRA NTV • SIN CONEXIÓN"
             else "PALABRA PARA TU CORAZÓN",
           icon = if (result.isOfflineFallback) Icons.Filled.CloudOff else Icons.Filled.AutoAwesome,
           containerColor = MaterialTheme.colorScheme.primaryContainer,

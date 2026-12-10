@@ -88,6 +88,7 @@ import com.example.ui.screens.EventsScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LocationScreen
 import com.example.ui.screens.MissionVisionScreen
+import com.example.ui.screens.PastoralChatScreen
 import com.example.ui.screens.PlanSalvacionScreen
 import com.example.ui.screens.ReflexionDelDiaScreen
 import com.example.ui.screens.SemilleroScreen
@@ -154,6 +155,11 @@ fun CasaDePazApp(
       val eventId = activityIntent.getStringExtra(EventNotificationManager.EXTRA_EVENT_ID)
       viewModel.openEvents(focusedEventId = eventId)
       activityIntent.removeExtra(EventNotificationManager.EXTRA_OPEN_EVENTS)
+    } else if (
+      activityIntent?.getBooleanExtra(EventNotificationManager.EXTRA_OPEN_PASTORAL_CHAT, false) == true
+    ) {
+      viewModel.openPastoralChat()
+      activityIntent.removeExtra(EventNotificationManager.EXTRA_OPEN_PASTORAL_CHAT)
     }
     viewModel.checkForUpdates(manual = false)
     val credentialManager = CredentialManager.create(context)
@@ -188,6 +194,7 @@ fun CasaDePazApp(
     when {
       uiState.isAdminPanelOpen -> ActiveOverlayScreen.ADMIN_PANEL
       uiState.isPanelPastoralOpen -> ActiveOverlayScreen.PANEL_PASTORAL
+      uiState.isPastoralChatOpen -> ActiveOverlayScreen.PASTORAL_CHAT
       uiState.isEventsOpen -> ActiveOverlayScreen.EVENTS
       uiState.isAvisosOpen -> ActiveOverlayScreen.AVISOS
       uiState.isEstadoAnimoOpen -> ActiveOverlayScreen.ESTADO_ANIMO
@@ -265,6 +272,11 @@ fun CasaDePazApp(
             events = uiState.events,
             prayerRequests = uiState.prayerRequests,
             prayerRequestsError = uiState.prayerRequestsError,
+            adminChatThreads = uiState.adminChatThreads,
+            selectedAdminChatId = uiState.selectedAdminChatId,
+            adminChatMessages = uiState.adminChatMessages,
+            adminChatsError = uiState.adminChatsError,
+            isSendingChatReply = uiState.isSendingChatMessage,
             ofrendasConfig = uiState.ofrendasConfig,
             adminSession = uiState.adminSession,
             adminConfig = uiState.adminConfig,
@@ -280,6 +292,9 @@ fun CasaDePazApp(
             onCreateEvent = viewModel::createEvent,
             onDeleteEvent = viewModel::deleteEvent,
             onDeletePrayerRequest = viewModel::deletePrayerRequest,
+            onSelectAdminChatThread = viewModel::selectAdminChatThread,
+            onSendPastorChatReply = viewModel::sendPastorChatReply,
+            onSetAdminChatArchived = viewModel::setAdminChatArchived,
             onSaveOfrendasConfig = viewModel::saveOfrendasConfig,
             onSaveAdminAccessConfig = viewModel::saveAdminAccessConfig,
             onOpenGeneralChurchAdmin = viewModel::openAdminPanel,
@@ -291,6 +306,20 @@ fun CasaDePazApp(
               }
             },
             onClose = viewModel::closePanelPastoral,
+          )
+
+        ActiveOverlayScreen.PASTORAL_CHAT ->
+          PastoralChatScreen(
+            identity = uiState.pastoralChatIdentity,
+            thread = uiState.congregantChatThread,
+            messages = uiState.congregantChatMessages,
+            isSignedInWithGoogle = uiState.isSignedInWithGoogle,
+            isSending = uiState.isSendingChatMessage,
+            chatError = uiState.pastoralChatError,
+            onGoogleAuthSuccess = viewModel::refreshAuthState,
+            onSaveCongregantName = viewModel::updateCongregantChatName,
+            onSendMessage = viewModel::sendCongregantChatMessage,
+            onBack = viewModel::closePastoralChat,
           )
 
         ActiveOverlayScreen.EVENTS ->
@@ -441,6 +470,7 @@ fun CasaDePazApp(
               onOpenEstadoAnimo = viewModel::openEstadoAnimo,
               onOpenReflexionDelDia = viewModel::openReflexionDelDia,
               onOpenEvents = { viewModel.openEvents() },
+              onOpenPastoralChat = viewModel::openPastoralChat,
               onRequestAdminAccess = viewModel::openAdminAuthOrPastoralPanel,
               onToggleDarkMode = viewModel::toggleDarkMode,
               onCheckForUpdates = {
@@ -527,6 +557,7 @@ fun CasaDePazApp(
             onOpenEstadoAnimo = viewModel::openEstadoAnimo,
             onOpenReflexionDelDia = viewModel::openReflexionDelDia,
             onOpenEvents = { viewModel.openEvents() },
+            onOpenPastoralChat = viewModel::openPastoralChat,
               onRequestAdminAccess = viewModel::openAdminAuthOrPastoralPanel,
               onToggleDarkMode = viewModel::toggleDarkMode,
               onCheckForUpdates = {
@@ -599,6 +630,7 @@ private enum class ActiveOverlayScreen {
   NONE,
   ADMIN_PANEL,
   PANEL_PASTORAL,
+  PASTORAL_CHAT,
   EVENTS,
   AVISOS,
   ESTADO_ANIMO,
@@ -621,6 +653,7 @@ private fun CasaDePazScreenSwitch(
   onOpenEstadoAnimo: () -> Unit,
   onOpenReflexionDelDia: () -> Unit,
   onOpenEvents: () -> Unit,
+  onOpenPastoralChat: () -> Unit,
   onRequestAdminAccess: () -> Unit,
   onToggleDarkMode: () -> Unit,
   onCheckForUpdates: () -> Unit,
@@ -653,6 +686,7 @@ private fun CasaDePazScreenSwitch(
           isCheckingForUpdate = uiState.isCheckingForUpdate,
           eventsCount = upcoming.size,
           nextEventTitle = upcoming.firstOrNull()?.titulo,
+          hasUnreadPastorReply = uiState.hasUnreadPastorReply,
           onToggleDarkMode = onToggleDarkMode,
           onCheckForUpdates = onCheckForUpdates,
           onNavigate = onNavigate,
@@ -663,6 +697,7 @@ private fun CasaDePazScreenSwitch(
           onOpenEstadoAnimo = onOpenEstadoAnimo,
           onOpenReflexionDelDia = onOpenReflexionDelDia,
           onOpenEvents = onOpenEvents,
+          onOpenPastoralChat = onOpenPastoralChat,
           onRequestAdminAccess = onRequestAdminAccess,
         )
       }
@@ -686,7 +721,9 @@ private fun CasaDePazScreenSwitch(
           isSubmittingPrayer = uiState.isSubmittingPrayer,
           isAdminAuthenticated = uiState.adminSession.isAdminAuthenticated,
           eventsCount = uiState.events.size,
+          hasUnreadPastorReply = uiState.hasUnreadPastorReply,
           onOpenEvents = onOpenEvents,
+          onOpenPastoralChat = onOpenPastoralChat,
           onSelectFilter = onSelectFilter,
           onToggleExpand = onToggleExpand,
           onGoogleAuthSuccess = onGoogleAuthSuccess,

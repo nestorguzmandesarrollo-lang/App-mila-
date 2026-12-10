@@ -290,4 +290,55 @@ class ExampleRobolectricTest {
     assertEquals(1, december2026Cells.filterNotNull().first())
     assertEquals(31, december2026Cells.filterNotNull().last())
   }
+
+  @Test
+  fun `bible repository defaults to NTV and persists selected Latin American translation`() {
+    runBlocking {
+      val context = ApplicationProvider.getApplicationContext<Context>()
+      val repo = com.example.bible.BibleRepository(context)
+      assertEquals(com.example.bible.BibleTranslation.NTV, com.example.bible.BibleTranslation.DEFAULT)
+
+      repo.saveSelectedTranslation(com.example.bible.BibleTranslation.NVI)
+      assertEquals(com.example.bible.BibleTranslation.NVI, repo.getSavedTranslation())
+
+      repo.saveSelectedTranslation(com.example.bible.BibleTranslation.DHH)
+      assertEquals(com.example.bible.BibleTranslation.DHH, repo.getSavedTranslation())
+
+      repo.saveSelectedTranslation(com.example.bible.BibleTranslation.NTV)
+      assertEquals(com.example.bible.BibleTranslation.NTV, repo.getSavedTranslation())
+    }
+  }
+
+  @Test
+  fun `pastoral chat repository generates stable device chat_id persists name and deduplicates notifications`() {
+    runBlocking {
+      val context = ApplicationProvider.getApplicationContext<Context>()
+      val repo = com.example.data.PastoralChatRepository(context, db = null, auth = null)
+
+      val firstIdentity = repo.getOrCreateIdentity()
+      assertTrue(firstIdentity.chatId.startsWith("chat_"))
+      val secondIdentity = repo.getOrCreateIdentity()
+      assertEquals(firstIdentity.chatId, secondIdentity.chatId)
+
+      val renamed = repo.saveCongregantName("Carlos Hernández")
+      assertEquals(firstIdentity.chatId, renamed.chatId)
+      assertEquals("Carlos Hernández", renamed.congregantName)
+
+      val msgId = "pastor_msg_${System.nanoTime()}"
+      val pastorMsg =
+        com.example.model.PastoralChatMessage(
+          id = msgId,
+          ownerUid = "uid_1",
+          texto = "Con gusto oramos contigo hoy.",
+          emisor = com.example.model.EMISOR_PASTOR,
+          nombreEmisor = com.example.model.DEFAULT_PASTOR_NAME,
+          timestampMillis = 1_800_000_000_000L,
+        )
+      val firstClaim = repo.claimUnnotifiedPastorMessages(listOf(pastorMsg))
+      assertEquals(1, firstClaim.size)
+      val secondClaim = repo.claimUnnotifiedPastorMessages(listOf(pastorMsg))
+      assertTrue(secondClaim.isEmpty())
+    }
+  }
 }
+

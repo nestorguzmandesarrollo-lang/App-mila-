@@ -81,8 +81,8 @@ private val salvationSteps =
       explanation =
         "Dios te ama personalmente y te creó para tener una relación cercana con Él, llena de paz, propósito y vida eterna.",
       verseText =
-        "Porque de tal manera amó Dios al mundo, que ha dado a su Hijo unigénito, para que todo aquel que en él cree, no se pierda, mas tenga vida eterna.",
-      verseRef = "Juan 3:16 (RVR1960)",
+        "Pues Dios amó tanto al mundo que dio a su único Hijo, para que todo el que crea en él no se pierda, sino que tenga vida eterna.",
+      verseRef = "Juan 3:16 (NTV)",
     ),
     SalvationStep(
       number = "02",
@@ -90,8 +90,8 @@ private val salvationSteps =
       explanation =
         "Todos hemos pecado y nos hemos apartado de Dios. Nuestras buenas obras no bastan para restaurar esa relación por cuenta propia.",
       verseText =
-        "Por cuanto todos pecaron, y están destituidos de la gloria de Dios... Porque la paga del pecado es muerte, mas la dádiva de Dios es vida eterna en Cristo Jesús Señor nuestro.",
-      verseRef = "Romanos 3:23; 6:23 (RVR1960)",
+        "Pues todos hemos pecado; nadie puede alcanzar la meta gloriosa establecida por Dios... Pues la paga que deja el pecado es la muerte, pero el regalo que Dios da es la vida eterna por medio de Cristo Jesús nuestro Señor.",
+      verseRef = "Romanos 3:23; 6:23 (NTV)",
     ),
     SalvationStep(
       number = "03",
@@ -99,8 +99,8 @@ private val salvationSteps =
       explanation =
         "Jesucristo murió en la cruz tomando nuestro lugar y resucitó al tercer día para darnos perdón completo y entrada libre al Padre.",
       verseText =
-        "Mas Dios muestra su amor para con nosotros, en que siendo aún pecadores, Cristo murió por nosotros.",
-      verseRef = "Romanos 5:8 • Juan 14:6 (RVR1960)",
+        "Pero Dios mostró el gran amor que nos tiene al enviar a Cristo a morir por nosotros cuando todavía éramos pecadores.",
+      verseRef = "Romanos 5:8 • Juan 14:6 (NTV)",
     ),
     SalvationStep(
       number = "04",
@@ -108,8 +108,8 @@ private val salvationSteps =
       explanation =
         "La salvación es gratuita. Solo necesitas arrepentirte con sinceridad, creer en Jesús y confesarlo como tu Señor y Salvador.",
       verseText =
-        "Que si confesares con tu boca que Jesús es el Señor, y creyeres en tu corazón que Dios le levantó de los muertos, serás salvo.",
-      verseRef = "Romanos 10:9 (RVR1960)",
+        "Si declaras abiertamente que Jesús es el Señor y crees en tu corazón que Dios lo levantó de los muertos, serás salvo.",
+      verseRef = "Romanos 10:9 (NTV)",
     ),
   )
 
@@ -354,7 +354,7 @@ fun PlanSalvacionScreen(
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                   text =
-                    "\"De modo que si alguno está en Cristo, nueva criatura es; las cosas viejas pasaron; he aquí todas son hechas nuevas.\" — 2 Corintios 5:17",
+                    "\"Esto significa que todo el que pertenece a Cristo se ha convertido en una persona nueva. La vida antigua ha pasado; ¡una nueva vida ha comenzado!\" — 2 Corintios 5:17 (NTV)",
                   style = MaterialTheme.typography.bodyMedium,
                   color = MaterialTheme.colorScheme.onSurface,
                 )

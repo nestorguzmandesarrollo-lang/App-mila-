@@ -1,9 +1,12 @@
 package com.example.bible
 
 import android.content.Intent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -77,6 +80,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.ui.components.InfoBadgePill
 import com.example.ui.components.PageTitleHeader
+import com.example.ui.components.bounceOnPress
 
 @Composable
 fun BibliaScreen(
@@ -115,10 +119,10 @@ fun BibliaScreen(
     ) {
       Spacer(modifier = Modifier.height(16.dp))
 
-      // Encabezado con controles de tamaño de fuente
+      // Encabezado con versión bíblica activa y controles de tamaño de fuente
       PageTitleHeader(
         title = "Biblia",
-        eyebrow = "Reina-Valera 1960",
+        eyebrow = "${state.selectedTranslation.fullName} (${state.selectedTranslation.displayAcronym})",
         trailingContent = {
           FontSizeControlRow(
             fontSizeSp = state.fontSizeSp,
@@ -129,7 +133,15 @@ fun BibliaScreen(
         modifier = Modifier.testTag("biblia_header"),
       )
 
-      Spacer(modifier = Modifier.height(12.dp))
+      Spacer(modifier = Modifier.height(10.dp))
+
+      // Selector limpio de versiones bíblicas en español latinoamericano (NTV, NVI, DHH, RVR1960)
+      BibleTranslationSelectorBar(
+        selectedTranslation = state.selectedTranslation,
+        onSelectTranslation = viewModel::selectTranslation,
+      )
+
+      Spacer(modifier = Modifier.height(10.dp))
 
       // Buscador por palabras clave
       OutlinedTextField(
@@ -224,7 +236,7 @@ fun BibliaScreen(
         if (state.isOfflineFallback) {
           Spacer(modifier = Modifier.height(8.dp))
           InfoBadgePill(
-            text = "Modo sin conexión • Capítulo base local",
+            text = "Sin conexión • Base local ${state.selectedTranslation.displayAcronym}",
             icon = Icons.Filled.MenuBook,
             containerColor = MaterialTheme.colorScheme.primaryContainer,
             contentColor = MaterialTheme.colorScheme.primary,
@@ -244,7 +256,8 @@ fun BibliaScreen(
                 CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                  text = "Cargando ${state.selectedBook.name} ${state.selectedChapter}…",
+                  text =
+                    "Cargando ${state.selectedBook.name} ${state.selectedChapter} (${state.selectedTranslation.displayAcronym})…",
                   style = MaterialTheme.typography.bodyMedium,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -300,11 +313,23 @@ fun BibliaScreen(
                   verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                   item {
-                    Text(
-                      text = "${state.selectedBook.name} ${state.selectedChapter}",
-                      style = MaterialTheme.typography.headlineMedium,
-                      color = MaterialTheme.colorScheme.primary,
-                    )
+                    Row(
+                      modifier = Modifier.fillMaxWidth(),
+                      horizontalArrangement = Arrangement.SpaceBetween,
+                      verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                      Text(
+                        text = "${state.selectedBook.name} ${state.selectedChapter}",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.weight(1f),
+                      )
+                      InfoBadgePill(
+                        text = state.selectedTranslation.displayAcronym,
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.primary,
+                      )
+                    }
                     Spacer(modifier = Modifier.height(4.dp))
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     Spacer(modifier = Modifier.height(4.dp))
@@ -317,7 +342,7 @@ fun BibliaScreen(
                         Modifier.fillMaxWidth()
                           .clickable {
                             val shareText =
-                              "\"${verse.text}\" — ${state.selectedBook.name} ${state.selectedChapter}:${verse.number} (RVR1960)"
+                              "\"${verse.text}\" — ${state.selectedBook.name} ${state.selectedChapter}:${verse.number} (${state.selectedTranslation.displayAcronym})"
                             val intent =
                               Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
@@ -431,6 +456,70 @@ fun BibliaScreen(
               imageVector = Icons.AutoMirrored.Filled.ArrowForward,
               contentDescription = null,
               modifier = Modifier.size(17.dp),
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun BibleTranslationSelectorBar(
+  selectedTranslation: BibleTranslation,
+  onSelectTranslation: (BibleTranslation) -> Unit,
+) {
+  Surface(
+    modifier = Modifier.fillMaxWidth().testTag("bible_version_selector"),
+    shape = RoundedCornerShape(16.dp),
+    color = MaterialTheme.colorScheme.surface,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(4.dp),
+      horizontalArrangement = Arrangement.spacedBy(4.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      BibleTranslation.entries.forEach { translation ->
+        val isSelected = translation == selectedTranslation
+        val interactionSource = remember { MutableInteractionSource() }
+        val bgColor by
+          animateColorAsState(
+            targetValue =
+              if (isSelected) MaterialTheme.colorScheme.primary
+              else MaterialTheme.colorScheme.surface,
+            animationSpec = tween(220),
+            label = "bible_version_bg_${translation.code}",
+          )
+        val textColor by
+          animateColorAsState(
+            targetValue =
+              if (isSelected) MaterialTheme.colorScheme.onPrimary
+              else MaterialTheme.colorScheme.onSurfaceVariant,
+            animationSpec = tween(220),
+            label = "bible_version_text_${translation.code}",
+          )
+
+        Surface(
+          onClick = { onSelectTranslation(translation) },
+          interactionSource = interactionSource,
+          modifier =
+            Modifier.weight(1f)
+              .height(42.dp)
+              .bounceOnPress(interactionSource)
+              .testTag("bible_version_${translation.code.lowercase()}"),
+          shape = RoundedCornerShape(12.dp),
+          color = bgColor,
+          tonalElevation = 0.dp,
+        ) {
+          Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+            Text(
+              text = translation.displayAcronym,
+              style = MaterialTheme.typography.labelLarge,
+              color = textColor,
+              fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
             )
           }
         }

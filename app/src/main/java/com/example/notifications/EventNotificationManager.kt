@@ -28,7 +28,13 @@ object EventNotificationManager {
   const val CHANNEL_NAME = "Eventos y Recordatorios"
   const val CHANNEL_DESCRIPTION = "Avisos de nuevos eventos y recordatorios cercanos en Mila Toluca"
 
+  const val PASTORAL_CHAT_CHANNEL_ID = "mila_toluca_consejeria_channel"
+  const val PASTORAL_CHAT_CHANNEL_NAME = "Consejería Pastoral"
+  const val PASTORAL_CHAT_CHANNEL_DESCRIPTION =
+    "Respuestas privadas del Equipo Pastoral de Mila Toluca"
+
   const val EXTRA_OPEN_EVENTS = "extra_open_events"
+  const val EXTRA_OPEN_PASTORAL_CHAT = "extra_open_pastoral_chat"
   const val EXTRA_EVENT_ID = "extra_event_id"
   const val EXTRA_EVENT_TITLE = "extra_event_title"
   const val EXTRA_EVENT_TIME = "extra_event_time"
@@ -57,6 +63,18 @@ object EventNotificationManager {
           }
         manager.createNotificationChannel(channel)
       }
+      if (manager.getNotificationChannel(PASTORAL_CHAT_CHANNEL_ID) == null) {
+        val chatChannel =
+          NotificationChannel(
+            PASTORAL_CHAT_CHANNEL_ID,
+            PASTORAL_CHAT_CHANNEL_NAME,
+            NotificationManager.IMPORTANCE_HIGH,
+          ).apply {
+            description = PASTORAL_CHAT_CHANNEL_DESCRIPTION
+            enableVibration(true)
+          }
+        manager.createNotificationChannel(chatChannel)
+      }
     }
   }
 
@@ -80,6 +98,49 @@ object EventNotificationManager {
       body = body,
       eventId = event.id,
     )
+  }
+
+  fun notifyPastorReply(
+    context: Context,
+    senderName: String,
+    messagePreview: String,
+    messageId: String,
+  ): Boolean {
+    ensureChannel(context)
+    if (!hasNotificationPermission(context)) return false
+
+    val cleanSender = senderName.trim().ifBlank { "Equipo Pastoral Mila" }
+    val cleanPreview = messagePreview.trim().ifBlank { "Tienes una nueva respuesta pastoral." }
+    val notificationId = ("pastor_reply_$messageId").hashCode()
+
+    val openIntent =
+      Intent(context, MainActivity::class.java).apply {
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        putExtra(EXTRA_OPEN_PASTORAL_CHAT, true)
+      }
+    val contentIntent =
+      PendingIntent.getActivity(
+        context,
+        notificationId,
+        openIntent,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+      )
+
+    val notification =
+      NotificationCompat.Builder(context, PASTORAL_CHAT_CHANNEL_ID)
+        .setSmallIcon(R.drawable.ic_event_calendar_notification)
+        .setContentTitle("💬 $cleanSender te respondió")
+        .setContentText(cleanPreview)
+        .setStyle(NotificationCompat.BigTextStyle().bigText(cleanPreview))
+        .setPriority(NotificationCompat.PRIORITY_HIGH)
+        .setAutoCancel(true)
+        .setContentIntent(contentIntent)
+        .build()
+
+    return runCatching {
+      NotificationManagerCompat.from(context).notify(notificationId, notification)
+      true
+    }.getOrDefault(false)
   }
 
   fun notifyScheduledReminder(

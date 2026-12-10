@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.VolunteerActivism
@@ -233,6 +234,7 @@ fun PrayerRequestDialog(
   sermonTitulo: String,
   isSubmitting: Boolean,
   isSignedInWithGoogle: Boolean,
+  onOpenPastoralChat: (() -> Unit)? = null,
   onDismiss: () -> Unit,
   onSubmit: (nombre: String, mensaje: String, onDone: (Boolean, String) -> Unit) -> Unit,
 ) {
@@ -335,6 +337,31 @@ fun PrayerRequestDialog(
               color = MaterialTheme.colorScheme.primary,
               fontWeight = FontWeight.SemiBold,
               modifier = Modifier.padding(10.dp),
+            )
+          }
+        }
+
+        if (onOpenPastoralChat != null) {
+          OutlinedButton(
+            onClick = {
+              onDismiss()
+              onOpenPastoralChat()
+            },
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+            modifier = Modifier.fillMaxWidth().testTag("prayer_dialog_open_pastoral_chat"),
+          ) {
+            Icon(
+              imageVector = Icons.Filled.Forum,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.primary,
+              modifier = Modifier.size(16.dp),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+              text = "💬 Hablar en privado con un Pastor",
+              color = MaterialTheme.colorScheme.primary,
+              fontWeight = FontWeight.SemiBold,
             )
           }
         }

@@ -319,7 +319,7 @@ fun EstadoAnimoScreen(
                 )
                 Spacer(modifier = Modifier.width(12.dp))
                 Text(
-                  text = "Toca \"Recibir palabra de ánimo\" para recibir un versículo Reina-Valera 1960, una reflexión pastoral y una oración corta.",
+                  text = "Toca \"Recibir palabra de ánimo\" para recibir un versículo bíblico (NTV/NVI), una reflexión pastoral y una oración corta.",
                   style = MaterialTheme.typography.bodySmall,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

@@ -250,6 +250,98 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "ChatPastoral": {
+      "title": "ChatPastoral",
+      "description": "Conversación privada 1 a 1 de consejería pastoral entre un congregante y el Equipo Pastoral de Mila Toluca.",
+      "type": "object",
+      "properties": {
+        "chat_id": {
+          "type": "string",
+          "description": "Identificador único de la conversación generado por dispositivo (1 a 128 caracteres)."
+        },
+        "ownerUid": {
+          "type": "string",
+          "description": "UID de Firebase Auth del congregante dueño de la conversación."
+        },
+        "nombre_congregante": {
+          "type": "string",
+          "description": "Nombre o alias opcional del congregante (1 a 100 caracteres)."
+        },
+        "ultimo_mensaje": {
+          "type": "string",
+          "description": "Resumen del último mensaje enviado en la conversación (1 a 500 caracteres)."
+        },
+        "fecha_actualizacion": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Marca de tiempo de última actividad asignada con FieldValue.serverTimestamp()."
+        },
+        "no_leido_admin": {
+          "type": "boolean",
+          "description": "Indica si hay mensajes nuevos del congregante sin leer por el equipo pastoral."
+        },
+        "no_leido_congregante": {
+          "type": "boolean",
+          "description": "Indica si hay respuestas nuevas del pastor sin leer por el congregante."
+        },
+        "archivado": {
+          "type": "boolean",
+          "description": "Indica si la conversación fue cerrada o archivada por el equipo pastoral."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Fecha de inicio de la conversación asignada con FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "chat_id",
+        "ownerUid",
+        "nombre_congregante",
+        "ultimo_mensaje",
+        "fecha_actualizacion",
+        "no_leido_admin",
+        "no_leido_congregante",
+        "archivado",
+        "createdAt"
+      ]
+    },
+    "MensajePastoral": {
+      "title": "MensajePastoral",
+      "description": "Mensaje individual dentro de una conversación privada de consejería pastoral.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "description": "UID de Firebase Auth del congregante dueño del hilo (denormalizado para aislamiento en consultas)."
+        },
+        "texto": {
+          "type": "string",
+          "description": "Contenido del mensaje (1 a 2000 caracteres)."
+        },
+        "emisor": {
+          "type": "string",
+          "enum": ["congregante", "pastor"],
+          "description": "Rol de quien envía el mensaje ('congregante' o 'pastor')."
+        },
+        "nombre_emisor": {
+          "type": "string",
+          "description": "Nombre visible del remitente (1 a 100 caracteres)."
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Marca de tiempo del mensaje asignada con FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "ownerUid",
+        "texto",
+        "emisor",
+        "nombre_emisor",
+        "timestamp"
+      ]
     }
   },
   "firestore": {
@@ -288,6 +380,18 @@
         "$ref": "#/entities/Evento"
       },
       "description": "Calendario de eventos de la iglesia con imagen comprimida en Base64."
+    },
+    "/chats_pastorales/{chatId}": {
+      "schema": {
+        "$ref": "#/entities/ChatPastoral"
+      },
+      "description": "Conversaciones privadas 1 a 1 de consejería pastoral."
+    },
+    "/chats_pastorales/{chatId}/mensajes/{mensajeId}": {
+      "schema": {
+        "$ref": "#/entities/MensajePastoral"
+      },
+      "description": "Subcolección de mensajes en tiempo real por conversación pastoral."
     }
   }
 }

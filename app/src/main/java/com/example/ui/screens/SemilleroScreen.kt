@@ -105,20 +105,20 @@ private val semilleroVerses =
   listOf(
     SemilleroVerse(
       label = "La Semilla",
-      text = "Esta es, pues, la parábola: La semilla es la palabra de Dios.",
-      reference = "Lucas 8:11 (RVR1960)",
+      text = "Este es el significado de la parábola: La semilla es la palabra de Dios.",
+      reference = "Lucas 8:11 (NTV)",
     ),
     SemilleroVerse(
       label = "Raíces Firmes",
       text =
-        "Será como árbol plantado junto a corrientes de aguas, que da su fruto en su tiempo, y su hoja no cae; y todo lo que hace, prosperará.",
-      reference = "Salmos 1:3 (RVR1960)",
+        "Son como árboles plantados a la orilla de un río, que siempre dan fruto en su tiempo. Sus hojas nunca se marchitan, y prosperan en todo lo que hacen.",
+      reference = "Salmos 1:3 (NTV)",
     ),
     SemilleroVerse(
       label = "Cosecha",
       text =
-        "No nos cansemos, pues, de hacer bien; porque a su tiempo segaremos, si no desmayamos.",
-      reference = "Gálatas 6:9 (RVR1960)",
+        "Así que no nos cansemos de hacer el bien. A su debido tiempo, cosecharemos numerosas bendiciones si no nos damos por vencidos.",
+      reference = "Gálatas 6:9 (NTV)",
     ),
   )
 

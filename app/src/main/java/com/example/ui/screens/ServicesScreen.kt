@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Schedule
@@ -120,7 +121,9 @@ fun ServicesScreen(
   isSubmittingPrayer: Boolean,
   isAdminAuthenticated: Boolean = false,
   eventsCount: Int = 0,
+  hasUnreadPastorReply: Boolean = false,
   onOpenEvents: () -> Unit = {},
+  onOpenPastoralChat: () -> Unit = {},
   onSelectFilter: (ScheduleFilter) -> Unit,
   onToggleExpand: (String) -> Unit,
   onGoogleAuthSuccess: () -> Unit,
@@ -323,6 +326,65 @@ fun ServicesScreen(
               Icon(
                 imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                 contentDescription = "Abrir calendario de eventos",
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp),
+              )
+            }
+          }
+
+          Spacer(modifier = Modifier.height(10.dp))
+
+          val chatCardInteraction = remember { MutableInteractionSource() }
+          Surface(
+            onClick = onOpenPastoralChat,
+            interactionSource = chatCardInteraction,
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.40f)),
+            shadowElevation = 2.dp,
+            tonalElevation = 0.dp,
+            modifier =
+              Modifier.fillMaxWidth()
+                .bounceOnPress(chatCardInteraction)
+                .testTag("services_open_pastoral_chat_button"),
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Surface(
+                modifier = Modifier.size(38.dp),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                contentColor = MaterialTheme.colorScheme.primary,
+              ) {
+                Box(contentAlignment = Alignment.Center) {
+                  Icon(
+                    imageVector = Icons.Filled.Forum,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                  )
+                }
+              }
+              Spacer(modifier = Modifier.width(12.dp))
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = "💬 Hablar con un Pastor",
+                  style = MaterialTheme.typography.titleSmall,
+                  color = MaterialTheme.colorScheme.onSurface,
+                  fontWeight = FontWeight.Bold,
+                )
+                Text(
+                  text =
+                    if (hasUnreadPastorReply) "Tienes una nueva respuesta en Consejería"
+                    else "Chat privado 1 a 1 de consejería y oración",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+              Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                contentDescription = "Abrir chat pastoral",
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(18.dp),
               )
@@ -705,6 +767,7 @@ fun ServicesScreen(
       sermonTitulo = prayerSermon,
       isSubmitting = isSubmittingPrayer,
       isSignedInWithGoogle = isSignedInWithGoogle,
+      onOpenPastoralChat = onOpenPastoralChat,
       onDismiss = { prayerTargetSermonTitle = null },
       onSubmit = { nombre, mensaje, onDone ->
         onSubmitPrayerRequest(nombre, mensaje, prayerSermon, onDone)

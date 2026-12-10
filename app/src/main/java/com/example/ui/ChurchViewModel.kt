@@ -10,6 +10,7 @@ import com.example.data.AppUpdateRepository
 import com.example.data.ChurchContentRepository
 import com.example.data.ComunicadoRepository
 import com.example.data.EventRepository
+import com.example.data.PastoralChatRepository
 import com.example.data.SermonRepository
 import com.example.data.UpdateCheckResult
 import com.example.model.AdminConfigData
@@ -25,6 +26,9 @@ import com.example.model.DailyReflectionCatalog
 import com.example.model.FeaturedEventConfig
 import com.example.model.LocationConfig
 import com.example.model.OfrendasConfig
+import com.example.model.PastoralChatIdentity
+import com.example.model.PastoralChatMessage
+import com.example.model.PastoralChatThread
 import com.example.model.PrayerRequestItem
 import com.example.model.ScheduleFilter
 import com.example.model.ScheduleItem
@@ -90,7 +94,23 @@ data class ChurchUiState(
   val isMutatingEvent: Boolean = false,
   val isEventsOpen: Boolean = false,
   val focusedEventId: String? = null,
+  val isPastoralChatOpen: Boolean = false,
+  val pastoralChatIdentity: PastoralChatIdentity = PastoralChatIdentity(),
+  val congregantChatThread: PastoralChatThread? = null,
+  val congregantChatMessages: List<PastoralChatMessage> = emptyList(),
+  val pastoralChatError: String? = null,
+  val isSendingChatMessage: Boolean = false,
+  val adminChatThreads: List<PastoralChatThread> = emptyList(),
+  val selectedAdminChatId: String? = null,
+  val adminChatMessages: List<PastoralChatMessage> = emptyList(),
+  val adminChatsError: String? = null,
 ) {
+  val unreadAdminChatsCount: Int
+    get() = adminChatThreads.count { it.noLeidoAdmin && !it.archivado }
+
+  val hasUnreadPastorReply: Boolean
+    get() = congregantChatThread?.noLeidoCongregante == true
+
   val todayReflection: DailyReflection
     get() = DailyReflectionCatalog.reflectionForOffset(0)
   val allSchedules: List<ScheduleItem>
@@ -160,11 +180,22 @@ private sealed interface EventsSyncEvent {
   data class Error(val message: String) : EventsSyncEvent
 }
 
+private sealed interface AdminChatsSyncEvent {
+  data class Synced(val items: List<PastoralChatThread>) : AdminChatsSyncEvent
+  data class Error(val message: String) : AdminChatsSyncEvent
+}
+
+private sealed interface ChatMessagesSyncEvent {
+  data class Synced(val items: List<PastoralChatMessage>) : ChatMessagesSyncEvent
+  data class Error(val message: String) : ChatMessagesSyncEvent
+}
+
 class ChurchViewModel(application: Application) : AndroidViewModel(application) {
   private val repository = ChurchContentRepository(application.applicationContext)
   private val comunicadoRepository = ComunicadoRepository(application.applicationContext)
   private val sermonRepository = SermonRepository(application.applicationContext)
   private val eventRepository = EventRepository(application.applicationContext)
+  private val pastoralChatRepository = PastoralChatRepository(application.applicationContext)
   private val updateRepository = AppUpdateRepository(application.applicationContext)
 
   private val _uiState = MutableStateFlow(ChurchUiState())
@@ -172,10 +203,21 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
 
   private var authObserverJob: Job? = null
   private var prayerObserverJob: Job? = null
+  private var adminChatsObserverJob: Job? = null
+  private var adminChatMessagesJob: Job? = null
   private var updateDownloadJob: Job? = null
 
   init {
     EventNotificationManager.ensureChannel(application.applicationContext)
+    viewModelScope.launch {
+      val identity = pastoralChatRepository.getOrCreateIdentity()
+      _uiState.update { it.copy(pastoralChatIdentity = identity) }
+      pastoralChatRepository.observeLocalIdentity().collect { updatedIdentity ->
+        if (updatedIdentity.chatId.isNotBlank()) {
+          _uiState.update { it.copy(pastoralChatIdentity = updatedIdentity) }
+        }
+      }
+    }
     viewModelScope.launch {
       repository.contentFlow.collect { savedConfig ->
         _uiState.update { it.copy(contentConfig = savedConfig) }
@@ -201,9 +243,21 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
         _uiState.update { it.copy(adminSession = session) }
         if (session.isAdminAuthenticated) {
           observePrayerRequestsIfAuthorized()
+          observeAdminChatsIfAuthorized()
         } else {
           prayerObserverJob?.cancel()
-          _uiState.update { it.copy(prayerRequests = emptyList(), prayerRequestsError = null) }
+          adminChatsObserverJob?.cancel()
+          adminChatMessagesJob?.cancel()
+          _uiState.update {
+            it.copy(
+              prayerRequests = emptyList(),
+              prayerRequestsError = null,
+              adminChatThreads = emptyList(),
+              selectedAdminChatId = null,
+              adminChatMessages = emptyList(),
+              adminChatsError = null,
+            )
+          }
         }
       }
     }
@@ -286,9 +340,14 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
                     isCloudSyncActive = false,
                     isSermonsSyncActive = false,
                     isEventsSyncActive = false,
+                    congregantChatThread = null,
+                    congregantChatMessages = emptyList(),
+                    pastoralChatError = null,
                   )
                 }
                 prayerObserverJob?.cancel()
+                adminChatsObserverJob?.cancel()
+                adminChatMessagesJob?.cancel()
               } else {
                 launch {
                   val adminConfig = sermonRepository.fetchAdminConfig()
@@ -296,6 +355,88 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
                 }
                 if (_uiState.value.adminSession.isAdminAuthenticated) {
                   observePrayerRequestsIfAuthorized()
+                  observeAdminChatsIfAuthorized()
+                }
+
+                // Escucha en tiempo real del chat privado 1 a 1 del congregante
+                launch {
+                  val identity =
+                    pastoralChatRepository.getOrCreateIdentity(
+                      defaultName = user.displayName.orEmpty()
+                    )
+                  _uiState.update { it.copy(pastoralChatIdentity = identity) }
+
+                  launch {
+                    pastoralChatRepository
+                      .observeCongregantThread(identity.chatId)
+                      .catch { error ->
+                        val firestoreError = unwrapFirestoreException(error)
+                        if (firestoreError == null && error is CancellationException) throw error
+                        _uiState.update {
+                          it.copy(
+                            pastoralChatError =
+                              (firestoreError ?: error).localizedMessage
+                                ?: "No se pudo conectar el chat pastoral."
+                          )
+                        }
+                      }
+                      .collect { thread ->
+                        _uiState.update {
+                          it.copy(congregantChatThread = thread, pastoralChatError = null)
+                        }
+                        if (thread != null && thread.noLeidoCongregante && _uiState.value.isPastoralChatOpen) {
+                          launch { pastoralChatRepository.markThreadReadByCongregant(thread.chatId) }
+                        }
+                      }
+                  }
+
+                  launch {
+                    pastoralChatRepository
+                      .observeCongregantMessages(identity.chatId)
+                      .map<List<PastoralChatMessage>, ChatMessagesSyncEvent> {
+                        ChatMessagesSyncEvent.Synced(it)
+                      }
+                      .catch { error ->
+                        val firestoreError = unwrapFirestoreException(error)
+                        if (firestoreError == null && error is CancellationException) throw error
+                        emit(
+                          ChatMessagesSyncEvent.Error(
+                            (firestoreError ?: error).localizedMessage
+                              ?: "No se pudieron cargar los mensajes."
+                          )
+                        )
+                      }
+                      .collect { event ->
+                        when (event) {
+                          is ChatMessagesSyncEvent.Synced -> {
+                            _uiState.update {
+                              it.copy(
+                                congregantChatMessages = event.items,
+                                pastoralChatError = null,
+                              )
+                            }
+                            if (_uiState.value.isPastoralChatOpen) {
+                              pastoralChatRepository.markPastorMessagesNotified(event.items)
+                            } else {
+                              val newReplies =
+                                pastoralChatRepository.claimUnnotifiedPastorMessages(event.items)
+                              val latestReply = newReplies.lastOrNull()
+                              if (latestReply != null) {
+                                EventNotificationManager.notifyPastorReply(
+                                  context = getApplication(),
+                                  senderName = latestReply.nombreEmisor,
+                                  messagePreview = latestReply.texto,
+                                  messageId = latestReply.id,
+                                )
+                              }
+                            }
+                          }
+                          is ChatMessagesSyncEvent.Error -> {
+                            _uiState.update { it.copy(pastoralChatError = event.message) }
+                          }
+                        }
+                      }
+                  }
                 }
 
                 launch {
@@ -467,6 +608,40 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
       }
   }
 
+  private fun observeAdminChatsIfAuthorized() {
+    adminChatsObserverJob?.cancel()
+    adminChatsObserverJob =
+      viewModelScope.launch {
+        pastoralChatRepository
+          .observeAdminThreads()
+          .map<List<PastoralChatThread>, AdminChatsSyncEvent> { AdminChatsSyncEvent.Synced(it) }
+          .catch { error ->
+            val firestoreError = unwrapFirestoreException(error)
+            if (firestoreError == null && error is CancellationException) throw error
+            val rootError = firestoreError ?: error
+            val msg =
+              if (rootError is FirebaseFirestoreException &&
+                rootError.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
+              ) {
+                "Conecta un correo autorizado en Firebase para abrir la bandeja de consejería."
+              } else {
+                rootError.localizedMessage ?: "Sin conexión a la bandeja de consejería."
+              }
+            emit(AdminChatsSyncEvent.Error(msg))
+          }
+          .collect { event ->
+            when (event) {
+              is AdminChatsSyncEvent.Synced ->
+                _uiState.update {
+                  it.copy(adminChatThreads = event.items, adminChatsError = null)
+                }
+              is AdminChatsSyncEvent.Error ->
+                _uiState.update { it.copy(adminChatsError = event.message) }
+            }
+          }
+      }
+  }
+
   private fun unwrapFirestoreException(error: Throwable): FirebaseFirestoreException? =
     generateSequence(error) { it.cause }
       .filterIsInstance<FirebaseFirestoreException>()
@@ -542,6 +717,7 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
             )
           }
           observePrayerRequestsIfAuthorized()
+          observeAdminChatsIfAuthorized()
         },
         onFailure = { err ->
           _uiState.update {
@@ -574,6 +750,7 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
             )
           }
           observePrayerRequestsIfAuthorized()
+          observeAdminChatsIfAuthorized()
         },
         onFailure = { err ->
           _uiState.update {
@@ -591,6 +768,8 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
     viewModelScope.launch {
       sermonRepository.clearAdminSession()
       prayerObserverJob?.cancel()
+      adminChatsObserverJob?.cancel()
+      adminChatMessagesJob?.cancel()
       _uiState.update {
         it.copy(
           adminSession = AdminSessionState(isAdminAuthenticated = false),
@@ -598,6 +777,10 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
           isAdminPanelOpen = false,
           prayerRequests = emptyList(),
           prayerRequestsError = null,
+          adminChatThreads = emptyList(),
+          selectedAdminChatId = null,
+          adminChatMessages = emptyList(),
+          adminChatsError = null,
         )
       }
       onCompleted()
@@ -607,10 +790,18 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
   fun openPanelPastoral() {
     _uiState.update { it.copy(isPanelPastoralOpen = true) }
     observePrayerRequestsIfAuthorized()
+    observeAdminChatsIfAuthorized()
   }
 
   fun closePanelPastoral() {
-    _uiState.update { it.copy(isPanelPastoralOpen = false) }
+    adminChatMessagesJob?.cancel()
+    _uiState.update {
+      it.copy(
+        isPanelPastoralOpen = false,
+        selectedAdminChatId = null,
+        adminChatMessages = emptyList(),
+      )
+    }
   }
 
   fun openAdminPanel() {
@@ -675,6 +866,137 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
 
   fun closeEvents() {
     _uiState.update { it.copy(isEventsOpen = false, focusedEventId = null) }
+  }
+
+  fun openPastoralChat() {
+    _uiState.update { it.copy(isPastoralChatOpen = true, pastoralChatError = null) }
+    val state = _uiState.value
+    viewModelScope.launch {
+      pastoralChatRepository.markPastorMessagesNotified(state.congregantChatMessages)
+      val thread = state.congregantChatThread
+      if (thread != null && thread.noLeidoCongregante) {
+        pastoralChatRepository.markThreadReadByCongregant(thread.chatId)
+      }
+    }
+  }
+
+  fun closePastoralChat() {
+    _uiState.update { it.copy(isPastoralChatOpen = false) }
+  }
+
+  fun updateCongregantChatName(name: String) {
+    viewModelScope.launch {
+      val updated = pastoralChatRepository.saveCongregantName(name)
+      _uiState.update { it.copy(pastoralChatIdentity = updated) }
+    }
+  }
+
+  fun sendCongregantChatMessage(
+    text: String,
+    onResult: (Boolean, String) -> Unit,
+  ) {
+    if (_uiState.value.isSendingChatMessage) return
+    viewModelScope.launch {
+      _uiState.update { it.copy(isSendingChatMessage = true, pastoralChatError = null) }
+      val identity = pastoralChatRepository.getOrCreateIdentity()
+      val exists = _uiState.value.congregantChatThread != null
+      val result =
+        pastoralChatRepository.sendCongregantMessage(
+          chatId = identity.chatId,
+          congregantName = identity.displayName,
+          text = text,
+          threadExists = exists,
+        )
+      result.fold(
+        onSuccess = {
+          _uiState.update { it.copy(isSendingChatMessage = false) }
+          onResult(true, "Mensaje enviado.")
+        },
+        onFailure = { err ->
+          val msg = err.localizedMessage ?: "No se pudo enviar tu mensaje."
+          _uiState.update { it.copy(isSendingChatMessage = false, pastoralChatError = msg) }
+          onResult(false, msg)
+        },
+      )
+    }
+  }
+
+  fun selectAdminChatThread(chatId: String?) {
+    adminChatMessagesJob?.cancel()
+    _uiState.update {
+      it.copy(
+        selectedAdminChatId = chatId,
+        adminChatMessages = emptyList(),
+      )
+    }
+    if (chatId.isNullOrBlank()) return
+
+    val thread = _uiState.value.adminChatThreads.firstOrNull { it.chatId == chatId }
+    if (thread != null && thread.noLeidoAdmin) {
+      viewModelScope.launch { pastoralChatRepository.markThreadReadByAdmin(chatId) }
+    }
+
+    adminChatMessagesJob =
+      viewModelScope.launch {
+        pastoralChatRepository
+          .observeAdminMessages(chatId)
+          .catch { error ->
+            val firestoreError = unwrapFirestoreException(error)
+            if (firestoreError == null && error is CancellationException) throw error
+            _uiState.update {
+              it.copy(
+                adminChatsError =
+                  (firestoreError ?: error).localizedMessage ?: "No se pudieron cargar los mensajes."
+              )
+            }
+          }
+          .collect { msgs ->
+            _uiState.update { it.copy(adminChatMessages = msgs) }
+          }
+      }
+  }
+
+  fun sendPastorChatReply(
+    thread: PastoralChatThread,
+    text: String,
+    onResult: (Boolean, String) -> Unit,
+  ) {
+    if (_uiState.value.isSendingChatMessage) return
+    viewModelScope.launch {
+      _uiState.update { it.copy(isSendingChatMessage = true) }
+      val result = pastoralChatRepository.sendPastorReply(thread = thread, text = text)
+      result.fold(
+        onSuccess = {
+          _uiState.update { it.copy(isSendingChatMessage = false) }
+          onResult(true, "Respuesta enviada al congregante.")
+        },
+        onFailure = { err ->
+          _uiState.update { it.copy(isSendingChatMessage = false) }
+          onResult(false, mapFirestoreWriteError(err, "No se pudo enviar la respuesta."))
+        },
+      )
+    }
+  }
+
+  fun setAdminChatArchived(
+    chatId: String,
+    archived: Boolean,
+    onResult: (Boolean, String) -> Unit,
+  ) {
+    viewModelScope.launch {
+      val result = pastoralChatRepository.setThreadArchived(chatId = chatId, archived = archived)
+      result.fold(
+        onSuccess = {
+          onResult(
+            true,
+            if (archived) "Conversación archivada." else "Conversación reabierta.",
+          )
+        },
+        onFailure = { err ->
+          onResult(false, mapFirestoreWriteError(err, "No se pudo actualizar la conversación."))
+        },
+      )
+    }
   }
 
   fun createEvent(

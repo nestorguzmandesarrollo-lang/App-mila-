@@ -3,6 +3,53 @@ package com.example.bible
 import java.text.Normalizer
 import java.util.Locale
 
+enum class BibleTranslation(
+  val code: String,
+  val displayAcronym: String,
+  val fullName: String,
+  val shortSubtitle: String,
+  val apiSlugs: List<String>,
+) {
+  NTV(
+    code = "NTV",
+    displayAcronym = "NTV",
+    fullName = "Nueva Traducción Viviente",
+    shortSubtitle = "Español latinoamericano claro",
+    apiSlugs = listOf("NTV"),
+  ),
+  NVI(
+    code = "NVI",
+    displayAcronym = "NVI",
+    fullName = "Nueva Versión Internacional",
+    shortSubtitle = "Clara, fiel y contemporánea",
+    apiSlugs = listOf("NVI", "NVI2022"),
+  ),
+  DHH(
+    code = "DHH",
+    displayAcronym = "DHH",
+    fullName = "Dios Habla Hoy",
+    shortSubtitle = "Lenguaje sencillo y actual",
+    apiSlugs = listOf("DHH", "DHH94I"),
+  ),
+  RV1960(
+    code = "RV1960",
+    displayAcronym = "RVR1960",
+    fullName = "Reina-Valera 1960",
+    shortSubtitle = "Traducción clásica tradicional",
+    apiSlugs = listOf("RV1960", "RVR1960"),
+  );
+
+  companion object {
+    val DEFAULT: BibleTranslation = NTV
+
+    fun fromCode(code: String?): BibleTranslation =
+      entries.firstOrNull {
+        it.code.equals(code, ignoreCase = true) ||
+          it.displayAcronym.equals(code, ignoreCase = true)
+      } ?: DEFAULT
+  }
+}
+
 enum class BibleTestament(val label: String) {
   ANTIGUO("Antiguo Testamento"),
   NUEVO("Nuevo Testamento"),
