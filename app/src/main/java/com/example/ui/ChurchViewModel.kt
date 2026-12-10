@@ -88,6 +88,7 @@ data class ChurchUiState(
   val isCheckingForUpdate: Boolean = false,
   val updateDialogState: AppUpdateDialogState = AppUpdateDialogState.Hidden,
   val isDarkMode: Boolean = false,
+  val isThemeLoaded: Boolean = false,
   val events: List<ChurchEventItem> = emptyList(),
   val isEventsSyncActive: Boolean = false,
   val eventsSyncError: String? = null,
@@ -224,9 +225,13 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
       }
     }
     viewModelScope.launch {
-      repository.isDarkModeFlow.collect { enabled ->
-        _uiState.update { it.copy(isDarkMode = enabled) }
-      }
+      repository.isDarkModeFlow
+        .catch {
+          _uiState.update { it.copy(isThemeLoaded = true) }
+        }
+        .collect { enabled ->
+          _uiState.update { it.copy(isDarkMode = enabled, isThemeLoaded = true) }
+        }
     }
     viewModelScope.launch {
       updateRepository.observeCurrentVersionLabel().collect { versionLabel ->

@@ -1,13 +1,21 @@
 package com.example.ui.theme
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
 
 val LocalIsDarkTheme = staticCompositionLocalOf { false }
+
+private const val THEME_TRANSITION_MS = 350
 
 private val CasaDePazLightColorScheme =
   lightColorScheme(
@@ -62,15 +70,54 @@ private val CasaDePazDarkColorScheme =
   )
 
 @Composable
+private fun animateThemeColor(target: Color, label: String): Color {
+  val animated by
+    animateColorAsState(
+      targetValue = target,
+      animationSpec = tween(durationMillis = THEME_TRANSITION_MS, easing = FastOutSlowInEasing),
+      label = label,
+    )
+  return animated
+}
+
+@Composable
+private fun ColorScheme.animateTo(target: ColorScheme): ColorScheme =
+  copy(
+    primary = animateThemeColor(target.primary, "primary"),
+    onPrimary = animateThemeColor(target.onPrimary, "onPrimary"),
+    primaryContainer = animateThemeColor(target.primaryContainer, "primaryContainer"),
+    onPrimaryContainer = animateThemeColor(target.onPrimaryContainer, "onPrimaryContainer"),
+    secondary = animateThemeColor(target.secondary, "secondary"),
+    onSecondary = animateThemeColor(target.onSecondary, "onSecondary"),
+    secondaryContainer = animateThemeColor(target.secondaryContainer, "secondaryContainer"),
+    onSecondaryContainer = animateThemeColor(target.onSecondaryContainer, "onSecondaryContainer"),
+    tertiary = animateThemeColor(target.tertiary, "tertiary"),
+    onTertiary = animateThemeColor(target.onTertiary, "onTertiary"),
+    background = animateThemeColor(target.background, "background"),
+    onBackground = animateThemeColor(target.onBackground, "onBackground"),
+    surface = animateThemeColor(target.surface, "surface"),
+    onSurface = animateThemeColor(target.onSurface, "onSurface"),
+    surfaceVariant = animateThemeColor(target.surfaceVariant, "surfaceVariant"),
+    onSurfaceVariant = animateThemeColor(target.onSurfaceVariant, "onSurfaceVariant"),
+    surfaceContainerLowest = animateThemeColor(target.surfaceContainerLowest, "surfaceContainerLowest"),
+    surfaceContainerLow = animateThemeColor(target.surfaceContainerLow, "surfaceContainerLow"),
+    surfaceContainer = animateThemeColor(target.surfaceContainer, "surfaceContainer"),
+    surfaceContainerHigh = animateThemeColor(target.surfaceContainerHigh, "surfaceContainerHigh"),
+    outline = animateThemeColor(target.outline, "outline"),
+    outlineVariant = animateThemeColor(target.outlineVariant, "outlineVariant"),
+  )
+
+@Composable
 fun CasaDePazTheme(
   darkTheme: Boolean = false,
   content: @Composable () -> Unit,
 ) {
-  val colorScheme =
+  val targetScheme =
     if (darkTheme) CasaDePazDarkColorScheme else CasaDePazLightColorScheme
+  val animatedColorScheme = targetScheme.animateTo(targetScheme)
   CompositionLocalProvider(LocalIsDarkTheme provides darkTheme) {
     MaterialTheme(
-      colorScheme = colorScheme,
+      colorScheme = animatedColorScheme,
       typography = AppTypography,
       content = content,
     )

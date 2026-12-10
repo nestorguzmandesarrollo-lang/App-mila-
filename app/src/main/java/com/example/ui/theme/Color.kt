@@ -10,6 +10,7 @@ val CrimsonTint = Color(0x1F9B1B30) // #9B1B30 al 12% para círculos suaves de �
 val OnCrimsonTint = Color(0xFF751222)
 
 val PureWhite = Color(0xFFFFFFFF)
+val WarmIvoryPaper = Color(0xFFF2EDE4) // Papel Marfil Cálido sincronizado con el arranque
 val LightCanvas = Color(0xFFF7F4EF) // Crema cálido para alto contraste con tarjetas #FFFFFF
 val SoftNeutralSurface = Color(0xFFEFEAE2)
 val SubtleBorder = Color(0xFFE2DCD2)

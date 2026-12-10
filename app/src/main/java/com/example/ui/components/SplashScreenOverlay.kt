@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -48,10 +49,9 @@ import com.example.ui.theme.DarkCrimsonPrimary
 import com.example.ui.theme.IvoryText
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.WarmGoldAccent
+import com.example.ui.theme.WarmIvoryPaper
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-
-private val SplashIvoryBackground = Color(0xFFFAF7F2)
 
 @Composable
 fun SplashScreenOverlay(
@@ -105,7 +105,12 @@ fun SplashScreenOverlay(
         label = "ambient_pulse",
       )
 
-    val bgColor = if (isDark) DarkCharcoalCanvas else SplashIvoryBackground
+    val bgColor by
+      animateColorAsState(
+        targetValue = if (isDark) DarkCharcoalCanvas else WarmIvoryPaper,
+        animationSpec = tween(durationMillis = 350, easing = FastOutSlowInEasing),
+        label = "splash_bg_color",
+      )
     val accentCrimson = if (isDark) DarkCrimsonPrimary else CrimsonPrimary
     val titleColor = if (isDark) IvoryText else MaterialTheme.colorScheme.onBackground
 

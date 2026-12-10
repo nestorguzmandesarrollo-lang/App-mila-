@@ -1,18 +1,21 @@
 package com.example
 
 import android.app.Activity
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -93,45 +96,73 @@ import com.example.ui.screens.PlanSalvacionScreen
 import com.example.ui.screens.ReflexionDelDiaScreen
 import com.example.ui.screens.SemilleroScreen
 import com.example.ui.screens.ServicesScreen
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.example.ui.theme.CasaDePazTheme
+import com.example.ui.theme.DarkCharcoalCanvas
+import com.example.ui.theme.WarmIvoryPaper
 import com.google.firebase.FirebaseApp
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+  private val churchViewModel: ChurchViewModel by viewModels()
+
   override fun onCreate(savedInstanceState: Bundle?) {
+    val splashScreen = installSplashScreen()
     super.onCreate(savedInstanceState)
+
+    splashScreen.setKeepOnScreenCondition {
+      !churchViewModel.uiState.value.isThemeLoaded
+    }
+
     runCatching {
       if (FirebaseApp.getApps(this).isEmpty()) {
         FirebaseApp.initializeApp(this)
       }
     }
+
     enableEdgeToEdge(
-      statusBarStyle = SystemBarStyle.light(Color(0xFFF8F9FA).toArgb(), Color(0xFFF8F9FA).toArgb()),
-      navigationBarStyle = SystemBarStyle.light(Color.White.toArgb(), Color.White.toArgb()),
+      statusBarStyle =
+        SystemBarStyle.auto(
+          android.graphics.Color.TRANSPARENT,
+          android.graphics.Color.TRANSPARENT,
+        ),
+      navigationBarStyle =
+        SystemBarStyle.auto(
+          android.graphics.Color.TRANSPARENT,
+          android.graphics.Color.TRANSPARENT,
+        ),
     )
+
     setContent {
-      val churchViewModel: ChurchViewModel = viewModel()
       val uiState by churchViewModel.uiState.collectAsStateWithLifecycle()
 
-      LaunchedEffect(uiState.isDarkMode) {
+      LaunchedEffect(uiState.isThemeLoaded, uiState.isDarkMode) {
+        if (!uiState.isThemeLoaded) return@LaunchedEffect
+        val windowBgColor = if (uiState.isDarkMode) DarkCharcoalCanvas else WarmIvoryPaper
+        window.setBackgroundDrawable(ColorDrawable(windowBgColor.toArgb()))
         enableEdgeToEdge(
           statusBarStyle =
             if (uiState.isDarkMode) {
               SystemBarStyle.dark(Color(0xFF121110).toArgb())
             } else {
-              SystemBarStyle.light(Color(0xFFF7F4EF).toArgb(), Color(0xFFF7F4EF).toArgb())
+              SystemBarStyle.light(Color(0xFFF2EDE4).toArgb(), Color(0xFFF2EDE4).toArgb())
             },
           navigationBarStyle =
             if (uiState.isDarkMode) {
               SystemBarStyle.dark(Color(0xFF1E1C1A).toArgb())
             } else {
-              SystemBarStyle.light(Color.White.toArgb(), Color.White.toArgb())
+              SystemBarStyle.light(Color(0xFFF2EDE4).toArgb(), Color(0xFFF2EDE4).toArgb())
             },
         )
       }
 
-      CasaDePazTheme(darkTheme = uiState.isDarkMode) {
-        CasaDePazApp(viewModel = churchViewModel)
+      if (uiState.isThemeLoaded) {
+        CasaDePazTheme(darkTheme = uiState.isDarkMode) {
+          CasaDePazApp(viewModel = churchViewModel)
+        }
+      } else {
+        val neutralStartupBg = if (isSystemInDarkTheme()) DarkCharcoalCanvas else WarmIvoryPaper
+        Box(modifier = Modifier.fillMaxSize().background(neutralStartupBg))
       }
     }
   }
