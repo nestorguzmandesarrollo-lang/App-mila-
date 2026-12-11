@@ -345,11 +345,11 @@
     }
   },
   "firestore": {
-    "/iglesia/{comunicadoId}": {
+    "/iglesia/{documentoId}": {
       "schema": {
         "$ref": "#/entities/Comunicado"
       },
-      "description": "Documento principal de avisos y comunicados de la iglesia (comunicado_principal)."
+      "description": "Documentos públicos de lectura para miembros y edición exclusiva de administrador: comunicado_principal (Avisos y Comunicados) y discipulado_semanal (Discipulado Semanal)."
     },
     "/admins/{adminUid}": {
       "schema": {
