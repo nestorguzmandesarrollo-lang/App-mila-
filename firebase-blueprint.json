@@ -342,6 +342,79 @@
         "nombre_emisor",
         "timestamp"
       ]
+    },
+    "DiscipuladoVersiculo": {
+      "title": "DiscipuladoVersiculo",
+      "description": "Versículo bíblico clave citado en un estudio de discipulado.",
+      "type": "object",
+      "properties": {
+        "cita": {
+          "type": "string",
+          "description": "Cita bíblica (ej. Juan 3:16)."
+        },
+        "texto": {
+          "type": "string",
+          "description": "Texto opcional del versículo."
+        }
+      },
+      "required": [
+        "cita",
+        "texto"
+      ]
+    },
+    "Discipulado": {
+      "title": "Discipulado",
+      "description": "Estudio o enseñanza de discipulado publicada por el equipo pastoral de Mila Toluca.",
+      "type": "object",
+      "properties": {
+        "titulo": {
+          "type": "string",
+          "description": "Tema o título del discipulado (1 a 200 caracteres)."
+        },
+        "fecha": {
+          "type": "string",
+          "description": "Fecha en que se impartió el estudio (1 a 100 caracteres)."
+        },
+        "resumen": {
+          "type": "string",
+          "description": "Descripción breve de qué trató el discipulado (1 a 1000 caracteres)."
+        },
+        "palabra": {
+          "type": "string",
+          "description": "Enseñanza o mensaje completo impartido respetando saltos de línea (1 a 30000 caracteres)."
+        },
+        "versiculos": {
+          "type": "array",
+          "items": {
+            "$ref": "#/entities/DiscipuladoVersiculo"
+          },
+          "description": "Lista de versículos clave vistos en el estudio (máximo 30)."
+        },
+        "authorId": {
+          "type": "string",
+          "description": "UID de Firebase Auth del administrador creador."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Fecha de creación asignada con FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Última actualización asignada con FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "titulo",
+        "fecha",
+        "resumen",
+        "palabra",
+        "versiculos",
+        "authorId",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -392,6 +465,12 @@
         "$ref": "#/entities/MensajePastoral"
       },
       "description": "Subcolección de mensajes en tiempo real por conversación pastoral."
+    },
+    "/discipulados/{discipuladoId}": {
+      "schema": {
+        "$ref": "#/entities/Discipulado"
+      },
+      "description": "Estudios y enseñanzas de discipulado impartidas en Mila Toluca."
     }
   }
 }

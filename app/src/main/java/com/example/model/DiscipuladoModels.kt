@@ -11,45 +11,80 @@ import java.util.Locale
 
 @Keep
 @IgnoreExtraProperties
+data class DiscipuladoVersiculoDto(
+  val cita: String = "",
+  val texto: String = "",
+)
+
+@Keep
+@IgnoreExtraProperties
 data class DiscipuladoFirestoreDto(
   @DocumentId val id: String = "",
   val titulo: String = "",
-  val contenido: String = "",
-  val autorNombre: String = "",
+  val fecha: String = "",
+  val resumen: String = "",
+  val palabra: String = "",
+  val versiculos: List<DiscipuladoVersiculoDto> = emptyList(),
   val authorId: String = "",
   @ServerTimestamp val createdAt: Timestamp? = null,
   @ServerTimestamp val updatedAt: Timestamp? = null,
 )
 
-data class DiscipuladoUi(
-  val titulo: String = DEFAULT_TITLE,
-  val contenido: String = DEFAULT_BODY,
-  val autorNombre: String = DEFAULT_AUTHOR,
-  val updatedAtMillis: Long = 0L,
-  val isFromCloud: Boolean = false,
+data class DiscipuladoVersiculo(
+  val cita: String,
+  val texto: String = "",
+)
+
+data class DiscipuladoItem(
+  val id: String,
+  val titulo: String,
+  val fecha: String,
+  val resumen: String,
+  val palabra: String,
+  val versiculos: List<DiscipuladoVersiculo> = emptyList(),
+  val authorId: String = "",
+  val createdAtMillis: Long = 0L,
 ) {
-  val formattedDate: String
-    get() {
-      if (updatedAtMillis <= 0L) return "Estudio semanal • Mila Toluca"
-      val formatter =
-        SimpleDateFormat("d 'de' MMMM 'de' yyyy • h:mm a", Locale.forLanguageTag("es-MX"))
-      return "Actualizado el ${formatter.format(Date(updatedAtMillis))}"
-    }
-
-  val previewSummary: String
+  val versiculosCountLabel: String
     get() =
-      contenido
-        .lineSequence()
-        .map { it.trim() }
-        .firstOrNull { it.isNotEmpty() }
-        ?: "Tema, citas bíblicas y puntos de la semana"
-
-  companion object {
-    const val DEFAULT_TITLE = "Tema semanal de Discipulado"
-    const val DEFAULT_AUTHOR = "Mila Toluca • Discipulado"
-    const val DEFAULT_BODY =
-      "Aún no se ha publicado el discipulado de esta semana en la nube.\n\n" +
-        "Nos reunimos cada miércoles a las 6:00 p. m. y 7:00 p. m. en Mila Toluca para crecer juntos en la Palabra de Dios.\n\n" +
-        "Si eres administrador, puedes tocar \"Editar (Admin)\" para publicar el tema, las citas bíblicas y los puntos clave para toda la iglesia."
-  }
+      when (versiculos.size) {
+        0 -> "Sin versículos"
+        1 -> "1 versículo clave"
+        else -> "${versiculos.size} versículos clave"
+      }
 }
+
+fun formatDiscipuladoDate(millis: Long = System.currentTimeMillis()): String {
+  val formatter = SimpleDateFormat("d 'de' MMMM 'de' yyyy", Locale.forLanguageTag("es-MX"))
+  return formatter.format(Date(millis))
+}
+
+fun buildDiscipuladoShareText(item: DiscipuladoItem): String =
+  buildString {
+    appendLine("📖 *Discipulado · Mila Toluca*")
+    appendLine("*${item.titulo}*")
+    if (item.fecha.isNotBlank()) {
+      appendLine("📅 ${item.fecha}")
+    }
+    if (item.resumen.isNotBlank()) {
+      appendLine()
+      appendLine("*¿De qué trató?*")
+      appendLine(item.resumen)
+    }
+    if (item.versiculos.isNotEmpty()) {
+      appendLine()
+      appendLine("*Versículos clave:*")
+      item.versiculos.forEach { versiculo ->
+        if (versiculo.texto.isNotBlank()) {
+          appendLine("• *${versiculo.cita}*: \"${versiculo.texto}\"")
+        } else {
+          appendLine("• *${versiculo.cita}*")
+        }
+      }
+    }
+    if (item.palabra.isNotBlank()) {
+      appendLine()
+      appendLine("*Palabra impartida:*")
+      appendLine(item.palabra)
+    }
+  }.trim()

@@ -352,5 +352,54 @@ class ExampleRobolectricTest {
       assertTrue(secondClaim.isEmpty())
     }
   }
+
+  @Test
+  fun `discipulado repository preserves multiline teaching verses and deduplicates notifications`() {
+    runBlocking {
+      val context = ApplicationProvider.getApplicationContext<Context>()
+      val repo = com.example.data.DiscipuladoRepository(context, db = null, auth = null)
+      val now = 1_800_000_000_000L
+      val study =
+        com.example.model.DiscipuladoItem(
+          id = "disc_test_${System.nanoTime()}",
+          titulo = "Caminando en Unidad",
+          fecha = "10 de diciembre de 2026",
+          resumen = "Estudio sobre el amor fraternal en la iglesia.",
+          palabra = "Primer párrafo de enseñanza.\n\nSegundo párrafo con propósito.",
+          versiculos =
+            listOf(
+              com.example.model.DiscipuladoVersiculo(
+                cita = "Juan 13:34",
+                texto = "Un mandamiento nuevo os doy: Que os améis unos a otros.",
+              ),
+              com.example.model.DiscipuladoVersiculo(
+                cita = "Efesios 4:3",
+                texto = "",
+              ),
+            ),
+          authorId = "uid_admin",
+          createdAtMillis = now,
+        )
+
+      val encoded = repo.encodeDiscipulados(listOf(study))
+      val decoded = repo.decodeDiscipulados(encoded)
+      assertEquals(1, decoded.size)
+      assertEquals(study.titulo, decoded.first().titulo)
+      assertEquals(study.palabra, decoded.first().palabra)
+      assertEquals(2, decoded.first().versiculos.size)
+      assertEquals("Juan 13:34", decoded.first().versiculos[0].cita)
+
+      val firstClaim = repo.claimUnnotifiedDiscipulados(listOf(study), nowMillis = now)
+      assertEquals(1, firstClaim.size)
+      val secondClaim = repo.claimUnnotifiedDiscipulados(listOf(study), nowMillis = now)
+      assertTrue(secondClaim.isEmpty())
+
+      val shareText = com.example.model.buildDiscipuladoShareText(study)
+      assertTrue(shareText.contains("Caminando en Unidad"))
+      assertTrue(shareText.contains("Juan 13:34"))
+      assertTrue(shareText.contains("Primer párrafo de enseñanza."))
+    }
+  }
 }
+
 

@@ -5,26 +5,34 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.DiscipuladoFirestoreDto
-import com.example.model.DiscipuladoUi
+import com.example.model.DiscipuladoItem
+import com.example.model.DiscipuladoVersiculo
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Query
+import java.util.UUID
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONArray
+import org.json.JSONObject
 
-private val Context.discipuladoDataStore: DataStore<Preferences> by
-  preferencesDataStore(name = "discipulado_semanal_store")
+private val Context.discipuladosDataStore: DataStore<Preferences> by
+  preferencesDataStore(name = "discipulados_cache_store")
 
 class DiscipuladoRepository(
   context: Context,
@@ -38,155 +46,179 @@ class DiscipuladoRepository(
   )
 
   private val appContext = context.applicationContext
+  private val keyDiscipuladosCache = stringPreferencesKey("discipulados_cached_json")
+  private val keyNotifiedDiscipuladoIds = stringSetPreferencesKey("notified_discipulado_ids")
+  private val keyHasSeededBaseline = booleanPreferencesKey("discipulados_notif_baseline_seeded")
 
-  private val keyTitulo = stringPreferencesKey("discipulado_titulo")
-  private val keyContenido = stringPreferencesKey("discipulado_contenido")
-  private val keyAutorNombre = stringPreferencesKey("discipulado_autor")
-  private val keyUpdatedAtMillis = longPreferencesKey("discipulado_updated_millis")
-  private val keyFromCloud = booleanPreferencesKey("discipulado_from_cloud")
-
-  fun observeLocalDiscipulado(): Flow<DiscipuladoUi> =
-    appContext.discipuladoDataStore.data.map { prefs ->
-      val titulo = prefs[keyTitulo]
-      val contenido = prefs[keyContenido]
-      if (titulo.isNullOrBlank() || contenido.isNullOrBlank()) {
-        DiscipuladoUi()
-      } else {
-        DiscipuladoUi(
-          titulo = titulo,
-          contenido = contenido,
-          autorNombre = prefs[keyAutorNombre] ?: DiscipuladoUi.DEFAULT_AUTHOR,
-          updatedAtMillis = prefs[keyUpdatedAtMillis] ?: 0L,
-          isFromCloud = prefs[keyFromCloud] ?: false,
-        )
-      }
+  fun observeLocalDiscipulados(): Flow<List<DiscipuladoItem>> =
+    appContext.discipuladosDataStore.data.map { prefs ->
+      prefs[keyDiscipuladosCache]?.let(::decodeDiscipulados) ?: emptyList()
     }
 
   /**
-   * Listener en tiempo real (addSnapshotListener) sobre iglesia/discipulado_semanal.
-   * Debe suscribirse únicamente cuando existe un usuario autenticado.
+   * Escucha en tiempo real la colección "discipulados" ordenada por createdAt descendente.
    */
-  fun observeCloudDiscipulado(): Flow<DiscipuladoUi?> = callbackFlow {
+  fun observeCloudDiscipulados(): Flow<List<DiscipuladoItem>> = callbackFlow {
     val firestore = db
     val firebaseAuth = auth
     val uid = firebaseAuth?.currentUser?.uid
     if (firestore == null || firebaseAuth == null || uid.isNullOrBlank()) {
-      trySend(null)
       close()
       return@callbackFlow
     }
 
-    val docRef =
+    val query =
       firestore
-        .collection(ComunicadoRepository.COLLECTION_IGLESIA)
-        .document(DOC_DISCIPULADO_SEMANAL)
+        .collection(COLLECTION_DISCIPULADOS)
+        .orderBy("createdAt", Query.Direction.DESCENDING)
 
     val registration =
-      docRef.addSnapshotListener { snapshot, error ->
+      query.addSnapshotListener { snapshot, error ->
         if (error != null) {
+          if (isFirestoreOfflineOrTransientError(error)) {
+            return@addSnapshotListener
+          }
           if (firebaseAuth.currentUser?.uid == uid) {
-            handleFirestoreError(error, OperationType.GET, docRef.path)
+            handleFirestoreError(error, OperationType.LIST, COLLECTION_DISCIPULADOS)
           }
           close(error)
           return@addSnapshotListener
         }
 
-        if (snapshot != null && snapshot.exists()) {
-          val dto =
-            snapshot.toObject(
-              DiscipuladoFirestoreDto::class.java,
-              DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
-            )
-          if (dto != null && dto.titulo.isNotBlank() && dto.contenido.isNotBlank()) {
-            val resolvedTime = (dto.updatedAt ?: dto.createdAt ?: Timestamp.now()).toDate().time
-            val discipulado =
-              DiscipuladoUi(
-                titulo = dto.titulo,
-                contenido = dto.contenido,
-                autorNombre = dto.autorNombre.ifBlank { DiscipuladoUi.DEFAULT_AUTHOR },
-                updatedAtMillis = resolvedTime,
-                isFromCloud = true,
-              )
-            launch { saveLocalCache(discipulado) }
-            trySend(discipulado)
-          } else {
-            trySend(null)
-          }
-        } else {
-          trySend(null)
-        }
+        val items =
+          snapshot?.documents
+            ?.mapNotNull { doc -> mapDocumentToDiscipulado(doc) }
+            ?.sortedByDescending { it.createdAtMillis }
+            .orEmpty()
+
+        launch { saveLocalDiscipulados(items) }
+        trySend(items)
       }
 
     awaitClose { registration.remove() }
   }
 
-  suspend fun publishDiscipulado(
+  /**
+   * Devuelve únicamente los discipulados nuevos aún no notificados en DataStore, evitando
+   * ráfagas de estudios históricos en la primera sincronización.
+   */
+  suspend fun claimUnnotifiedDiscipulados(
+    items: List<DiscipuladoItem>,
+    nowMillis: Long = System.currentTimeMillis(),
+  ): List<DiscipuladoItem> {
+    val newlyDetected = mutableListOf<DiscipuladoItem>()
+    appContext.discipuladosDataStore.edit { prefs ->
+      val hasBaseline = prefs[keyHasSeededBaseline] ?: false
+      val alreadyNotified = prefs[keyNotifiedDiscipuladoIds].orEmpty()
+      val updatedSet = alreadyNotified.toMutableSet()
+
+      if (!hasBaseline) {
+        prefs[keyHasSeededBaseline] = true
+        if (items.isNotEmpty()) {
+          val sorted = items.sortedByDescending { it.createdAtMillis }
+          val newest = sorted.first()
+          val oneDayMs = TimeUnit.DAYS.toMillis(1)
+          if (newest.id.isNotBlank() &&
+            newest.id !in alreadyNotified &&
+            newest.createdAtMillis >= nowMillis - oneDayMs
+          ) {
+            newlyDetected.add(newest)
+          }
+          sorted.forEach { if (it.id.isNotBlank()) updatedSet.add(it.id) }
+          prefs[keyNotifiedDiscipuladoIds] = updatedSet.toList().takeLast(200).toSet()
+        }
+      } else {
+        items.forEach { item ->
+          if (item.id.isNotBlank() && item.id !in alreadyNotified) {
+            newlyDetected.add(item)
+            updatedSet.add(item.id)
+          }
+        }
+        if (newlyDetected.isNotEmpty()) {
+          prefs[keyNotifiedDiscipuladoIds] = updatedSet.toList().takeLast(200).toSet()
+        }
+      }
+    }
+    return newlyDetected
+  }
+
+  suspend fun createDiscipulado(
     titulo: String,
-    contenido: String,
-    autorNombre: String,
-  ): Result<DiscipuladoUi> {
-    val cleanTitle = titulo.trim().ifBlank { DiscipuladoUi.DEFAULT_TITLE }
-    val cleanBody = contenido.trim()
-    val cleanAuthor = autorNombre.trim().ifBlank { DiscipuladoUi.DEFAULT_AUTHOR }
-    val docPath = "${ComunicadoRepository.COLLECTION_IGLESIA}/$DOC_DISCIPULADO_SEMANAL"
+    fecha: String,
+    resumen: String,
+    palabra: String,
+    versiculos: List<DiscipuladoVersiculo>,
+  ): Result<DiscipuladoItem> {
+    val cleanTitle = titulo.trim()
+    val cleanFecha = fecha.trim()
+    val cleanResumen = resumen.trim()
+    val cleanPalabra = palabra.trim()
+    val cleanVersiculos = sanitizeVersiculos(versiculos)
+    val discipuladoId = "disc_${UUID.randomUUID().toString().replace("-", "").take(20)}"
+    val docPath = "$COLLECTION_DISCIPULADOS/$discipuladoId"
 
     return try {
-      require(cleanTitle.length <= ComunicadoRepository.MAX_TITLE_LENGTH) {
-        "El título no puede exceder ${ComunicadoRepository.MAX_TITLE_LENGTH} caracteres."
-      }
-      require(cleanBody.isNotEmpty() && cleanBody.length <= ComunicadoRepository.MAX_BODY_LENGTH) {
-        "El contenido debe tener entre 1 y ${ComunicadoRepository.MAX_BODY_LENGTH} caracteres."
-      }
-      require(cleanAuthor.length <= ComunicadoRepository.MAX_AUTHOR_LENGTH) {
-        "El nombre del autor no puede exceder ${ComunicadoRepository.MAX_AUTHOR_LENGTH} caracteres."
-      }
+      validateInputs(
+        titulo = cleanTitle,
+        fecha = cleanFecha,
+        resumen = cleanResumen,
+        palabra = cleanPalabra,
+        versiculos = cleanVersiculos,
+      )
 
       val firestore =
-        db ?: error("Firebase no está configurado en esta compilación (falta google-services.json).")
+        db ?: error("Firebase no está disponible en esta compilación (revisa google-services.json).")
       val uid =
         auth?.currentUser?.uid
-          ?: error("Inicia sesión con tu cuenta de administrador de Google para publicar.")
+          ?: error("Conecta tu cuenta Google autorizada arriba para publicar el discipulado.")
 
-      val docRef =
-        firestore
-          .collection(ComunicadoRepository.COLLECTION_IGLESIA)
-          .document(DOC_DISCIPULADO_SEMANAL)
-
-      val existingSnapshot = docRef.get().await()
-
-      if (!existingSnapshot.exists()) {
-        val createPayload =
+      val versiculosPayload =
+        cleanVersiculos.map { versiculo ->
           mapOf(
-            "titulo" to cleanTitle,
-            "contenido" to cleanBody,
-            "autorNombre" to cleanAuthor,
-            "authorId" to uid,
-            "createdAt" to FieldValue.serverTimestamp(),
-            "updatedAt" to FieldValue.serverTimestamp(),
+            "cita" to versiculo.cita,
+            "texto" to versiculo.texto,
           )
-        docRef.set(createPayload).await()
-      } else {
-        val updatePayload =
-          mapOf(
-            "titulo" to cleanTitle,
-            "contenido" to cleanBody,
-            "autorNombre" to cleanAuthor,
-            "authorId" to uid,
-            "updatedAt" to FieldValue.serverTimestamp(),
-          )
-        docRef.update(updatePayload).await()
-      }
+        }
 
-      val published =
-        DiscipuladoUi(
-          titulo = cleanTitle,
-          contenido = cleanBody,
-          autorNombre = cleanAuthor,
-          updatedAtMillis = System.currentTimeMillis(),
-          isFromCloud = true,
+      val payload =
+        mapOf(
+          "titulo" to cleanTitle,
+          "fecha" to cleanFecha,
+          "resumen" to cleanResumen,
+          "palabra" to cleanPalabra,
+          "versiculos" to versiculosPayload,
+          "authorId" to uid,
+          "createdAt" to FieldValue.serverTimestamp(),
+          "updatedAt" to FieldValue.serverTimestamp(),
         )
-      saveLocalCache(published)
-      Result.success(published)
+
+      val setTask = firestore.collection(COLLECTION_DISCIPULADOS).document(discipuladoId).set(payload)
+      setTask.addOnFailureListener { err ->
+        if (!isFirestoreOfflineOrTransientError(err)) {
+          handleFirestoreError(err, OperationType.WRITE, docPath)
+        }
+      }
+      withTimeoutOrNull(2000L) { setTask.await() }
+
+      val created =
+        DiscipuladoItem(
+          id = discipuladoId,
+          titulo = cleanTitle,
+          fecha = cleanFecha,
+          resumen = cleanResumen,
+          palabra = cleanPalabra,
+          versiculos = cleanVersiculos,
+          authorId = uid,
+          createdAtMillis = System.currentTimeMillis(),
+        )
+
+      val currentLocal = observeLocalDiscipulados().first()
+      saveLocalDiscipulados(
+        (listOf(created) + currentLocal.filterNot { it.id == created.id })
+          .sortedByDescending { it.createdAtMillis }
+      )
+
+      Result.success(created)
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
@@ -195,17 +227,266 @@ class DiscipuladoRepository(
     }
   }
 
-  private suspend fun saveLocalCache(discipulado: DiscipuladoUi) {
-    appContext.discipuladoDataStore.edit { prefs ->
-      prefs[keyTitulo] = discipulado.titulo
-      prefs[keyContenido] = discipulado.contenido
-      prefs[keyAutorNombre] = discipulado.autorNombre
-      prefs[keyUpdatedAtMillis] = discipulado.updatedAtMillis
-      prefs[keyFromCloud] = discipulado.isFromCloud
+  suspend fun updateDiscipulado(
+    discipuladoId: String,
+    titulo: String,
+    fecha: String,
+    resumen: String,
+    palabra: String,
+    versiculos: List<DiscipuladoVersiculo>,
+  ): Result<DiscipuladoItem> {
+    val cleanTitle = titulo.trim()
+    val cleanFecha = fecha.trim()
+    val cleanResumen = resumen.trim()
+    val cleanPalabra = palabra.trim()
+    val cleanVersiculos = sanitizeVersiculos(versiculos)
+    val docPath = "$COLLECTION_DISCIPULADOS/$discipuladoId"
+
+    return try {
+      require(discipuladoId.isNotBlank()) { "ID de discipulado inválido." }
+      validateInputs(
+        titulo = cleanTitle,
+        fecha = cleanFecha,
+        resumen = cleanResumen,
+        palabra = cleanPalabra,
+        versiculos = cleanVersiculos,
+      )
+
+      val firestore =
+        db ?: error("Firebase no está disponible en esta compilación.")
+      val uid =
+        auth?.currentUser?.uid
+          ?: error("Conecta tu cuenta Google autorizada para editar el discipulado.")
+
+      val versiculosPayload =
+        cleanVersiculos.map { versiculo ->
+          mapOf(
+            "cita" to versiculo.cita,
+            "texto" to versiculo.texto,
+          )
+        }
+
+      val updateTask =
+        firestore
+          .collection(COLLECTION_DISCIPULADOS)
+          .document(discipuladoId)
+          .update(
+            mapOf(
+              "titulo" to cleanTitle,
+              "fecha" to cleanFecha,
+              "resumen" to cleanResumen,
+              "palabra" to cleanPalabra,
+              "versiculos" to versiculosPayload,
+              "updatedAt" to FieldValue.serverTimestamp(),
+            )
+          )
+      updateTask.addOnFailureListener { err ->
+        if (!isFirestoreOfflineOrTransientError(err)) {
+          handleFirestoreError(err, OperationType.UPDATE, docPath)
+        }
+      }
+      withTimeoutOrNull(2000L) { updateTask.await() }
+
+      val currentLocal = observeLocalDiscipulados().first()
+      val existing = currentLocal.firstOrNull { it.id == discipuladoId }
+      val updated =
+        DiscipuladoItem(
+          id = discipuladoId,
+          titulo = cleanTitle,
+          fecha = cleanFecha,
+          resumen = cleanResumen,
+          palabra = cleanPalabra,
+          versiculos = cleanVersiculos,
+          authorId = existing?.authorId?.ifBlank { uid } ?: uid,
+          createdAtMillis = existing?.createdAtMillis ?: System.currentTimeMillis(),
+        )
+      saveLocalDiscipulados(
+        (listOf(updated) + currentLocal.filterNot { it.id == updated.id })
+          .sortedByDescending { it.createdAtMillis }
+      )
+
+      Result.success(updated)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.UPDATE, docPath)
+      Result.failure(e)
     }
   }
 
+  suspend fun deleteDiscipulado(discipuladoId: String): Result<Unit> {
+    val docPath = "$COLLECTION_DISCIPULADOS/$discipuladoId"
+    return try {
+      require(discipuladoId.isNotBlank()) { "ID de discipulado inválido." }
+      val firestore = db ?: error("Firebase no está disponible en esta compilación.")
+      auth?.currentUser?.uid
+        ?: error("Conecta tu cuenta Google autorizada para eliminar el discipulado.")
+
+      val delTask = firestore.collection(COLLECTION_DISCIPULADOS).document(discipuladoId).delete()
+      delTask.addOnFailureListener { err ->
+        if (!isFirestoreOfflineOrTransientError(err)) {
+          handleFirestoreError(err, OperationType.DELETE, docPath)
+        }
+      }
+      withTimeoutOrNull(2000L) { delTask.await() }
+      val updatedLocal = observeLocalDiscipulados().first().filterNot { it.id == discipuladoId }
+      saveLocalDiscipulados(updatedLocal)
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      if (isFirestoreOfflineOrTransientError(e)) {
+        Result.success(Unit)
+      } else {
+        handleFirestoreError(e, OperationType.DELETE, docPath)
+        Result.failure(e)
+      }
+    }
+  }
+
+  private fun sanitizeVersiculos(versiculos: List<DiscipuladoVersiculo>): List<DiscipuladoVersiculo> =
+    versiculos
+      .mapNotNull { item ->
+        val cita = item.cita.trim().take(MAX_VERSE_CITA_LENGTH)
+        if (cita.isBlank()) null
+        else DiscipuladoVersiculo(cita = cita, texto = item.texto.trim().take(MAX_VERSE_TEXT_LENGTH))
+      }
+      .take(MAX_VERSICULOS)
+
+  private fun validateInputs(
+    titulo: String,
+    fecha: String,
+    resumen: String,
+    palabra: String,
+    versiculos: List<DiscipuladoVersiculo>,
+  ) {
+    require(titulo.isNotEmpty() && titulo.length <= MAX_TITLE_LENGTH) {
+      "El título del discipulado debe tener entre 1 y $MAX_TITLE_LENGTH caracteres."
+    }
+    require(fecha.isNotEmpty() && fecha.length <= MAX_FECHA_LENGTH) {
+      "Indica la fecha del discipulado (1 a $MAX_FECHA_LENGTH caracteres)."
+    }
+    require(resumen.isNotEmpty() && resumen.length <= MAX_RESUMEN_LENGTH) {
+      "Escribe brevemente de qué trató el discipulado (1 a $MAX_RESUMEN_LENGTH caracteres)."
+    }
+    require(palabra.isNotEmpty() && palabra.length <= MAX_PALABRA_LENGTH) {
+      "Escribe la palabra o enseñanza completa (1 a $MAX_PALABRA_LENGTH caracteres)."
+    }
+    require(versiculos.size <= MAX_VERSICULOS) {
+      "Puedes agregar hasta $MAX_VERSICULOS versículos clave por estudio."
+    }
+  }
+
+  private fun mapDocumentToDiscipulado(doc: DocumentSnapshot): DiscipuladoItem? {
+    val dto =
+      runCatching {
+        doc.toObject(
+          DiscipuladoFirestoreDto::class.java,
+          DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+        )
+      }.getOrNull() ?: return null
+
+    if (dto.titulo.isBlank()) return null
+    val resolvedMillis = (dto.createdAt ?: dto.updatedAt ?: Timestamp.now()).toDate().time
+
+    return DiscipuladoItem(
+      id = doc.id,
+      titulo = dto.titulo,
+      fecha = dto.fecha.ifBlank { "Estudio bíblico" },
+      resumen = dto.resumen,
+      palabra = dto.palabra,
+      versiculos =
+        dto.versiculos
+          .mapNotNull { verse ->
+            val cita = verse.cita.trim()
+            if (cita.isBlank()) null else DiscipuladoVersiculo(cita = cita, texto = verse.texto.trim())
+          },
+      authorId = dto.authorId,
+      createdAtMillis = resolvedMillis,
+    )
+  }
+
+  private suspend fun saveLocalDiscipulados(items: List<DiscipuladoItem>) {
+    appContext.discipuladosDataStore.edit { prefs ->
+      prefs[keyDiscipuladosCache] = encodeDiscipulados(items)
+    }
+  }
+
+  internal fun encodeDiscipulados(items: List<DiscipuladoItem>): String {
+    val array = JSONArray()
+    items.forEach { item ->
+      val versesArray = JSONArray()
+      item.versiculos.forEach { verse ->
+        versesArray.put(
+          JSONObject()
+            .put("cita", verse.cita)
+            .put("texto", verse.texto)
+        )
+      }
+      array.put(
+        JSONObject()
+          .put("id", item.id)
+          .put("titulo", item.titulo)
+          .put("fecha", item.fecha)
+          .put("resumen", item.resumen)
+          .put("palabra", item.palabra)
+          .put("versiculos", versesArray)
+          .put("authorId", item.authorId)
+          .put("createdAtMillis", item.createdAtMillis)
+      )
+    }
+    return array.toString()
+  }
+
+  internal fun decodeDiscipulados(raw: String): List<DiscipuladoItem> =
+    runCatching {
+      val array = JSONArray(raw)
+      val list = ArrayList<DiscipuladoItem>(array.length())
+      for (i in 0 until array.length()) {
+        val obj = array.getJSONObject(i)
+        val titulo = obj.optString("titulo", "")
+        if (titulo.isNotBlank()) {
+          val versesJson = obj.optJSONArray("versiculos")
+          val verses = mutableListOf<DiscipuladoVersiculo>()
+          if (versesJson != null) {
+            for (v in 0 until versesJson.length()) {
+              val vObj = versesJson.optJSONObject(v) ?: continue
+              val cita = vObj.optString("cita", "").trim()
+              if (cita.isNotBlank()) {
+                verses.add(
+                  DiscipuladoVersiculo(
+                    cita = cita,
+                    texto = vObj.optString("texto", "").trim(),
+                  )
+                )
+              }
+            }
+          }
+          list.add(
+            DiscipuladoItem(
+              id = obj.getString("id"),
+              titulo = titulo,
+              fecha = obj.optString("fecha", ""),
+              resumen = obj.optString("resumen", ""),
+              palabra = obj.optString("palabra", ""),
+              versiculos = verses,
+              authorId = obj.optString("authorId", ""),
+              createdAtMillis = obj.optLong("createdAtMillis", 0L),
+            )
+          )
+        }
+      }
+      list.sortedByDescending { it.createdAtMillis }
+    }.getOrDefault(emptyList())
+
   companion object {
-    const val DOC_DISCIPULADO_SEMANAL = "discipulado_semanal"
+    const val COLLECTION_DISCIPULADOS = "discipulados"
+    const val MAX_TITLE_LENGTH = 200
+    const val MAX_FECHA_LENGTH = 100
+    const val MAX_RESUMEN_LENGTH = 1000
+    const val MAX_PALABRA_LENGTH = 30000
+    const val MAX_VERSICULOS = 30
+    const val MAX_VERSE_CITA_LENGTH = 120
+    const val MAX_VERSE_TEXT_LENGTH = 1200
   }
 }

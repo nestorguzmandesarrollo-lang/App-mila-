@@ -28,6 +28,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Delete
@@ -86,6 +87,8 @@ import com.example.data.SermonRepository
 import com.example.model.AdminConfigData
 import com.example.model.AdminSessionState
 import com.example.model.ChurchEventItem
+import com.example.model.DiscipuladoItem
+import com.example.model.DiscipuladoVersiculo
 import com.example.model.OfrendasConfig
 import com.example.model.PastoralChatMessage
 import com.example.model.PastoralChatThread
@@ -93,9 +96,11 @@ import com.example.model.PrayerRequestItem
 import com.example.model.SermonItem
 import com.example.model.buildEmbeddedVideoInfo
 import com.example.ui.components.InfoBadgePill
+import kotlinx.coroutines.launch
 
 private enum class PastoralTab(val label: String) {
   PREDICAS("Prédicas"),
+  DISCIPULADOS("Discipulados"),
   EVENTOS("Eventos"),
   CONSEJERIA("Consejería"),
   ORACION("Oración"),
@@ -107,6 +112,7 @@ private enum class PastoralTab(val label: String) {
 fun PredicasAdminScreen(
   sermons: List<SermonItem>,
   events: List<ChurchEventItem>,
+  discipulados: List<DiscipuladoItem> = emptyList(),
   prayerRequests: List<PrayerRequestItem>,
   prayerRequestsError: String?,
   adminChatThreads: List<PastoralChatThread> = emptyList(),
@@ -121,6 +127,7 @@ fun PredicasAdminScreen(
   currentUserEmail: String?,
   isMutating: Boolean,
   isMutatingEvent: Boolean,
+  isMutatingDiscipulado: Boolean = false,
   onGoogleAuthChanged: () -> Unit,
   onCreatePredica: (
     titulo: String,
@@ -142,6 +149,24 @@ fun PredicasAdminScreen(
     onDone: (Boolean, String) -> Unit,
   ) -> Unit,
   onDeletePredica: (sermonId: String, onDone: (Boolean, String) -> Unit) -> Unit,
+  onCreateDiscipulado: (
+    titulo: String,
+    fecha: String,
+    resumen: String,
+    palabra: String,
+    versiculos: List<DiscipuladoVersiculo>,
+    onDone: (Boolean, String) -> Unit,
+  ) -> Unit = { _, _, _, _, _, _ -> },
+  onUpdateDiscipulado: (
+    discipuladoId: String,
+    titulo: String,
+    fecha: String,
+    resumen: String,
+    palabra: String,
+    versiculos: List<DiscipuladoVersiculo>,
+    onDone: (Boolean, String) -> Unit,
+  ) -> Unit = { _, _, _, _, _, _, _ -> },
+  onDeleteDiscipulado: (discipuladoId: String, onDone: (Boolean, String) -> Unit) -> Unit = { _, _ -> },
   onCreateEvent: (
     titulo: String,
     descripcion: String,
@@ -163,6 +188,7 @@ fun PredicasAdminScreen(
   onClose: () -> Unit,
 ) {
   var activeTab by rememberSaveable { mutableStateOf(PastoralTab.PREDICAS) }
+  val mainScrollState = rememberScrollState()
   BackHandler {
     if (activeTab == PastoralTab.CONSEJERIA && selectedAdminChatId != null) {
       onSelectAdminChatThread(null)
@@ -277,7 +303,7 @@ fun PredicasAdminScreen(
             .fillMaxWidth()
             .imePadding()
             .navigationBarsPadding()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(mainScrollState)
             .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
       ) {
@@ -299,6 +325,8 @@ fun PredicasAdminScreen(
                   "${tab.label} (${prayerRequests.size})"
                 tab == PastoralTab.EVENTOS && events.isNotEmpty() ->
                   "${tab.label} (${events.size})"
+                tab == PastoralTab.DISCIPULADOS && discipulados.isNotEmpty() ->
+                  "${tab.label} (${discipulados.size})"
                 else -> tab.label
               }
             FilterChip(
@@ -309,6 +337,7 @@ fun PredicasAdminScreen(
                   imageVector =
                     when (tab) {
                       PastoralTab.PREDICAS -> Icons.Filled.LiveTv
+                      PastoralTab.DISCIPULADOS -> Icons.Filled.AutoStories
                       PastoralTab.EVENTOS -> Icons.Filled.Event
                       PastoralTab.CONSEJERIA -> Icons.Filled.Forum
                       PastoralTab.ORACION -> Icons.Filled.VolunteerActivism
@@ -956,6 +985,24 @@ fun PredicasAdminScreen(
                 }
               }
             }
+          }
+
+          PastoralTab.DISCIPULADOS -> {
+            DiscipuladoAdminSection(
+              discipulados = discipulados,
+              isSignedInWithGoogle = isSignedInWithGoogle,
+              isMutating = isMutatingDiscipulado,
+              onCreateDiscipulado = onCreateDiscipulado,
+              onUpdateDiscipulado = onUpdateDiscipulado,
+              onDeleteDiscipulado = onDeleteDiscipulado,
+              onFeedback = { isError, message ->
+                isFeedbackError = isError
+                feedbackMessage = message
+              },
+              onScrollToTop = {
+                coroutineScope.launch { mainScrollState.animateScrollTo(0) }
+              },
+            )
           }
 
           PastoralTab.EVENTOS -> {

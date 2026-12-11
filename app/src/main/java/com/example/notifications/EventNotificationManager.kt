@@ -15,6 +15,7 @@ import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
 import com.example.model.ChurchEventItem
+import com.example.model.DiscipuladoItem
 import java.util.concurrent.TimeUnit
 
 data class ScheduledReminderSpec(
@@ -33,8 +34,15 @@ object EventNotificationManager {
   const val PASTORAL_CHAT_CHANNEL_DESCRIPTION =
     "Respuestas privadas del Equipo Pastoral de Mila Toluca"
 
+  const val DISCIPULADO_CHANNEL_ID = "mila_toluca_discipulados_channel"
+  const val DISCIPULADO_CHANNEL_NAME = "Discipulados"
+  const val DISCIPULADO_CHANNEL_DESCRIPTION =
+    "Avisos cuando hay un nuevo estudio de Discipulado disponible en Mila Toluca"
+
   const val EXTRA_OPEN_EVENTS = "extra_open_events"
   const val EXTRA_OPEN_PASTORAL_CHAT = "extra_open_pastoral_chat"
+  const val EXTRA_OPEN_DISCIPULADO = "extra_open_discipulado"
+  const val EXTRA_DISCIPULADO_ID = "extra_discipulado_id"
   const val EXTRA_EVENT_ID = "extra_event_id"
   const val EXTRA_EVENT_TITLE = "extra_event_title"
   const val EXTRA_EVENT_TIME = "extra_event_time"
@@ -75,6 +83,18 @@ object EventNotificationManager {
           }
         manager.createNotificationChannel(chatChannel)
       }
+      if (manager.getNotificationChannel(DISCIPULADO_CHANNEL_ID) == null) {
+        val discipuladoChannel =
+          NotificationChannel(
+            DISCIPULADO_CHANNEL_ID,
+            DISCIPULADO_CHANNEL_NAME,
+            NotificationManager.IMPORTANCE_HIGH,
+          ).apply {
+            description = DISCIPULADO_CHANNEL_DESCRIPTION
+            enableVibration(true)
+          }
+        manager.createNotificationChannel(discipuladoChannel)
+      }
     }
   }
 
@@ -98,6 +118,43 @@ object EventNotificationManager {
       body = body,
       eventId = event.id,
     )
+  }
+
+  fun notifyNewDiscipulado(context: Context, discipulado: DiscipuladoItem): Boolean {
+    ensureChannel(context)
+    if (!hasNotificationPermission(context)) return false
+
+    val notificationId = ("discipulado_${discipulado.id}").hashCode()
+    val body = discipulado.titulo.trim().ifBlank { "Estudio bíblico disponible en Mila Toluca" }
+    val openIntent =
+      Intent(context, MainActivity::class.java).apply {
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        putExtra(EXTRA_OPEN_DISCIPULADO, true)
+        putExtra(EXTRA_DISCIPULADO_ID, discipulado.id)
+      }
+    val contentIntent =
+      PendingIntent.getActivity(
+        context,
+        notificationId,
+        openIntent,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+      )
+
+    val notification =
+      NotificationCompat.Builder(context, DISCIPULADO_CHANNEL_ID)
+        .setSmallIcon(R.drawable.ic_event_calendar_notification)
+        .setContentTitle("Nuevo Discipulado disponible")
+        .setContentText(body)
+        .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+        .setPriority(NotificationCompat.PRIORITY_HIGH)
+        .setAutoCancel(true)
+        .setContentIntent(contentIntent)
+        .build()
+
+    return runCatching {
+      NotificationManagerCompat.from(context).notify(notificationId, notification)
+      true
+    }.getOrDefault(false)
   }
 
   fun notifyPastorReply(
