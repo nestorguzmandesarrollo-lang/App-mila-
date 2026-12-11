@@ -32,7 +32,6 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -64,6 +63,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -249,12 +249,16 @@ fun CasaDePazApp(
     viewModel.selectDestination(destination)
   }
 
+  LaunchedEffect(uiState.currentDestination) {
+    currentDestination = uiState.currentDestination
+  }
+
   val activeOverlay =
     when {
       uiState.isAdminPanelOpen -> ActiveOverlayScreen.ADMIN_PANEL
       uiState.isPanelPastoralOpen -> ActiveOverlayScreen.PANEL_PASTORAL
       uiState.isPastoralChatOpen -> ActiveOverlayScreen.PASTORAL_CHAT
-      uiState.isDiscipuladoOpen -> ActiveOverlayScreen.DISCIPULADO
+      uiState.isMisionVisionOpen -> ActiveOverlayScreen.MISION_VISION
       uiState.isEventsOpen -> ActiveOverlayScreen.EVENTS
       uiState.isAvisosOpen -> ActiveOverlayScreen.AVISOS
       uiState.isEstadoAnimoOpen -> ActiveOverlayScreen.ESTADO_ANIMO
@@ -387,13 +391,13 @@ fun CasaDePazApp(
             onBack = viewModel::closePastoralChat,
           )
 
-        ActiveOverlayScreen.DISCIPULADO ->
-          DiscipuladoScreen(
-            discipulados = uiState.discipulados,
-            isCloudSyncActive = uiState.isDiscipuladosSyncActive,
-            discipuladosSyncError = uiState.discipuladosSyncError,
-            initialFocusedDiscipuladoId = uiState.focusedDiscipuladoId,
-            onBack = viewModel::closeDiscipulado,
+        ActiveOverlayScreen.MISION_VISION ->
+          MissionVisionScreen(
+            onOpenPlanSalvacion = {
+              viewModel.closeMisionVision()
+              viewModel.openPlanSalvacion()
+            },
+            onBack = viewModel::closeMisionVision,
           )
 
         ActiveOverlayScreen.EVENTS ->
@@ -543,9 +547,10 @@ fun CasaDePazApp(
               onOpenAvisos = viewModel::openAvisos,
               onOpenEstadoAnimo = viewModel::openEstadoAnimo,
               onOpenReflexionDelDia = viewModel::openReflexionDelDia,
+              onOpenMisionVision = viewModel::openMisionVision,
               onOpenEvents = { viewModel.openEvents() },
-              onOpenDiscipulado = { viewModel.openDiscipulado() },
               onOpenPastoralChat = viewModel::openPastoralChat,
+              onFocusedDiscipuladoConsumed = viewModel::clearFocusedDiscipulado,
               onRequestAdminAccess = viewModel::openAdminAuthOrPastoralPanel,
               onToggleDarkMode = viewModel::toggleDarkMode,
               onCheckForUpdates = {
@@ -592,9 +597,10 @@ fun CasaDePazApp(
                   label = {
                     Text(
                       text = destination.label,
-                      style = MaterialTheme.typography.labelSmall,
+                      style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                       fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                       maxLines = 1,
+                      softWrap = false,
                       overflow = TextOverflow.Ellipsis,
                     )
                   },
@@ -631,9 +637,10 @@ fun CasaDePazApp(
             onOpenAvisos = viewModel::openAvisos,
             onOpenEstadoAnimo = viewModel::openEstadoAnimo,
             onOpenReflexionDelDia = viewModel::openReflexionDelDia,
+            onOpenMisionVision = viewModel::openMisionVision,
             onOpenEvents = { viewModel.openEvents() },
-            onOpenDiscipulado = { viewModel.openDiscipulado() },
             onOpenPastoralChat = viewModel::openPastoralChat,
+            onFocusedDiscipuladoConsumed = viewModel::clearFocusedDiscipulado,
               onRequestAdminAccess = viewModel::openAdminAuthOrPastoralPanel,
               onToggleDarkMode = viewModel::toggleDarkMode,
               onCheckForUpdates = {
@@ -707,7 +714,7 @@ private enum class ActiveOverlayScreen {
   ADMIN_PANEL,
   PANEL_PASTORAL,
   PASTORAL_CHAT,
-  DISCIPULADO,
+  MISION_VISION,
   EVENTS,
   AVISOS,
   ESTADO_ANIMO,
@@ -729,9 +736,10 @@ private fun CasaDePazScreenSwitch(
   onOpenAvisos: () -> Unit,
   onOpenEstadoAnimo: () -> Unit,
   onOpenReflexionDelDia: () -> Unit,
+  onOpenMisionVision: () -> Unit,
   onOpenEvents: () -> Unit,
-  onOpenDiscipulado: () -> Unit,
   onOpenPastoralChat: () -> Unit,
+  onFocusedDiscipuladoConsumed: () -> Unit,
   onRequestAdminAccess: () -> Unit,
   onToggleDarkMode: () -> Unit,
   onCheckForUpdates: () -> Unit,
@@ -764,8 +772,6 @@ private fun CasaDePazScreenSwitch(
           isCheckingForUpdate = uiState.isCheckingForUpdate,
           eventsCount = upcoming.size,
           nextEventTitle = upcoming.firstOrNull()?.titulo,
-          discipuladosCount = uiState.discipulados.size,
-          latestDiscipuladoTitle = uiState.discipulados.firstOrNull()?.titulo,
           hasUnreadPastorReply = uiState.hasUnreadPastorReply,
           onToggleDarkMode = onToggleDarkMode,
           onCheckForUpdates = onCheckForUpdates,
@@ -776,15 +782,19 @@ private fun CasaDePazScreenSwitch(
           onOpenAvisos = onOpenAvisos,
           onOpenEstadoAnimo = onOpenEstadoAnimo,
           onOpenReflexionDelDia = onOpenReflexionDelDia,
+          onOpenMisionVision = onOpenMisionVision,
           onOpenEvents = onOpenEvents,
-          onOpenDiscipulado = onOpenDiscipulado,
           onOpenPastoralChat = onOpenPastoralChat,
           onRequestAdminAccess = onRequestAdminAccess,
         )
       }
-      AppDestination.MISION ->
-        MissionVisionScreen(
-          onOpenPlanSalvacion = onOpenPlanSalvacion,
+      AppDestination.DISCIPULADO ->
+        DiscipuladoScreen(
+          discipulados = uiState.discipulados,
+          isCloudSyncActive = uiState.isDiscipuladosSyncActive,
+          discipuladosSyncError = uiState.discipuladosSyncError,
+          initialFocusedDiscipuladoId = uiState.focusedDiscipuladoId,
+          onFocusedDiscipuladoConsumed = onFocusedDiscipuladoConsumed,
         )
       AppDestination.SERVICIOS ->
         ServicesScreen(

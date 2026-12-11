@@ -107,7 +107,8 @@ fun DiscipuladoScreen(
   isCloudSyncActive: Boolean,
   discipuladosSyncError: String?,
   initialFocusedDiscipuladoId: String? = null,
-  onBack: () -> Unit,
+  onFocusedDiscipuladoConsumed: () -> Unit = {},
+  onBack: (() -> Unit)? = null,
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
@@ -117,11 +118,11 @@ fun DiscipuladoScreen(
 
   var selectedDiscipulado by remember { mutableStateOf<DiscipuladoItem?>(null) }
 
-  BackHandler {
+  BackHandler(enabled = selectedDiscipulado != null || onBack != null) {
     if (selectedDiscipulado != null) {
       selectedDiscipulado = null
     } else {
-      onBack()
+      onBack?.invoke()
     }
   }
 
@@ -144,6 +145,7 @@ fun DiscipuladoScreen(
       val match = discipulados.firstOrNull { it.id == initialFocusedDiscipuladoId }
       if (match != null) {
         selectedDiscipulado = match
+        onFocusedDiscipuladoConsumed()
       }
     }
   }
@@ -174,51 +176,44 @@ fun DiscipuladoScreen(
   Scaffold(
     modifier = modifier.fillMaxSize(),
     containerColor = MaterialTheme.colorScheme.background,
-    contentWindowInsets = WindowInsets.statusBars,
+    contentWindowInsets = WindowInsets(0, 0, 0, 0),
     snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
     topBar = {
       val activeDetail = selectedDiscipulado
-      TopAppBar(
-        title = {
-          Column {
-            Text(
-              text = if (activeDetail != null) "Lectura de Discipulado" else "Discipulado",
-              style = MaterialTheme.typography.titleLarge,
-              color = MaterialTheme.colorScheme.onSurface,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-              text =
-                if (isCloudSyncActive) "Sincronizado en tiempo real • Mila Toluca"
-                else "Mila Toluca • Estudios bíblicos",
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.primary,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-          }
-        },
-        navigationIcon = {
-          IconButton(
-            onClick = {
-              if (activeDetail != null) {
-                selectedDiscipulado = null
-              } else {
-                onBack()
-              }
-            },
-            modifier = Modifier.testTag("discipulado_back_button"),
-          ) {
-            Icon(
-              imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-              contentDescription = "Regresar",
-              tint = MaterialTheme.colorScheme.primary,
-            )
-          }
-        },
-        actions = {
-          if (activeDetail != null) {
+      if (activeDetail != null) {
+        TopAppBar(
+          windowInsets = WindowInsets(0, 0, 0, 0),
+          title = {
+            Column {
+              Text(
+                text = "Lectura de Discipulado",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+              Text(
+                text = activeDetail.fecha.ifBlank { "Mila Toluca • Discipulado" },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+          },
+          navigationIcon = {
+            IconButton(
+              onClick = { selectedDiscipulado = null },
+              modifier = Modifier.testTag("discipulado_back_button"),
+            ) {
+              Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = "Volver a la lista de discipulados",
+                tint = MaterialTheme.colorScheme.primary,
+              )
+            }
+          },
+          actions = {
             IconButton(
               onClick = {
                 clipboardManager.setText(AnnotatedString(buildDiscipuladoShareText(activeDetail)))
@@ -244,20 +239,20 @@ fun DiscipuladoScreen(
                 tint = MaterialTheme.colorScheme.primary,
               )
             }
-          }
-        },
-        colors =
-          TopAppBarDefaults.topAppBarColors(
-            containerColor = MaterialTheme.colorScheme.surface,
-          ),
-      )
+          },
+          colors =
+            TopAppBarDefaults.topAppBarColors(
+              containerColor = MaterialTheme.colorScheme.surface,
+            ),
+        )
+      }
     },
   ) { innerPadding ->
     BoxWithConstraints(
-      modifier = Modifier.fillMaxSize().padding(innerPadding).navigationBarsPadding(),
+      modifier = Modifier.fillMaxSize().padding(innerPadding),
       contentAlignment = Alignment.TopCenter,
     ) {
-      val horizontalPadding = if (maxWidth < 380.dp) 14.dp else 20.dp
+      val horizontalPadding = if (maxWidth < 380.dp) 16.dp else 22.dp
 
       AnimatedContent(
         targetState = selectedDiscipulado,
@@ -270,6 +265,7 @@ fun DiscipuladoScreen(
         if (detail == null) {
           DiscipuladoListContent(
             discipulados = discipulados,
+            isCloudSyncActive = isCloudSyncActive,
             hasNotifPermission = hasNotifPermission,
             discipuladosSyncError = discipuladosSyncError,
             horizontalPadding = horizontalPadding,
@@ -299,6 +295,7 @@ fun DiscipuladoScreen(
 @Composable
 private fun DiscipuladoListContent(
   discipulados: List<DiscipuladoItem>,
+  isCloudSyncActive: Boolean,
   hasNotifPermission: Boolean,
   discipuladosSyncError: String?,
   horizontalPadding: androidx.compose.ui.unit.Dp,
@@ -311,9 +308,20 @@ private fun DiscipuladoListContent(
   ) {
     LazyColumn(
       modifier = Modifier.widthIn(max = 680.dp).fillMaxSize(),
-      contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = 16.dp),
+      contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = 20.dp),
       verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+      item {
+        PageTitleHeader(
+          title = "Discipulado",
+          subtitle = "Palabra impartida",
+          eyebrow =
+            if (isCloudSyncActive) "Sincronizado en tiempo real · Mila Toluca"
+            else "Estudios Bíblicos · Mila Toluca",
+          modifier = Modifier.testTag("discipulado_header"),
+        )
+      }
+
       if (!hasNotifPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         item {
           Surface(

@@ -1,13 +1,13 @@
 package com.example.model
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.CalendarMonth
-import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.MenuBook
@@ -28,12 +28,12 @@ enum class AppDestination(
     unselectedIcon = Icons.Outlined.Home,
     testTag = "nav_inicio",
   ),
-  MISION(
-    route = "mision",
-    label = "Misión",
-    selectedIcon = Icons.Filled.Favorite,
-    unselectedIcon = Icons.Outlined.FavoriteBorder,
-    testTag = "nav_mision",
+  DISCIPULADO(
+    route = "discipulado",
+    label = "Discipulado",
+    selectedIcon = Icons.Filled.AutoStories,
+    unselectedIcon = Icons.Outlined.AutoStories,
+    testTag = "nav_discipulado",
   ),
   SERVICIOS(
     route = "servicios",
@@ -42,19 +42,19 @@ enum class AppDestination(
     unselectedIcon = Icons.Outlined.CalendarMonth,
     testTag = "nav_servicios",
   ),
-  UBICACION(
-    route = "ubicacion",
-    label = "Ubicación",
-    selectedIcon = Icons.Filled.LocationOn,
-    unselectedIcon = Icons.Outlined.LocationOn,
-    testTag = "nav_ubicacion",
-  ),
   BIBLIA(
     route = "biblia",
     label = "Biblia",
     selectedIcon = Icons.Filled.MenuBook,
     unselectedIcon = Icons.Outlined.MenuBook,
     testTag = "nav_biblia",
+  ),
+  UBICACION(
+    route = "ubicacion",
+    label = "Ubicación",
+    selectedIcon = Icons.Filled.LocationOn,
+    unselectedIcon = Icons.Outlined.LocationOn,
+    testTag = "nav_ubicacion",
   ),
 }
 

@@ -29,7 +29,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.DarkMode
@@ -113,8 +112,6 @@ fun HomeScreen(
   isCheckingForUpdate: Boolean = false,
   eventsCount: Int = 0,
   nextEventTitle: String? = null,
-  discipuladosCount: Int = 0,
-  latestDiscipuladoTitle: String? = null,
   hasUnreadPastorReply: Boolean = false,
   onToggleDarkMode: () -> Unit = {},
   onCheckForUpdates: () -> Unit = {},
@@ -125,8 +122,8 @@ fun HomeScreen(
   onOpenAvisos: () -> Unit,
   onOpenEstadoAnimo: () -> Unit,
   onOpenReflexionDelDia: () -> Unit,
+  onOpenMisionVision: () -> Unit = {},
   onOpenEvents: () -> Unit = {},
-  onOpenDiscipulado: () -> Unit = {},
   onOpenPastoralChat: () -> Unit = {},
   onRequestAdminAccess: () -> Unit,
   modifier: Modifier = Modifier,
@@ -148,13 +145,11 @@ fun HomeScreen(
       locationConfig.addressLine,
       eventsCount,
       nextEventTitle,
-      discipuladosCount,
-      latestDiscipuladoTitle,
       hasUnreadPastorReply,
       onOpenEstadoAnimo,
       onOpenReflexionDelDia,
       onOpenPastoralChat,
-      onOpenDiscipulado,
+      onOpenMisionVision,
       onOpenAvisos,
       onOpenEvents,
       onNavigate,
@@ -197,17 +192,6 @@ fun HomeScreen(
           isProtagonist = true,
           protagonistTag = "Hoy",
           onClick = onOpenReflexionDelDia,
-        ),
-        HomeExploreGridItem(
-          title = "Discipulado",
-          subtitle =
-            if (!latestDiscipuladoTitle.isNullOrBlank()) "Último: $latestDiscipuladoTitle"
-            else "Estudios y palabra impartida",
-          icon = Icons.Filled.AutoStories,
-          testTag = "home_card_discipulado",
-          isProtagonist = true,
-          protagonistTag = if (discipuladosCount > 0) "$discipuladosCount" else "Estudios",
-          onClick = onOpenDiscipulado,
         ),
         HomeExploreGridItem(
           title = "Calendario y Eventos",
@@ -263,7 +247,7 @@ fun HomeScreen(
           subtitle = "Nuestro propósito y pilares",
           icon = Icons.Filled.Favorite,
           testTag = "home_card_mision",
-          onClick = { onNavigate(AppDestination.MISION) },
+          onClick = onOpenMisionVision,
         ),
         HomeExploreGridItem(
           title = "Ubicación",

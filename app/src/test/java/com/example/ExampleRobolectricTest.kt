@@ -400,6 +400,37 @@ class ExampleRobolectricTest {
       assertTrue(shareText.contains("Primer párrafo de enseñanza."))
     }
   }
-}
 
+  @Test
+  fun `bottom navigation exposes 5 spaced tabs with Discipulado and moves Mision y Vision to Home overlay`() {
+    val entries = com.example.model.AppDestination.entries
+    assertEquals(
+      listOf(
+        com.example.model.AppDestination.INICIO,
+        com.example.model.AppDestination.DISCIPULADO,
+        com.example.model.AppDestination.SERVICIOS,
+        com.example.model.AppDestination.BIBLIA,
+        com.example.model.AppDestination.UBICACION,
+      ),
+      entries,
+    )
+
+    val app = ApplicationProvider.getApplicationContext<Application>()
+    val viewModel = com.example.ui.ChurchViewModel(app)
+    assertFalse(viewModel.uiState.value.isMisionVisionOpen)
+
+    viewModel.openMisionVision()
+    assertTrue(viewModel.uiState.value.isMisionVisionOpen)
+
+    viewModel.closeMisionVision()
+    assertFalse(viewModel.uiState.value.isMisionVisionOpen)
+
+    viewModel.openDiscipulado("disc_123")
+    assertEquals(com.example.model.AppDestination.DISCIPULADO, viewModel.uiState.value.currentDestination)
+    assertEquals("disc_123", viewModel.uiState.value.focusedDiscipuladoId)
+
+    viewModel.clearFocusedDiscipulado()
+    assertNull(viewModel.uiState.value.focusedDiscipuladoId)
+  }
+}
 

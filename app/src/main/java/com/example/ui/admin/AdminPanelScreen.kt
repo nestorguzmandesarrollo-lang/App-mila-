@@ -87,7 +87,6 @@ import com.example.data.ComunicadoRepository
 import com.example.model.ChurchContentConfig
 import com.example.model.ChurchData
 import com.example.model.ComunicadoUi
-import com.example.model.DiscipuladoUi
 import com.example.model.FeaturedEventConfig
 import com.example.model.LocationConfig
 import com.example.model.ScheduleCategory
@@ -328,14 +327,11 @@ fun AdminPinDialog(
 fun AdminPanelScreen(
   initialConfig: ChurchContentConfig,
   initialComunicado: ComunicadoUi,
-  initialDiscipulado: DiscipuladoUi,
   isSignedInWithGoogle: Boolean,
   currentUserEmail: String?,
   isPublishingComunicado: Boolean,
-  isPublishingDiscipulado: Boolean,
   onGoogleAuthChanged: () -> Unit,
   onPublishComunicado: (titulo: String, contenido: String, autorNombre: String) -> Unit,
-  onPublishDiscipulado: (titulo: String, contenido: String, autorNombre: String) -> Unit,
   onClose: () -> Unit,
   onSave: (FeaturedEventConfig, List<ScheduleItem>, LocationConfig) -> Unit,
   onResetDefaults: () -> Unit,
@@ -362,15 +358,6 @@ fun AdminPanelScreen(
   }
   var comunicadoValidationError by remember { mutableStateOf<String?>(null) }
   var isSigningInGoogle by remember { mutableStateOf(false) }
-
-  // Estado editable de Discipulado Semanal (Firestore en tiempo real)
-  var discipuladoTitle by remember(initialDiscipulado) {
-    mutableStateOf(initialDiscipulado.titulo)
-  }
-  var discipuladoBody by remember(initialDiscipulado) {
-    mutableStateOf(initialDiscipulado.contenido)
-  }
-  var discipuladoValidationError by remember { mutableStateOf<String?>(null) }
 
   // Estado editable del Evento Destacado
   var useAutoToday by remember(initialConfig) {
@@ -727,123 +714,6 @@ fun AdminPanelScreen(
               Spacer(modifier = Modifier.width(8.dp))
               Text(
                 text = "Publicar para todos",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-              )
-            }
-          }
-        }
-
-        // SECCIÓN DE DISCIPULADO SEMANAL EN TIEMPO REAL
-        AdminSectionCard(
-          title = "Editar Discipulado Semanal",
-          subtitle = "Publica el tema, citas bíblicas y puntos del discipulado en tiempo real para todos los usuarios.",
-        ) {
-          OutlinedTextField(
-            value = discipuladoTitle,
-            onValueChange = {
-              if (it.length <= ComunicadoRepository.MAX_TITLE_LENGTH) {
-                discipuladoTitle = it
-                discipuladoValidationError = null
-              }
-            },
-            label = { Text("Título o tema de la semana") },
-            singleLine = true,
-            shape = RoundedCornerShape(12.dp),
-            colors =
-              OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = MaterialTheme.colorScheme.primary,
-                focusedLabelColor = MaterialTheme.colorScheme.primary,
-              ),
-            modifier = Modifier.fillMaxWidth().testTag("admin_discipulado_title_input"),
-          )
-
-          Spacer(modifier = Modifier.height(10.dp))
-
-          OutlinedTextField(
-            value = discipuladoBody,
-            onValueChange = {
-              if (it.length <= ComunicadoRepository.MAX_BODY_LENGTH) {
-                discipuladoBody = it
-                discipuladoValidationError = null
-              }
-            },
-            label = { Text("Contenido, citas bíblicas y puntos") },
-            minLines = 6,
-            maxLines = 14,
-            shape = RoundedCornerShape(12.dp),
-            colors =
-              OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = MaterialTheme.colorScheme.primary,
-                focusedLabelColor = MaterialTheme.colorScheme.primary,
-              ),
-            modifier = Modifier.fillMaxWidth().testTag("admin_discipulado_body_input"),
-          )
-
-          Spacer(modifier = Modifier.height(6.dp))
-          Text(
-            text = "${discipuladoBody.length} / ${ComunicadoRepository.MAX_BODY_LENGTH} caracteres",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-
-          if (discipuladoValidationError != null) {
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-              text = discipuladoValidationError!!,
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.primary,
-              fontWeight = FontWeight.SemiBold,
-            )
-          }
-
-          Spacer(modifier = Modifier.height(12.dp))
-
-          Button(
-            onClick = {
-              val cleanTitle = discipuladoTitle.trim().ifBlank { DiscipuladoUi.DEFAULT_TITLE }
-              val cleanBody = discipuladoBody.trim()
-              when {
-                !isSignedInWithGoogle ->
-                  discipuladoValidationError = "Primero inicia sesión con Google arriba."
-                cleanBody.isEmpty() ->
-                  discipuladoValidationError = "Escribe el contenido del discipulado semanal."
-                else -> {
-                  discipuladoValidationError = null
-                  onPublishDiscipulado(
-                    cleanTitle,
-                    cleanBody,
-                    DiscipuladoUi.DEFAULT_AUTHOR,
-                  )
-                }
-              }
-            },
-            enabled = !isPublishingDiscipulado,
-            modifier = Modifier.fillMaxWidth().height(50.dp).testTag("admin_publish_discipulado_button"),
-            shape = RoundedCornerShape(14.dp),
-            colors =
-              ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-              ),
-          ) {
-            if (isPublishingDiscipulado) {
-              CircularProgressIndicator(
-                modifier = Modifier.size(18.dp),
-                color = MaterialTheme.colorScheme.onPrimary,
-                strokeWidth = 2.dp,
-              )
-              Spacer(modifier = Modifier.width(8.dp))
-              Text("Publicando...")
-            } else {
-              Icon(
-                imageVector = Icons.Filled.CloudUpload,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-              )
-              Spacer(modifier = Modifier.width(8.dp))
-              Text(
-                text = "Guardar y Publicar Discipulado",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
               )

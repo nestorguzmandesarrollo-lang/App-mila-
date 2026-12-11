@@ -114,7 +114,7 @@ data class ChurchUiState(
   val isDiscipuladosSyncActive: Boolean = false,
   val discipuladosSyncError: String? = null,
   val isMutatingDiscipulado: Boolean = false,
-  val isDiscipuladoOpen: Boolean = false,
+  val isMisionVisionOpen: Boolean = false,
   val focusedDiscipuladoId: String? = null,
 ) {
   val unreadAdminChatsCount: Int
@@ -966,17 +966,25 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
     _uiState.update { it.copy(isEventsOpen = false, focusedEventId = null) }
   }
 
+  fun openMisionVision() {
+    _uiState.update { it.copy(isMisionVisionOpen = true) }
+  }
+
+  fun closeMisionVision() {
+    _uiState.update { it.copy(isMisionVisionOpen = false) }
+  }
+
   fun openDiscipulado(focusedDiscipuladoId: String? = null) {
     _uiState.update {
       it.copy(
-        isDiscipuladoOpen = true,
+        currentDestination = AppDestination.DISCIPULADO,
         focusedDiscipuladoId = focusedDiscipuladoId,
       )
     }
   }
 
-  fun closeDiscipulado() {
-    _uiState.update { it.copy(isDiscipuladoOpen = false, focusedDiscipuladoId = null) }
+  fun clearFocusedDiscipulado() {
+    _uiState.update { it.copy(focusedDiscipuladoId = null) }
   }
 
   fun openPastoralChat() {
