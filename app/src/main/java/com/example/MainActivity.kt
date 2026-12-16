@@ -114,14 +114,14 @@ class MainActivity : ComponentActivity() {
     super.onCreate(savedInstanceState)
     launchIntentSignal = intent
 
-    splashScreen.setKeepOnScreenCondition {
-      !churchViewModel.uiState.value.isThemeLoaded
-    }
-
     runCatching {
       if (FirebaseApp.getApps(this).isEmpty()) {
         FirebaseApp.initializeApp(this)
       }
+    }
+
+    splashScreen.setKeepOnScreenCondition {
+      !churchViewModel.uiState.value.isThemeLoaded
     }
 
     enableEdgeToEdge(
@@ -405,6 +405,8 @@ fun CasaDePazApp(
             events = uiState.events,
             isCloudSyncActive = uiState.isEventsSyncActive,
             eventsSyncError = uiState.eventsSyncError,
+            isSignedInWithGoogle = uiState.isSignedInWithGoogle,
+            onGoogleAuthSuccess = viewModel::refreshAuthState,
             initialFocusedEventId = uiState.focusedEventId,
             onBack = viewModel::closeEvents,
           )
@@ -793,6 +795,8 @@ private fun CasaDePazScreenSwitch(
           discipulados = uiState.discipulados,
           isCloudSyncActive = uiState.isDiscipuladosSyncActive,
           discipuladosSyncError = uiState.discipuladosSyncError,
+          isSignedInWithGoogle = uiState.isSignedInWithGoogle,
+          onGoogleAuthSuccess = onGoogleAuthSuccess,
           initialFocusedDiscipuladoId = uiState.focusedDiscipuladoId,
           onFocusedDiscipuladoConsumed = onFocusedDiscipuladoConsumed,
         )

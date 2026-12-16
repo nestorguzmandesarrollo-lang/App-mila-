@@ -14,16 +14,19 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
-import java.util.UUID
+import com.google.firebase.firestore.Query
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.tasks.await
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -51,8 +54,9 @@ class EventRepository(
     }
 
   /**
-   * Escucha en tiempo real la colección "eventos" en Firestore con filtro fecha_millis > 0
-   * alineado 1:1 con firestore.rules.
+   * Escucha en tiempo real la colección "eventos" mediante addSnapshotListener
+   * (sin usar Source.SERVER), filtrada y ordenada por fecha_millis ascendente
+   * en alineación 1:1 con firestore.rules.
    */
   fun observeCloudEvents(): Flow<List<ChurchEventItem>> = callbackFlow {
     val firestore = db
@@ -67,6 +71,7 @@ class EventRepository(
       firestore
         .collection(COLLECTION_EVENTOS)
         .whereGreaterThan("fecha_millis", 0L)
+        .orderBy("fecha_millis", Query.Direction.ASCENDING)
 
     val registration =
       query.addSnapshotListener { snapshot, error ->
@@ -111,13 +116,16 @@ class EventRepository(
         }
       }
       if (newlyDetected.isNotEmpty()) {
-        // Mantiene un historial acotado y estable de IDs notificados
         prefs[keyNotifiedEventIds] = updatedSet.toList().takeLast(200).toSet()
       }
     }
     return newlyDetected
   }
 
+  /**
+   * Publica un nuevo evento en la colección "eventos" de Firestore esperando
+   * confirmación real dentro de 10 segundos (sin guardar solo localmente si falla).
+   */
   suspend fun createEvent(
     titulo: String,
     descripcion: String,
@@ -131,8 +139,7 @@ class EventRepository(
     val cleanHora = horaTexto.trim()
     val cleanPlace = lugar.trim()
     val cleanImage = imagenBase64.trim()
-    val eventoId = "evento_${UUID.randomUUID().toString().replace("-", "").take(20)}"
-    val docPath = "$COLLECTION_EVENTOS/$eventoId"
+    val docPath = COLLECTION_EVENTOS
 
     return try {
       require(cleanTitle.isNotEmpty() && cleanTitle.length <= MAX_TITLE_LENGTH) {
@@ -151,7 +158,7 @@ class EventRepository(
         "Indica el lugar del evento (1 a $MAX_LUGAR_LENGTH caracteres)."
       }
       require(cleanImage.length <= EventImageCodec.MAX_BASE64_LENGTH) {
-        "La imagen comprimida supera el límite permitido para Firestore."
+        "La imagen comprimida supera el límite permitido (< 100 KB) para Firestore."
       }
 
       val firestore =
@@ -173,17 +180,24 @@ class EventRepository(
           "updatedAt" to FieldValue.serverTimestamp(),
         )
 
-      val setTask = firestore.collection(COLLECTION_EVENTOS).document(eventoId).set(payload)
-      setTask.addOnFailureListener { err ->
-        if (!isFirestoreOfflineOrTransientError(err)) {
-          handleFirestoreError(err, OperationType.WRITE, docPath)
+      val docRef =
+        withTimeout(WRITE_TIMEOUT_MS) {
+          suspendCancellableCoroutine { cont ->
+            firestore
+              .collection(COLLECTION_EVENTOS)
+              .add(payload)
+              .addOnSuccessListener { createdRef ->
+                if (cont.isActive) cont.resume(createdRef)
+              }
+              .addOnFailureListener { err ->
+                if (cont.isActive) cont.resumeWithException(err)
+              }
+          }
         }
-      }
-      withTimeoutOrNull(2000L) { setTask.await() }
 
       val created =
         ChurchEventItem(
-          id = eventoId,
+          id = docRef.id,
           titulo = cleanTitle,
           descripcion = cleanDescription,
           fechaMillis = fechaMillis,
@@ -194,9 +208,20 @@ class EventRepository(
         )
 
       val currentLocal = observeLocalEvents().first()
-      saveLocalEvents((listOf(created) + currentLocal.filterNot { it.id == created.id }).sortedBy { it.fechaMillis })
+      saveLocalEvents(
+        (listOf(created) + currentLocal.filterNot { it.id == created.id })
+          .sortedBy { it.fechaMillis }
+      )
 
       Result.success(created)
+    } catch (e: TimeoutCancellationException) {
+      val timeoutErr =
+        IllegalStateException(
+          "No se recibió confirmación del servidor de Firestore al publicar el evento. Verifica tu conexión.",
+          e,
+        )
+      handleFirestoreError(timeoutErr, OperationType.WRITE, docPath)
+      Result.failure(timeoutErr)
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
@@ -213,25 +238,37 @@ class EventRepository(
       auth?.currentUser?.uid
         ?: error("Conecta tu cuenta Google autorizada para eliminar el evento.")
 
-      val delTask = firestore.collection(COLLECTION_EVENTOS).document(eventoId).delete()
-      delTask.addOnFailureListener { err ->
-        if (!isFirestoreOfflineOrTransientError(err)) {
-          handleFirestoreError(err, OperationType.DELETE, docPath)
+      withTimeout(WRITE_TIMEOUT_MS) {
+        suspendCancellableCoroutine<Unit> { cont ->
+          firestore
+            .collection(COLLECTION_EVENTOS)
+            .document(eventoId)
+            .delete()
+            .addOnSuccessListener {
+              if (cont.isActive) cont.resume(Unit)
+            }
+            .addOnFailureListener { err ->
+              if (cont.isActive) cont.resumeWithException(err)
+            }
         }
       }
-      withTimeoutOrNull(2000L) { delTask.await() }
+
       val updatedLocal = observeLocalEvents().first().filterNot { it.id == eventoId }
       saveLocalEvents(updatedLocal)
       Result.success(Unit)
+    } catch (e: TimeoutCancellationException) {
+      val timeoutErr =
+        IllegalStateException(
+          "No se recibió confirmación del servidor de Firestore al eliminar el evento. Verifica tu conexión.",
+          e,
+        )
+      handleFirestoreError(timeoutErr, OperationType.DELETE, docPath)
+      Result.failure(timeoutErr)
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
-      if (isFirestoreOfflineOrTransientError(e)) {
-        Result.success(Unit)
-      } else {
-        handleFirestoreError(e, OperationType.DELETE, docPath)
-        Result.failure(e)
-      }
+      handleFirestoreError(e, OperationType.DELETE, docPath)
+      Result.failure(e)
     }
   }
 
@@ -242,19 +279,31 @@ class EventRepository(
           EventFirestoreDto::class.java,
           DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
         )
-      }.getOrNull() ?: return null
+      }.getOrNull()
 
-    if (dto.titulo.isBlank() || dto.fechaMillis <= 0L) return null
+    val titulo = (dto?.titulo?.ifBlank { null } ?: doc.getString("titulo")).orEmpty().trim()
+    val resolvedFechaMillis =
+      dto?.fechaMillis?.takeIf { it > 0L }
+        ?: (doc.get("fecha_millis") as? Number)?.toLong()?.takeIf { it > 0L }
+        ?: 0L
+
+    if (titulo.isBlank() || resolvedFechaMillis <= 0L) return null
+
+    val descripcion = (dto?.descripcion?.ifBlank { null } ?: doc.getString("descripcion")).orEmpty()
+    val horaTexto = (dto?.horaTexto?.ifBlank { null } ?: doc.getString("hora_texto")).orEmpty()
+    val lugar = (dto?.lugar?.ifBlank { null } ?: doc.getString("lugar")).orEmpty()
+    val imagenBase64 = (dto?.imagenBase64?.ifBlank { null } ?: doc.getString("imagen_base64")).orEmpty()
+    val authorId = (dto?.authorId?.ifBlank { null } ?: doc.getString("authorId")).orEmpty()
 
     return ChurchEventItem(
       id = doc.id,
-      titulo = dto.titulo,
-      descripcion = dto.descripcion,
-      fechaMillis = dto.fechaMillis,
-      horaTexto = dto.horaTexto.ifBlank { "Por confirmar" },
-      lugar = dto.lugar.ifBlank { "Iglesia Mila Toluca" },
-      imagenBase64 = dto.imagenBase64,
-      authorId = dto.authorId,
+      titulo = titulo,
+      descripcion = descripcion,
+      fechaMillis = resolvedFechaMillis,
+      horaTexto = horaTexto.ifBlank { "Por confirmar" },
+      lugar = lugar.ifBlank { "Iglesia Mila Toluca" },
+      imagenBase64 = imagenBase64,
+      authorId = authorId,
     )
   }
 
@@ -310,6 +359,7 @@ class EventRepository(
 
   companion object {
     const val COLLECTION_EVENTOS = "eventos"
+    const val WRITE_TIMEOUT_MS = 10_000L
     const val MAX_TITLE_LENGTH = 160
     const val MAX_DESCRIPTION_LENGTH = 4000
     const val MAX_HORA_LENGTH = 60

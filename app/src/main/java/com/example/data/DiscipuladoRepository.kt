@@ -11,23 +11,26 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.DiscipuladoFirestoreDto
 import com.example.model.DiscipuladoItem
 import com.example.model.DiscipuladoVersiculo
+import com.example.model.formatDiscipuladoDate
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
-import java.util.UUID
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.tasks.await
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -56,7 +59,8 @@ class DiscipuladoRepository(
     }
 
   /**
-   * Escucha en tiempo real la colección "discipulados" ordenada por createdAt descendente.
+   * Escucha en tiempo real la colección "discipulados" mediante addSnapshotListener
+   * ordenada por fecha_millis descendente (sin usar Source.SERVER).
    */
   fun observeCloudDiscipulados(): Flow<List<DiscipuladoItem>> = callbackFlow {
     val firestore = db
@@ -70,7 +74,8 @@ class DiscipuladoRepository(
     val query =
       firestore
         .collection(COLLECTION_DISCIPULADOS)
-        .orderBy("createdAt", Query.Direction.DESCENDING)
+        .whereGreaterThan("fecha_millis", 0L)
+        .orderBy("fecha_millis", Query.Direction.DESCENDING)
 
     val registration =
       query.addSnapshotListener { snapshot, error ->
@@ -88,7 +93,7 @@ class DiscipuladoRepository(
         val items =
           snapshot?.documents
             ?.mapNotNull { doc -> mapDocumentToDiscipulado(doc) }
-            ?.sortedByDescending { it.createdAtMillis }
+            ?.sortedByDescending { it.effectiveFechaMillis }
             .orEmpty()
 
         launch { saveLocalDiscipulados(items) }
@@ -115,12 +120,12 @@ class DiscipuladoRepository(
       if (!hasBaseline) {
         prefs[keyHasSeededBaseline] = true
         if (items.isNotEmpty()) {
-          val sorted = items.sortedByDescending { it.createdAtMillis }
+          val sorted = items.sortedByDescending { it.effectiveFechaMillis }
           val newest = sorted.first()
           val oneDayMs = TimeUnit.DAYS.toMillis(1)
           if (newest.id.isNotBlank() &&
             newest.id !in alreadyNotified &&
-            newest.createdAtMillis >= nowMillis - oneDayMs
+            newest.effectiveFechaMillis >= nowMillis - oneDayMs
           ) {
             newlyDetected.add(newest)
           }
@@ -142,27 +147,40 @@ class DiscipuladoRepository(
     return newlyDetected
   }
 
+  /**
+   * Guarda un nuevo estudio directamente en la colección "discipulados" de Firestore
+   * (titulo, pasaje, contenido, preguntas, fecha_millis y campos de compatibilidad),
+   * esperando confirmación real del servidor antes de reportar éxito.
+   */
   suspend fun createDiscipulado(
     titulo: String,
+    pasaje: String,
     fecha: String,
+    fechaMillis: Long = System.currentTimeMillis(),
     resumen: String,
-    palabra: String,
+    contenido: String,
+    preguntas: String,
     versiculos: List<DiscipuladoVersiculo>,
   ): Result<DiscipuladoItem> {
     val cleanTitle = titulo.trim()
-    val cleanFecha = fecha.trim()
+    val cleanPasaje = pasaje.trim()
+    val resolvedFechaMillis = fechaMillis.takeIf { it > 0L } ?: System.currentTimeMillis()
+    val cleanFecha = fecha.trim().ifBlank { formatDiscipuladoDate(resolvedFechaMillis) }
     val cleanResumen = resumen.trim()
-    val cleanPalabra = palabra.trim()
+    val cleanContenido = contenido.trim()
+    val cleanPreguntas = preguntas.trim()
     val cleanVersiculos = sanitizeVersiculos(versiculos)
-    val discipuladoId = "disc_${UUID.randomUUID().toString().replace("-", "").take(20)}"
-    val docPath = "$COLLECTION_DISCIPULADOS/$discipuladoId"
+    val docPath = COLLECTION_DISCIPULADOS
 
     return try {
       validateInputs(
         titulo = cleanTitle,
+        pasaje = cleanPasaje,
         fecha = cleanFecha,
+        fechaMillis = resolvedFechaMillis,
         resumen = cleanResumen,
-        palabra = cleanPalabra,
+        contenido = cleanContenido,
+        preguntas = cleanPreguntas,
         versiculos = cleanVersiculos,
       )
 
@@ -170,7 +188,7 @@ class DiscipuladoRepository(
         db ?: error("Firebase no está disponible en esta compilación (revisa google-services.json).")
       val uid =
         auth?.currentUser?.uid
-          ?: error("Conecta tu cuenta Google autorizada arriba para publicar el discipulado.")
+          ?: error("Conecta tu cuenta Google de administrador arriba para publicar en Firestore.")
 
       val versiculosPayload =
         cleanVersiculos.map { versiculo ->
@@ -183,42 +201,65 @@ class DiscipuladoRepository(
       val payload =
         mapOf(
           "titulo" to cleanTitle,
+          "pasaje" to cleanPasaje,
+          "contenido" to cleanContenido,
+          "preguntas" to cleanPreguntas,
+          "fecha_millis" to resolvedFechaMillis,
           "fecha" to cleanFecha,
           "resumen" to cleanResumen,
-          "palabra" to cleanPalabra,
+          "palabra" to cleanContenido,
           "versiculos" to versiculosPayload,
           "authorId" to uid,
           "createdAt" to FieldValue.serverTimestamp(),
           "updatedAt" to FieldValue.serverTimestamp(),
         )
 
-      val setTask = firestore.collection(COLLECTION_DISCIPULADOS).document(discipuladoId).set(payload)
-      setTask.addOnFailureListener { err ->
-        if (!isFirestoreOfflineOrTransientError(err)) {
-          handleFirestoreError(err, OperationType.WRITE, docPath)
+      val docRef =
+        withTimeout(WRITE_TIMEOUT_MS) {
+          suspendCancellableCoroutine { cont ->
+            firestore
+              .collection(COLLECTION_DISCIPULADOS)
+              .add(payload)
+              .addOnSuccessListener { createdRef ->
+                if (cont.isActive) cont.resume(createdRef)
+              }
+              .addOnFailureListener { err ->
+                if (cont.isActive) cont.resumeWithException(err)
+              }
+          }
         }
-      }
-      withTimeoutOrNull(2000L) { setTask.await() }
 
       val created =
         DiscipuladoItem(
-          id = discipuladoId,
+          id = docRef.id,
           titulo = cleanTitle,
           fecha = cleanFecha,
           resumen = cleanResumen,
-          palabra = cleanPalabra,
+          palabra = cleanContenido,
           versiculos = cleanVersiculos,
           authorId = uid,
-          createdAtMillis = System.currentTimeMillis(),
+          createdAtMillis = resolvedFechaMillis,
+          pasaje = cleanPasaje,
+          contenido = cleanContenido,
+          preguntas = cleanPreguntas,
+          fechaMillis = resolvedFechaMillis,
         )
 
       val currentLocal = observeLocalDiscipulados().first()
       saveLocalDiscipulados(
         (listOf(created) + currentLocal.filterNot { it.id == created.id })
-          .sortedByDescending { it.createdAtMillis }
+          .sortedByDescending { it.effectiveFechaMillis }
       )
 
       Result.success(created)
+    } catch (e: TimeoutCancellationException) {
+      val timeoutErr =
+        IllegalStateException(
+          "No se recibió confirmación del servidor de Firestore. Verifica tu conexión a internet e intenta de nuevo.",
+          e,
+        )
+      handleFirestoreError(timeoutErr, OperationType.WRITE, docPath)
+      Result.failure(timeoutErr)
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
@@ -230,15 +271,21 @@ class DiscipuladoRepository(
   suspend fun updateDiscipulado(
     discipuladoId: String,
     titulo: String,
+    pasaje: String,
     fecha: String,
+    fechaMillis: Long,
     resumen: String,
-    palabra: String,
+    contenido: String,
+    preguntas: String,
     versiculos: List<DiscipuladoVersiculo>,
   ): Result<DiscipuladoItem> {
     val cleanTitle = titulo.trim()
-    val cleanFecha = fecha.trim()
+    val cleanPasaje = pasaje.trim()
+    val resolvedFechaMillis = fechaMillis.takeIf { it > 0L } ?: System.currentTimeMillis()
+    val cleanFecha = fecha.trim().ifBlank { formatDiscipuladoDate(resolvedFechaMillis) }
     val cleanResumen = resumen.trim()
-    val cleanPalabra = palabra.trim()
+    val cleanContenido = contenido.trim()
+    val cleanPreguntas = preguntas.trim()
     val cleanVersiculos = sanitizeVersiculos(versiculos)
     val docPath = "$COLLECTION_DISCIPULADOS/$discipuladoId"
 
@@ -246,9 +293,12 @@ class DiscipuladoRepository(
       require(discipuladoId.isNotBlank()) { "ID de discipulado inválido." }
       validateInputs(
         titulo = cleanTitle,
+        pasaje = cleanPasaje,
         fecha = cleanFecha,
+        fechaMillis = resolvedFechaMillis,
         resumen = cleanResumen,
-        palabra = cleanPalabra,
+        contenido = cleanContenido,
+        preguntas = cleanPreguntas,
         versiculos = cleanVersiculos,
       )
 
@@ -256,7 +306,7 @@ class DiscipuladoRepository(
         db ?: error("Firebase no está disponible en esta compilación.")
       val uid =
         auth?.currentUser?.uid
-          ?: error("Conecta tu cuenta Google autorizada para editar el discipulado.")
+          ?: error("Conecta tu cuenta Google de administrador para editar el discipulado en Firestore.")
 
       val versiculosPayload =
         cleanVersiculos.map { versiculo ->
@@ -266,26 +316,33 @@ class DiscipuladoRepository(
           )
         }
 
-      val updateTask =
-        firestore
-          .collection(COLLECTION_DISCIPULADOS)
-          .document(discipuladoId)
-          .update(
-            mapOf(
-              "titulo" to cleanTitle,
-              "fecha" to cleanFecha,
-              "resumen" to cleanResumen,
-              "palabra" to cleanPalabra,
-              "versiculos" to versiculosPayload,
-              "updatedAt" to FieldValue.serverTimestamp(),
+      withTimeout(WRITE_TIMEOUT_MS) {
+        suspendCancellableCoroutine<Unit> { cont ->
+          firestore
+            .collection(COLLECTION_DISCIPULADOS)
+            .document(discipuladoId)
+            .update(
+              mapOf(
+                "titulo" to cleanTitle,
+                "pasaje" to cleanPasaje,
+                "contenido" to cleanContenido,
+                "preguntas" to cleanPreguntas,
+                "fecha_millis" to resolvedFechaMillis,
+                "fecha" to cleanFecha,
+                "resumen" to cleanResumen,
+                "palabra" to cleanContenido,
+                "versiculos" to versiculosPayload,
+                "updatedAt" to FieldValue.serverTimestamp(),
+              )
             )
-          )
-      updateTask.addOnFailureListener { err ->
-        if (!isFirestoreOfflineOrTransientError(err)) {
-          handleFirestoreError(err, OperationType.UPDATE, docPath)
+            .addOnSuccessListener {
+              if (cont.isActive) cont.resume(Unit)
+            }
+            .addOnFailureListener { err ->
+              if (cont.isActive) cont.resumeWithException(err)
+            }
         }
       }
-      withTimeoutOrNull(2000L) { updateTask.await() }
 
       val currentLocal = observeLocalDiscipulados().first()
       val existing = currentLocal.firstOrNull { it.id == discipuladoId }
@@ -295,17 +352,29 @@ class DiscipuladoRepository(
           titulo = cleanTitle,
           fecha = cleanFecha,
           resumen = cleanResumen,
-          palabra = cleanPalabra,
+          palabra = cleanContenido,
           versiculos = cleanVersiculos,
           authorId = existing?.authorId?.ifBlank { uid } ?: uid,
-          createdAtMillis = existing?.createdAtMillis ?: System.currentTimeMillis(),
+          createdAtMillis = existing?.createdAtMillis?.takeIf { it > 0L } ?: resolvedFechaMillis,
+          pasaje = cleanPasaje,
+          contenido = cleanContenido,
+          preguntas = cleanPreguntas,
+          fechaMillis = resolvedFechaMillis,
         )
       saveLocalDiscipulados(
         (listOf(updated) + currentLocal.filterNot { it.id == updated.id })
-          .sortedByDescending { it.createdAtMillis }
+          .sortedByDescending { it.effectiveFechaMillis }
       )
 
       Result.success(updated)
+    } catch (e: TimeoutCancellationException) {
+      val timeoutErr =
+        IllegalStateException(
+          "No se recibió confirmación del servidor de Firestore al actualizar. Verifica tu conexión.",
+          e,
+        )
+      handleFirestoreError(timeoutErr, OperationType.UPDATE, docPath)
+      Result.failure(timeoutErr)
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
@@ -320,27 +389,39 @@ class DiscipuladoRepository(
       require(discipuladoId.isNotBlank()) { "ID de discipulado inválido." }
       val firestore = db ?: error("Firebase no está disponible en esta compilación.")
       auth?.currentUser?.uid
-        ?: error("Conecta tu cuenta Google autorizada para eliminar el discipulado.")
+        ?: error("Conecta tu cuenta Google de administrador para eliminar el discipulado en Firestore.")
 
-      val delTask = firestore.collection(COLLECTION_DISCIPULADOS).document(discipuladoId).delete()
-      delTask.addOnFailureListener { err ->
-        if (!isFirestoreOfflineOrTransientError(err)) {
-          handleFirestoreError(err, OperationType.DELETE, docPath)
+      withTimeout(WRITE_TIMEOUT_MS) {
+        suspendCancellableCoroutine<Unit> { cont ->
+          firestore
+            .collection(COLLECTION_DISCIPULADOS)
+            .document(discipuladoId)
+            .delete()
+            .addOnSuccessListener {
+              if (cont.isActive) cont.resume(Unit)
+            }
+            .addOnFailureListener { err ->
+              if (cont.isActive) cont.resumeWithException(err)
+            }
         }
       }
-      withTimeoutOrNull(2000L) { delTask.await() }
+
       val updatedLocal = observeLocalDiscipulados().first().filterNot { it.id == discipuladoId }
       saveLocalDiscipulados(updatedLocal)
       Result.success(Unit)
+    } catch (e: TimeoutCancellationException) {
+      val timeoutErr =
+        IllegalStateException(
+          "No se recibió confirmación del servidor de Firestore al eliminar. Verifica tu conexión.",
+          e,
+        )
+      handleFirestoreError(timeoutErr, OperationType.DELETE, docPath)
+      Result.failure(timeoutErr)
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
-      if (isFirestoreOfflineOrTransientError(e)) {
-        Result.success(Unit)
-      } else {
-        handleFirestoreError(e, OperationType.DELETE, docPath)
-        Result.failure(e)
-      }
+      handleFirestoreError(e, OperationType.DELETE, docPath)
+      Result.failure(e)
     }
   }
 
@@ -355,22 +436,34 @@ class DiscipuladoRepository(
 
   private fun validateInputs(
     titulo: String,
+    pasaje: String,
     fecha: String,
+    fechaMillis: Long,
     resumen: String,
-    palabra: String,
+    contenido: String,
+    preguntas: String,
     versiculos: List<DiscipuladoVersiculo>,
   ) {
     require(titulo.isNotEmpty() && titulo.length <= MAX_TITLE_LENGTH) {
       "El título del discipulado debe tener entre 1 y $MAX_TITLE_LENGTH caracteres."
     }
+    require(pasaje.length <= MAX_PASAJE_LENGTH) {
+      "El pasaje bíblico no puede exceder $MAX_PASAJE_LENGTH caracteres."
+    }
     require(fecha.isNotEmpty() && fecha.length <= MAX_FECHA_LENGTH) {
       "Indica la fecha del discipulado (1 a $MAX_FECHA_LENGTH caracteres)."
     }
-    require(resumen.isNotEmpty() && resumen.length <= MAX_RESUMEN_LENGTH) {
-      "Escribe brevemente de qué trató el discipulado (1 a $MAX_RESUMEN_LENGTH caracteres)."
+    require(fechaMillis > 0L) {
+      "La fecha numérica del discipulado es inválida."
     }
-    require(palabra.isNotEmpty() && palabra.length <= MAX_PALABRA_LENGTH) {
-      "Escribe la palabra o enseñanza completa (1 a $MAX_PALABRA_LENGTH caracteres)."
+    require(resumen.length <= MAX_RESUMEN_LENGTH) {
+      "El resumen no puede exceder $MAX_RESUMEN_LENGTH caracteres."
+    }
+    require(contenido.isNotEmpty() && contenido.length <= MAX_PALABRA_LENGTH) {
+      "Escribe el contenido o enseñanza completa (1 a $MAX_PALABRA_LENGTH caracteres)."
+    }
+    require(preguntas.length <= MAX_PREGUNTAS_LENGTH) {
+      "Las preguntas de reflexión no pueden exceder $MAX_PREGUNTAS_LENGTH caracteres."
     }
     require(versiculos.size <= MAX_VERSICULOS) {
       "Puedes agregar hasta $MAX_VERSICULOS versículos clave por estudio."
@@ -384,25 +477,64 @@ class DiscipuladoRepository(
           DiscipuladoFirestoreDto::class.java,
           DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
         )
-      }.getOrNull() ?: return null
+      }.getOrNull()
 
-    if (dto.titulo.isBlank()) return null
-    val resolvedMillis = (dto.createdAt ?: dto.updatedAt ?: Timestamp.now()).toDate().time
+    val titulo = (dto?.titulo?.ifBlank { null } ?: doc.getString("titulo")).orEmpty().trim()
+    if (titulo.isBlank()) return null
+
+    val rawFechaMillis = (doc.get("fecha_millis") as? Number)?.toLong() ?: 0L
+    val fallbackTimestampMillis =
+      (dto?.createdAt ?: dto?.updatedAt ?: doc.getTimestamp("createdAt") ?: doc.getTimestamp("updatedAt") ?: Timestamp.now())
+        .toDate()
+        .time
+    val resolvedFechaMillis =
+      dto?.fechaMillis?.takeIf { it > 0L }
+        ?: rawFechaMillis.takeIf { it > 0L }
+        ?: fallbackTimestampMillis
+
+    val rawContenido =
+      (dto?.contenido?.ifBlank { null }
+        ?: doc.getString("contenido")?.ifBlank { null }
+        ?: dto?.palabra?.ifBlank { null }
+        ?: doc.getString("palabra"))
+        .orEmpty()
+    val rawPasaje = (dto?.pasaje?.ifBlank { null } ?: doc.getString("pasaje")).orEmpty().trim()
+    val rawPreguntas = (dto?.preguntas?.ifBlank { null } ?: doc.getString("preguntas")).orEmpty().trim()
+    val rawResumen = (dto?.resumen?.ifBlank { null } ?: doc.getString("resumen")).orEmpty().trim()
+    val rawFecha = (dto?.fecha?.ifBlank { null } ?: doc.getString("fecha")).orEmpty().trim()
+    val resolvedFecha = rawFecha.ifBlank { formatDiscipuladoDate(resolvedFechaMillis) }
+    val rawAuthorId = (dto?.authorId?.ifBlank { null } ?: doc.getString("authorId")).orEmpty()
+
+    val versiculos =
+      if (dto != null) {
+        dto.versiculos.mapNotNull { verse ->
+          val cita = verse.cita.trim()
+          if (cita.isBlank()) null else DiscipuladoVersiculo(cita = cita, texto = verse.texto.trim())
+        }
+      } else {
+        (doc.get("versiculos") as? List<*>)
+          ?.mapNotNull { entry ->
+            val map = entry as? Map<*, *> ?: return@mapNotNull null
+            val cita = (map["cita"] as? String).orEmpty().trim()
+            if (cita.isBlank()) null
+            else DiscipuladoVersiculo(cita = cita, texto = (map["texto"] as? String).orEmpty().trim())
+          }
+          .orEmpty()
+      }
 
     return DiscipuladoItem(
       id = doc.id,
-      titulo = dto.titulo,
-      fecha = dto.fecha.ifBlank { "Estudio bíblico" },
-      resumen = dto.resumen,
-      palabra = dto.palabra,
-      versiculos =
-        dto.versiculos
-          .mapNotNull { verse ->
-            val cita = verse.cita.trim()
-            if (cita.isBlank()) null else DiscipuladoVersiculo(cita = cita, texto = verse.texto.trim())
-          },
-      authorId = dto.authorId,
-      createdAtMillis = resolvedMillis,
+      titulo = titulo,
+      fecha = resolvedFecha,
+      resumen = rawResumen,
+      palabra = rawContenido,
+      versiculos = versiculos,
+      authorId = rawAuthorId,
+      createdAtMillis = fallbackTimestampMillis,
+      pasaje = rawPasaje,
+      contenido = rawContenido,
+      preguntas = rawPreguntas,
+      fechaMillis = resolvedFechaMillis,
     )
   }
 
@@ -427,9 +559,13 @@ class DiscipuladoRepository(
         JSONObject()
           .put("id", item.id)
           .put("titulo", item.titulo)
+          .put("pasaje", item.pasaje)
+          .put("contenido", item.effectiveContenido)
+          .put("preguntas", item.preguntas)
+          .put("fechaMillis", item.effectiveFechaMillis)
           .put("fecha", item.fecha)
           .put("resumen", item.resumen)
-          .put("palabra", item.palabra)
+          .put("palabra", item.effectiveContenido)
           .put("versiculos", versesArray)
           .put("authorId", item.authorId)
           .put("createdAtMillis", item.createdAtMillis)
@@ -462,29 +598,40 @@ class DiscipuladoRepository(
               }
             }
           }
+          val createdAtMillis = obj.optLong("createdAtMillis", 0L)
+          val fechaMillis = obj.optLong("fechaMillis", 0L).takeIf { it > 0L } ?: createdAtMillis
+          val palabra = obj.optString("palabra", "")
+          val contenido = obj.optString("contenido", "").ifBlank { palabra }
           list.add(
             DiscipuladoItem(
               id = obj.getString("id"),
               titulo = titulo,
               fecha = obj.optString("fecha", ""),
               resumen = obj.optString("resumen", ""),
-              palabra = obj.optString("palabra", ""),
+              palabra = contenido,
               versiculos = verses,
               authorId = obj.optString("authorId", ""),
-              createdAtMillis = obj.optLong("createdAtMillis", 0L),
+              createdAtMillis = createdAtMillis,
+              pasaje = obj.optString("pasaje", ""),
+              contenido = contenido,
+              preguntas = obj.optString("preguntas", ""),
+              fechaMillis = fechaMillis,
             )
           )
         }
       }
-      list.sortedByDescending { it.createdAtMillis }
+      list.sortedByDescending { it.effectiveFechaMillis }
     }.getOrDefault(emptyList())
 
   companion object {
     const val COLLECTION_DISCIPULADOS = "discipulados"
+    const val WRITE_TIMEOUT_MS = 10_000L
     const val MAX_TITLE_LENGTH = 200
+    const val MAX_PASAJE_LENGTH = 300
     const val MAX_FECHA_LENGTH = 100
     const val MAX_RESUMEN_LENGTH = 1000
     const val MAX_PALABRA_LENGTH = 30000
+    const val MAX_PREGUNTAS_LENGTH = 5000
     const val MAX_VERSICULOS = 30
     const val MAX_VERSE_CITA_LENGTH = 120
     const val MAX_VERSE_TEXT_LENGTH = 1200

@@ -119,10 +119,10 @@ fun combineDateAndTimeMillis(
     .timeInMillis
 
 object EventImageCodec {
-  const val MAX_DIMENSION_PX = 400
-  const val JPEG_QUALITY = 65
-  const val MAX_JPEG_BYTES = 120 * 1024 // < 120 KB binarios
-  const val MAX_BASE64_LENGTH = 165_000 // ~120 KB en Base64 (muy por debajo de 450,000 en reglas)
+  const val MAX_DIMENSION_PX = 350
+  const val JPEG_QUALITY = 60
+  const val MAX_JPEG_BYTES = 100 * 1024 // < 100 KB binarios
+  const val MAX_BASE64_LENGTH = 140_000 // < 100 KB en Base64 (muy por debajo de 450,000 en reglas)
 
   private val bitmapCache =
     object : LruCache<String, Bitmap>(32) {
@@ -131,8 +131,8 @@ object EventImageCodec {
 
   /**
    * Abre la foto únicamente mediante context.contentResolver.openInputStream(uri),
-   * la decodifica con BitmapFactory.decodeStream, la redimensiona a máx. 400px y la
-   * comprime en JPEG 65% (< 120 KB) en Base64.NO_WRAP.
+   * la decodifica con BitmapFactory.decodeStream, la redimensiona a máx. 350px y la
+   * comprime en JPEG 60% (< 100 KB) en Base64.NO_WRAP.
    */
   fun compressUriToBase64(
     context: Context,
@@ -220,31 +220,31 @@ object EventImageCodec {
     maxDimensionPx: Int = MAX_DIMENSION_PX,
     quality: Int = JPEG_QUALITY,
   ): String {
-    var currentMaxSide = maxDimensionPx.coerceAtLeast(160)
+    val currentMaxSide = maxDimensionPx.coerceAtLeast(160)
     var currentBitmap = scaleBitmapToMaxSide(bitmap, currentMaxSide)
 
     try {
       var currentQuality = quality.coerceIn(30, 85)
       var jpegBytes = compressToJpegBytes(currentBitmap, currentQuality)
 
-      // Garantiza que la imagen pese menos de 120 KB para guardado instantáneo en Firestore
-      while (jpegBytes.size > MAX_JPEG_BYTES && currentQuality > 35) {
+      // Garantiza que la imagen pese menos de 100 KB para guardado instantáneo en Firestore
+      while (jpegBytes.size >= MAX_JPEG_BYTES && currentQuality > 30) {
         currentQuality -= 10
         jpegBytes = compressToJpegBytes(currentBitmap, currentQuality)
       }
 
-      if (jpegBytes.size > MAX_JPEG_BYTES) {
-        val smaller = scaleBitmapToMaxSide(currentBitmap, 300)
+      if (jpegBytes.size >= MAX_JPEG_BYTES) {
+        val smaller = scaleBitmapToMaxSide(currentBitmap, 260)
         if (smaller !== currentBitmap && currentBitmap !== bitmap) {
           currentBitmap.recycle()
         }
         currentBitmap = smaller
-        jpegBytes = compressToJpegBytes(currentBitmap, 45)
+        jpegBytes = compressToJpegBytes(currentBitmap, 40)
       }
 
       val encoded = Base64.encodeToString(jpegBytes, Base64.NO_WRAP)
-      require(encoded.length <= MAX_BASE64_LENGTH) {
-        "La imagen comprimida excede el tamaño máximo permitido para Firestore."
+      require(jpegBytes.size < MAX_JPEG_BYTES && encoded.length <= MAX_BASE64_LENGTH) {
+        "La imagen comprimida excede el tamaño máximo permitido (< 100 KB) para Firestore."
       }
       return encoded
     } finally {

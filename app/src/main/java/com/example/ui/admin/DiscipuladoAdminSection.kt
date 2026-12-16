@@ -1,9 +1,12 @@
 package com.example.ui.admin
 
 import android.app.DatePickerDialog
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,6 +24,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -40,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,6 +64,7 @@ import com.example.model.formatDiscipuladoDate
 import com.example.ui.components.InfoBadgePill
 import java.util.Calendar
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DiscipuladoAdminSection(
   discipulados: List<DiscipuladoItem>,
@@ -66,18 +72,24 @@ fun DiscipuladoAdminSection(
   isMutating: Boolean,
   onCreateDiscipulado: (
     titulo: String,
+    pasaje: String,
     fecha: String,
+    fechaMillis: Long,
     resumen: String,
-    palabra: String,
+    contenido: String,
+    preguntas: String,
     versiculos: List<DiscipuladoVersiculo>,
     onDone: (Boolean, String) -> Unit,
   ) -> Unit,
   onUpdateDiscipulado: (
     discipuladoId: String,
     titulo: String,
+    pasaje: String,
     fecha: String,
+    fechaMillis: Long,
     resumen: String,
-    palabra: String,
+    contenido: String,
+    preguntas: String,
     versiculos: List<DiscipuladoVersiculo>,
     onDone: (Boolean, String) -> Unit,
   ) -> Unit,
@@ -89,13 +101,17 @@ fun DiscipuladoAdminSection(
 
   var editingItem by remember { mutableStateOf<DiscipuladoItem?>(null) }
   var deletingItem by remember { mutableStateOf<DiscipuladoItem?>(null) }
-  var successDialogTitle by remember { mutableStateOf<String?>(null) }
-  var successDialogBody by remember { mutableStateOf<String?>(null) }
+  var statusDialogTitle by remember { mutableStateOf<String?>(null) }
+  var statusDialogBody by remember { mutableStateOf<String?>(null) }
+  var statusDialogIsError by remember { mutableStateOf(false) }
 
   var titulo by remember { mutableStateOf("") }
-  var fecha by remember { mutableStateOf(formatDiscipuladoDate()) }
+  var pasaje by remember { mutableStateOf("") }
+  var fechaMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+  var fecha by remember { mutableStateOf(formatDiscipuladoDate(fechaMillis)) }
   var resumen by remember { mutableStateOf("") }
-  var palabra by remember { mutableStateOf("") }
+  var contenido by remember { mutableStateOf("") }
+  var preguntas by remember { mutableStateOf("") }
 
   var draftCita by remember { mutableStateOf("") }
   var draftTexto by remember { mutableStateOf("") }
@@ -104,9 +120,13 @@ fun DiscipuladoAdminSection(
   fun resetForm() {
     editingItem = null
     titulo = ""
-    fecha = formatDiscipuladoDate()
+    pasaje = ""
+    val now = System.currentTimeMillis()
+    fechaMillis = now
+    fecha = formatDiscipuladoDate(now)
     resumen = ""
-    palabra = ""
+    contenido = ""
+    preguntas = ""
     draftCita = ""
     draftTexto = ""
     versiculosList.clear()
@@ -115,9 +135,12 @@ fun DiscipuladoAdminSection(
   fun startEditing(item: DiscipuladoItem) {
     editingItem = item
     titulo = item.titulo
+    pasaje = item.pasaje
+    fechaMillis = item.effectiveFechaMillis.takeIf { it > 0L } ?: System.currentTimeMillis()
     fecha = item.fecha
     resumen = item.resumen
-    palabra = item.palabra
+    contenido = item.effectiveContenido
+    preguntas = item.preguntas
     draftCita = ""
     draftTexto = ""
     versiculosList.clear()
@@ -150,9 +173,9 @@ fun DiscipuladoAdminSection(
           Text(
             text =
               if (isEditing) {
-                "Modifica el tema, los versículos o la enseñanza y guarda los cambios."
+                "Modifica el tema, pasaje, contenido o preguntas y actualiza en tiempo real."
               } else {
-                "Gestiona los estudios de discipulado. Al publicar, la congregación recibe un aviso."
+                "Se guarda en Firestore y aparece al instante en los teléfonos de toda la congregación."
               },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -190,24 +213,46 @@ fun DiscipuladoAdminSection(
       Spacer(modifier = Modifier.height(10.dp))
 
       OutlinedTextField(
+        value = pasaje,
+        onValueChange = { if (it.length <= DiscipuladoRepository.MAX_PASAJE_LENGTH) pasaje = it },
+        label = { Text("Pasaje bíblico principal") },
+        placeholder = { Text("Ej. Efesios 1:3-14 · Juan 15:1-8") },
+        singleLine = true,
+        shape = RoundedCornerShape(12.dp),
+        colors =
+          OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = MaterialTheme.colorScheme.primary,
+            focusedLabelColor = MaterialTheme.colorScheme.primary,
+          ),
+        modifier = Modifier.fillMaxWidth().testTag("admin_discipulado_pasaje_input"),
+      )
+
+      Spacer(modifier = Modifier.height(10.dp))
+
+      OutlinedTextField(
         value = fecha,
         onValueChange = { if (it.length <= DiscipuladoRepository.MAX_FECHA_LENGTH) fecha = it },
         label = { Text("Fecha del estudio") },
-        placeholder = { Text("Ej. 10 de diciembre de 2026") },
+        placeholder = { Text("Ej. 12 de diciembre de 2026") },
         singleLine = true,
         trailingIcon = {
           IconButton(
             onClick = {
-              val cal = Calendar.getInstance()
+              val cal = Calendar.getInstance().apply { timeInMillis = fechaMillis }
               DatePickerDialog(
                 context,
                 { _, y, m, d ->
+                  val nowCal = Calendar.getInstance()
                   val picked =
                     Calendar.getInstance().apply {
                       set(Calendar.YEAR, y)
                       set(Calendar.MONTH, m)
                       set(Calendar.DAY_OF_MONTH, d)
+                      set(Calendar.HOUR_OF_DAY, nowCal.get(Calendar.HOUR_OF_DAY))
+                      set(Calendar.MINUTE, nowCal.get(Calendar.MINUTE))
+                      set(Calendar.SECOND, nowCal.get(Calendar.SECOND))
                     }
+                  fechaMillis = picked.timeInMillis
                   fecha = formatDiscipuladoDate(picked.timeInMillis)
                 },
                 cal.get(Calendar.YEAR),
@@ -238,7 +283,7 @@ fun DiscipuladoAdminSection(
       OutlinedTextField(
         value = resumen,
         onValueChange = { if (it.length <= DiscipuladoRepository.MAX_RESUMEN_LENGTH) resumen = it },
-        label = { Text("¿De qué trató?") },
+        label = { Text("¿De qué trató? (opcional)") },
         placeholder = { Text("Breve descripción del tema visto en el discipulado") },
         minLines = 2,
         maxLines = 4,
@@ -254,9 +299,9 @@ fun DiscipuladoAdminSection(
       Spacer(modifier = Modifier.height(10.dp))
 
       OutlinedTextField(
-        value = palabra,
-        onValueChange = { if (it.length <= DiscipuladoRepository.MAX_PALABRA_LENGTH) palabra = it },
-        label = { Text("Palabra / Enseñanza completa") },
+        value = contenido,
+        onValueChange = { if (it.length <= DiscipuladoRepository.MAX_PALABRA_LENGTH) contenido = it },
+        label = { Text("Contenido / Palabra impartida") },
         placeholder = { Text("Escribe aquí el mensaje completo. Se respetarán todos tus saltos de línea y párrafos.") },
         minLines = 6,
         maxLines = 16,
@@ -267,6 +312,24 @@ fun DiscipuladoAdminSection(
             focusedLabelColor = MaterialTheme.colorScheme.primary,
           ),
         modifier = Modifier.fillMaxWidth().testTag("admin_discipulado_palabra_input"),
+      )
+
+      Spacer(modifier = Modifier.height(10.dp))
+
+      OutlinedTextField(
+        value = preguntas,
+        onValueChange = { if (it.length <= DiscipuladoRepository.MAX_PREGUNTAS_LENGTH) preguntas = it },
+        label = { Text("Preguntas de reflexión (opcional)") },
+        placeholder = { Text("1. ¿Qué te habló Dios en este estudio?\n2. ¿Cómo lo aplicarás esta semana?") },
+        minLines = 3,
+        maxLines = 8,
+        shape = RoundedCornerShape(12.dp),
+        colors =
+          OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = MaterialTheme.colorScheme.primary,
+            focusedLabelColor = MaterialTheme.colorScheme.primary,
+          ),
+        modifier = Modifier.fillMaxWidth().testTag("admin_discipulado_preguntas_input"),
       )
 
       Spacer(modifier = Modifier.height(14.dp))
@@ -285,7 +348,7 @@ fun DiscipuladoAdminSection(
           modifier = Modifier.size(18.dp),
         )
         Text(
-          text = "Versículos clave (${versiculosList.size})",
+          text = "Versículos clave adicionales (${versiculosList.size})",
           style = MaterialTheme.typography.titleSmall,
           color = MaterialTheme.colorScheme.primary,
           fontWeight = FontWeight.Bold,
@@ -293,7 +356,7 @@ fun DiscipuladoAdminSection(
       }
       Spacer(modifier = Modifier.height(4.dp))
       Text(
-        text = "Agrega las citas bíblicas vistas en el estudio. El texto del versículo es opcional.",
+        text = "Agrega citas bíblicas de apoyo para el estudio. El texto del versículo es opcional.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
@@ -432,51 +495,93 @@ fun DiscipuladoAdminSection(
             }
 
           when {
-            !isSignedInWithGoogle ->
-              onFeedback(true, "Conecta tu cuenta Google de administrador arriba.")
-            titulo.isBlank() ->
-              onFeedback(true, "Escribe el título o tema del discipulado.")
-            fecha.isBlank() ->
-              onFeedback(true, "Indica la fecha del estudio.")
-            resumen.isBlank() ->
-              onFeedback(true, "Describe brevemente de qué trató el discipulado.")
-            palabra.isBlank() ->
-              onFeedback(true, "Escribe la palabra o enseñanza completa.")
+            !isSignedInWithGoogle -> {
+              val msg = "Conecta tu cuenta Google de administrador arriba para publicar en Firestore."
+              onFeedback(true, msg)
+              Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+            }
+            titulo.isBlank() -> {
+              val msg = "Escribe el título o tema del discipulado."
+              onFeedback(true, msg)
+              Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            }
+            fecha.isBlank() -> {
+              val msg = "Indica la fecha del estudio."
+              onFeedback(true, msg)
+              Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            }
+            contenido.isBlank() -> {
+              val msg = "Escribe el contenido o enseñanza completa."
+              onFeedback(true, msg)
+              Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            }
             else -> {
               val targetEdit = editingItem
+              val resolvedMillis =
+                if (targetEdit != null) {
+                  fechaMillis.takeIf { it > 0L } ?: targetEdit.effectiveFechaMillis
+                } else {
+                  fechaMillis.takeIf { it > 0L } ?: System.currentTimeMillis()
+                }
               if (targetEdit != null) {
                 onUpdateDiscipulado(
                   targetEdit.id,
                   titulo,
+                  pasaje,
                   fecha,
+                  resolvedMillis,
                   resumen,
-                  palabra,
+                  contenido,
+                  preguntas,
                   finalVersiculos,
                 ) { ok, msg ->
                   onFeedback(!ok, msg)
+                  Toast.makeText(
+                    context,
+                    msg,
+                    if (ok) Toast.LENGTH_SHORT else Toast.LENGTH_LONG,
+                  ).show()
                   if (ok) {
                     val savedTitle = titulo.trim()
                     resetForm()
-                    successDialogTitle = "¡Cambios guardados!"
-                    successDialogBody =
-                      "El discipulado \"$savedTitle\" se actualizó correctamente en Firebase."
+                    statusDialogIsError = false
+                    statusDialogTitle = "¡Cambios guardados!"
+                    statusDialogBody =
+                      "El discipulado \"$savedTitle\" se actualizó en Firestore para toda la congregación."
+                  } else {
+                    statusDialogIsError = true
+                    statusDialogTitle = "No se pudo actualizar"
+                    statusDialogBody = msg
                   }
                 }
               } else {
                 onCreateDiscipulado(
                   titulo,
+                  pasaje,
                   fecha,
+                  resolvedMillis,
                   resumen,
-                  palabra,
+                  contenido,
+                  preguntas,
                   finalVersiculos,
                 ) { ok, msg ->
                   onFeedback(!ok, msg)
+                  Toast.makeText(
+                    context,
+                    msg,
+                    if (ok) Toast.LENGTH_SHORT else Toast.LENGTH_LONG,
+                  ).show()
                   if (ok) {
                     val savedTitle = titulo.trim()
                     resetForm()
-                    successDialogTitle = "¡Discipulado publicado!"
-                    successDialogBody =
-                      "\"$savedTitle\" ya está disponible en la sección de Discipulado para toda la congregación."
+                    statusDialogIsError = false
+                    statusDialogTitle = "¡Discipulado publicado!"
+                    statusDialogBody =
+                      "\"$savedTitle\" se guardó en Firestore y ya aparece en tiempo real para toda la congregación."
+                  } else {
+                    statusDialogIsError = true
+                    statusDialogTitle = "Error al publicar en Firestore"
+                    statusDialogBody = msg
                   }
                 }
               }
@@ -500,7 +605,7 @@ fun DiscipuladoAdminSection(
             strokeWidth = 2.dp,
           )
           Spacer(modifier = Modifier.width(8.dp))
-          Text(if (isEditing) "Guardando cambios..." else "Publicando discipulado...")
+          Text(if (isEditing) "Guardando en Firestore..." else "Publicando en Firestore...")
         } else {
           Icon(
             imageVector = Icons.Filled.CloudUpload,
@@ -550,7 +655,7 @@ fun DiscipuladoAdminSection(
         )
       }
       Text(
-        text = "Ordenados del más reciente al más antiguo. Toca Editar para actualizar cualquier estudio.",
+        text = "Sincronizados en tiempo real (más recientes primero). Toca Editar para actualizar cualquier estudio.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
@@ -571,10 +676,9 @@ fun DiscipuladoAdminSection(
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
           ) {
             Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+              FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
               ) {
                 InfoBadgePill(
                   text = item.fecha,
@@ -582,11 +686,14 @@ fun DiscipuladoAdminSection(
                   containerColor = MaterialTheme.colorScheme.primaryContainer,
                   contentColor = MaterialTheme.colorScheme.primary,
                 )
-                Text(
-                  text = item.versiculosCountLabel,
-                  style = MaterialTheme.typography.labelSmall,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                if (item.pasaje.isNotBlank()) {
+                  InfoBadgePill(
+                    text = item.pasaje,
+                    icon = Icons.Filled.MenuBook,
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    contentColor = MaterialTheme.colorScheme.primary,
+                  )
+                }
               }
               Spacer(modifier = Modifier.height(8.dp))
               Text(
@@ -597,10 +704,11 @@ fun DiscipuladoAdminSection(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
               )
-              if (item.resumen.isNotBlank()) {
+              val previewText = item.resumen.ifBlank { item.effectiveContenido }
+              if (previewText.isNotBlank()) {
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                  text = item.resumen,
+                  text = previewText,
                   style = MaterialTheme.typography.bodySmall,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                   maxLines = 3,
@@ -668,14 +776,19 @@ fun DiscipuladoAdminSection(
       containerColor = MaterialTheme.colorScheme.surface,
       title = { Text("Eliminar discipulado") },
       text = {
-        Text("¿Seguro que deseas eliminar \"${targetDelete.titulo}\" de la sección de Discipulado?")
+        Text("¿Seguro que deseas eliminar \"${targetDelete.titulo}\" de Firestore y de la sección de Discipulado?")
       },
       confirmButton = {
         Button(
           onClick = {
             onDeleteDiscipulado(targetDelete.id) { ok, msg ->
               onFeedback(!ok, msg)
-              if (editingItem?.id == targetDelete.id) {
+              Toast.makeText(
+                context,
+                msg,
+                if (ok) Toast.LENGTH_SHORT else Toast.LENGTH_LONG,
+              ).show()
+              if (ok && editingItem?.id == targetDelete.id) {
                 resetForm()
               }
               deletingItem = null
@@ -696,20 +809,23 @@ fun DiscipuladoAdminSection(
     )
   }
 
-  val alertTitle = successDialogTitle
-  val alertBody = successDialogBody
+  val alertTitle = statusDialogTitle
+  val alertBody = statusDialogBody
   if (alertTitle != null && alertBody != null) {
     AlertDialog(
       onDismissRequest = {
-        successDialogTitle = null
-        successDialogBody = null
+        statusDialogTitle = null
+        statusDialogBody = null
       },
       containerColor = MaterialTheme.colorScheme.surface,
       icon = {
         Icon(
-          imageVector = Icons.Filled.CheckCircle,
+          imageVector =
+            if (statusDialogIsError) Icons.Filled.ErrorOutline else Icons.Filled.CheckCircle,
           contentDescription = null,
-          tint = MaterialTheme.colorScheme.primary,
+          tint =
+            if (statusDialogIsError) MaterialTheme.colorScheme.error
+            else MaterialTheme.colorScheme.primary,
           modifier = Modifier.size(32.dp),
         )
       },
@@ -723,8 +839,8 @@ fun DiscipuladoAdminSection(
       confirmButton = {
         Button(
           onClick = {
-            successDialogTitle = null
-            successDialogBody = null
+            statusDialogTitle = null
+            statusDialogBody = null
           },
           colors =
             ButtonDefaults.buttonColors(

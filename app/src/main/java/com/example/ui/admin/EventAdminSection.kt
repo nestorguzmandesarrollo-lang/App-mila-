@@ -2,6 +2,7 @@ package com.example.ui.admin
 
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -166,10 +167,14 @@ fun EventAdminSection(
                 onSuccess = { encoded ->
                   imagenBase64 = encoded
                   val kb = ((encoded.length * 3) / 4 / 1024).coerceAtLeast(1)
-                  onFeedback(false, "Imagen optimizada a máx. 400px (${kb} KB) lista para Firestore.")
+                  val msg = "Imagen optimizada a máx. 350px (${kb} KB) lista para Firestore."
+                  onFeedback(false, msg)
+                  Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                 },
                 onFailure = { err ->
-                  onFeedback(true, err.localizedMessage ?: "No se pudo procesar la imagen seleccionada.")
+                  val errMsg = err.localizedMessage ?: "No se pudo procesar la imagen seleccionada."
+                  onFeedback(true, errMsg)
+                  Toast.makeText(context, errMsg, Toast.LENGTH_LONG).show()
                 },
               )
             } finally {
@@ -195,7 +200,7 @@ fun EventAdminSection(
       )
       Spacer(modifier = Modifier.height(4.dp))
       Text(
-        text = "Las fotos se comprimen automáticamente (máx. 400px JPEG 65%, < 120 KB) para guardarse al instante en Firestore.",
+        text = "Las fotos se comprimen automáticamente (máx. 350px JPEG 60%, < 100 KB) para guardarse al instante en Firestore.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
@@ -410,12 +415,21 @@ fun EventAdminSection(
       Button(
         onClick = {
           when {
-            !isSignedInWithGoogle ->
-              onFeedback(true, "Conecta tu cuenta Google de administrador arriba.")
-            titulo.isBlank() ->
-              onFeedback(true, "Escribe el título del evento.")
-            lugar.isBlank() ->
-              onFeedback(true, "Indica el lugar del evento.")
+            !isSignedInWithGoogle -> {
+              val msg = "Conecta tu cuenta Google de administrador arriba."
+              onFeedback(true, msg)
+              Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+            }
+            titulo.isBlank() -> {
+              val msg = "Escribe el título del evento."
+              onFeedback(true, msg)
+              Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            }
+            lugar.isBlank() -> {
+              val msg = "Indica el lugar del evento."
+              onFeedback(true, msg)
+              Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            }
             else -> {
               onCreateEvent(
                 titulo,
@@ -426,6 +440,11 @@ fun EventAdminSection(
                 imagenBase64,
               ) { ok, msg ->
                 onFeedback(!ok, msg)
+                Toast.makeText(
+                  context,
+                  msg,
+                  if (ok) Toast.LENGTH_SHORT else Toast.LENGTH_LONG,
+                ).show()
                 if (ok) {
                   titulo = ""
                   descripcion = ""
@@ -623,6 +642,11 @@ fun EventAdminSection(
           onClick = {
             onDeleteEvent(targetDelete.id) { ok, msg ->
               onFeedback(!ok, msg)
+              Toast.makeText(
+                context,
+                msg,
+                if (ok) Toast.LENGTH_SHORT else Toast.LENGTH_LONG,
+              ).show()
               deletingEvent = null
             }
           },

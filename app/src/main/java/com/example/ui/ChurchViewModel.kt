@@ -1158,21 +1158,24 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
               val merged =
                 (listOf(created) + state.events.filterNot { it.id == created.id })
                   .sortedBy { it.fechaMillis }
-              state.copy(events = merged)
+              state.copy(events = merged, isMutatingEvent = false)
             }
-            onResult(true, "✅ Evento publicado correctamente")
+            onResult(true, "✅ Evento publicado correctamente en Firestore")
           },
           onFailure = { err ->
+            _uiState.update { it.copy(isMutatingEvent = false) }
             onResult(false, mapFirestoreWriteError(err, "No se pudo publicar el evento."))
           },
         )
       } catch (e: CancellationException) {
         if (e is kotlinx.coroutines.TimeoutCancellationException) {
+          _uiState.update { it.copy(isMutatingEvent = false) }
           onResult(false, "La conexión tardó demasiado. Intenta nuevamente.")
         } else {
           throw e
         }
       } catch (e: Exception) {
+        _uiState.update { it.copy(isMutatingEvent = false) }
         onResult(false, mapFirestoreWriteError(e, "No se pudo publicar el evento."))
       } finally {
         _uiState.update { it.copy(isMutatingEvent = false) }
@@ -1181,28 +1184,49 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
   }
 
   fun deleteEvent(eventoId: String, onResult: (Boolean, String) -> Unit) {
+    if (_uiState.value.isMutatingEvent) return
     viewModelScope.launch {
-      val result = eventRepository.deleteEvent(eventoId)
-      result.fold(
-        onSuccess = {
-          EventNotificationManager.cancelRemindersForEvent(getApplication(), eventoId)
-          _uiState.update { state ->
-            state.copy(events = state.events.filterNot { it.id == eventoId })
-          }
-          onResult(true, "Evento eliminado del calendario.")
-        },
-        onFailure = { err ->
-          onResult(false, mapFirestoreWriteError(err, "No se pudo eliminar el evento."))
-        },
-      )
+      _uiState.update { it.copy(isMutatingEvent = true) }
+      try {
+        val result = withTimeout(10_000L) { eventRepository.deleteEvent(eventoId) }
+        result.fold(
+          onSuccess = {
+            EventNotificationManager.cancelRemindersForEvent(getApplication(), eventoId)
+            _uiState.update { state ->
+              state.copy(
+                events = state.events.filterNot { it.id == eventoId },
+                isMutatingEvent = false,
+              )
+            }
+            onResult(true, "Evento eliminado del calendario.")
+          },
+          onFailure = { err ->
+            _uiState.update { it.copy(isMutatingEvent = false) }
+            onResult(false, mapFirestoreWriteError(err, "No se pudo eliminar el evento."))
+          },
+        )
+      } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+        _uiState.update { it.copy(isMutatingEvent = false) }
+        onResult(false, "La conexión tardó demasiado. Intenta nuevamente.")
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        _uiState.update { it.copy(isMutatingEvent = false) }
+        onResult(false, mapFirestoreWriteError(e, "No se pudo eliminar el evento."))
+      } finally {
+        _uiState.update { it.copy(isMutatingEvent = false) }
+      }
     }
   }
 
   fun createDiscipulado(
     titulo: String,
+    pasaje: String,
     fecha: String,
+    fechaMillis: Long,
     resumen: String,
-    palabra: String,
+    contenido: String,
+    preguntas: String,
     versiculos: List<DiscipuladoVersiculo>,
     onResult: (Boolean, String) -> Unit,
   ) {
@@ -1214,9 +1238,12 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
           withTimeout(10_000L) {
             discipuladoRepository.createDiscipulado(
               titulo = titulo,
+              pasaje = pasaje,
               fecha = fecha,
+              fechaMillis = fechaMillis,
               resumen = resumen,
-              palabra = palabra,
+              contenido = contenido,
+              preguntas = preguntas,
               versiculos = versiculos,
             )
           }
@@ -1225,22 +1252,23 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
             _uiState.update { state ->
               val merged =
                 (listOf(created) + state.discipulados.filterNot { it.id == created.id })
-                  .sortedByDescending { it.createdAtMillis }
-              state.copy(discipulados = merged)
+                  .sortedByDescending { it.effectiveFechaMillis }
+              state.copy(discipulados = merged, isMutatingDiscipulado = false)
             }
-            onResult(true, "✅ Discipulado publicado correctamente")
+            onResult(true, "✅ Discipulado publicado en Firestore para toda la congregación")
           },
           onFailure = { err ->
+            _uiState.update { it.copy(isMutatingDiscipulado = false) }
             onResult(false, mapFirestoreWriteError(err, "No se pudo publicar el discipulado."))
           },
         )
+      } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+        _uiState.update { it.copy(isMutatingDiscipulado = false) }
+        onResult(false, "La conexión tardó demasiado al guardar en Firestore. Intenta nuevamente.")
       } catch (e: CancellationException) {
-        if (e is kotlinx.coroutines.TimeoutCancellationException) {
-          onResult(false, "La conexión tardó demasiado. Intenta nuevamente.")
-        } else {
-          throw e
-        }
+        throw e
       } catch (e: Exception) {
+        _uiState.update { it.copy(isMutatingDiscipulado = false) }
         onResult(false, mapFirestoreWriteError(e, "No se pudo publicar el discipulado."))
       } finally {
         _uiState.update { it.copy(isMutatingDiscipulado = false) }
@@ -1251,9 +1279,12 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
   fun updateDiscipulado(
     discipuladoId: String,
     titulo: String,
+    pasaje: String,
     fecha: String,
+    fechaMillis: Long,
     resumen: String,
-    palabra: String,
+    contenido: String,
+    preguntas: String,
     versiculos: List<DiscipuladoVersiculo>,
     onResult: (Boolean, String) -> Unit,
   ) {
@@ -1266,9 +1297,12 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
             discipuladoRepository.updateDiscipulado(
               discipuladoId = discipuladoId,
               titulo = titulo,
+              pasaje = pasaje,
               fecha = fecha,
+              fechaMillis = fechaMillis,
               resumen = resumen,
-              palabra = palabra,
+              contenido = contenido,
+              preguntas = preguntas,
               versiculos = versiculos,
             )
           }
@@ -1277,21 +1311,19 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
             _uiState.update { state ->
               val merged =
                 (listOf(updated) + state.discipulados.filterNot { it.id == updated.id })
-                  .sortedByDescending { it.createdAtMillis }
+                  .sortedByDescending { it.effectiveFechaMillis }
               state.copy(discipulados = merged)
             }
-            onResult(true, "✅ Discipulado actualizado correctamente")
+            onResult(true, "✅ Discipulado actualizado en Firestore")
           },
           onFailure = { err ->
             onResult(false, mapFirestoreWriteError(err, "No se pudo actualizar el discipulado."))
           },
         )
+      } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+        onResult(false, "La conexión tardó demasiado al actualizar en Firestore. Intenta nuevamente.")
       } catch (e: CancellationException) {
-        if (e is kotlinx.coroutines.TimeoutCancellationException) {
-          onResult(false, "La conexión tardó demasiado. Intenta nuevamente.")
-        } else {
-          throw e
-        }
+        throw e
       } catch (e: Exception) {
         onResult(false, mapFirestoreWriteError(e, "No se pudo actualizar el discipulado."))
       } finally {
@@ -1301,19 +1333,31 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
   }
 
   fun deleteDiscipulado(discipuladoId: String, onResult: (Boolean, String) -> Unit) {
+    if (_uiState.value.isMutatingDiscipulado) return
     viewModelScope.launch {
-      val result = discipuladoRepository.deleteDiscipulado(discipuladoId)
-      result.fold(
-        onSuccess = {
-          _uiState.update { state ->
-            state.copy(discipulados = state.discipulados.filterNot { it.id == discipuladoId })
-          }
-          onResult(true, "Discipulado eliminado.")
-        },
-        onFailure = { err ->
-          onResult(false, mapFirestoreWriteError(err, "No se pudo eliminar el discipulado."))
-        },
-      )
+      _uiState.update { it.copy(isMutatingDiscipulado = true) }
+      try {
+        val result = withTimeout(10_000L) { discipuladoRepository.deleteDiscipulado(discipuladoId) }
+        result.fold(
+          onSuccess = {
+            _uiState.update { state ->
+              state.copy(discipulados = state.discipulados.filterNot { it.id == discipuladoId })
+            }
+            onResult(true, "Discipulado eliminado de Firestore.")
+          },
+          onFailure = { err ->
+            onResult(false, mapFirestoreWriteError(err, "No se pudo eliminar el discipulado."))
+          },
+        )
+      } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+        onResult(false, "La conexión tardó demasiado. Intenta nuevamente.")
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        onResult(false, mapFirestoreWriteError(e, "No se pudo eliminar el discipulado."))
+      } finally {
+        _uiState.update { it.copy(isMutatingDiscipulado = false) }
+      }
     }
   }
 
@@ -1747,11 +1791,14 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
     }
   }
 
-  private fun mapFirestoreWriteError(err: Throwable, fallback: String): String =
-    when {
-      err is FirebaseFirestoreException &&
-        err.code == FirebaseFirestoreException.Code.PERMISSION_DENIED ->
-        "Tu cuenta actual de Google no tiene permisos de administrador en Firestore."
-      else -> err.localizedMessage ?: fallback
+  private fun mapFirestoreWriteError(err: Throwable, fallback: String): String {
+    val firestoreErr = unwrapFirestoreException(err)
+    return when {
+      firestoreErr != null && firestoreErr.code == FirebaseFirestoreException.Code.PERMISSION_DENIED ->
+        "Error Firestore (PERMISSION_DENIED): Tu cuenta Google no tiene permisos de administrador (${firestoreErr.localizedMessage ?: "sin permisos"})."
+      firestoreErr != null ->
+        "Error Firestore (${firestoreErr.code.name}): ${firestoreErr.localizedMessage ?: fallback}"
+      else -> err.localizedMessage?.takeIf { it.isNotBlank() } ?: fallback
     }
+  }
 }

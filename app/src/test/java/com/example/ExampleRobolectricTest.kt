@@ -242,18 +242,18 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `event image codec resizes to max 400px jpeg base64 under 120kb and decodes cleanly`() {
+  fun `event image codec resizes to max 350px jpeg base64 under 100kb and decodes cleanly`() {
     val largeBitmap = android.graphics.Bitmap.createBitmap(1200, 900, android.graphics.Bitmap.Config.ARGB_8888)
     val base64 = com.example.model.EventImageCodec.compressBitmapToBase64(largeBitmap)
     assertTrue(base64.isNotBlank())
     assertTrue(base64.length <= com.example.model.EventImageCodec.MAX_BASE64_LENGTH)
     val decodedBytes = android.util.Base64.decode(base64, android.util.Base64.NO_WRAP)
-    assertTrue(decodedBytes.size <= com.example.model.EventImageCodec.MAX_JPEG_BYTES)
+    assertTrue(decodedBytes.size < com.example.model.EventImageCodec.MAX_JPEG_BYTES)
 
     val decoded = com.example.model.EventImageCodec.decodeBase64ToBitmap(base64)
     assertTrue(decoded != null)
-    assertEquals(400, decoded!!.width)
-    assertEquals(300, decoded.height)
+    assertEquals(350, decoded!!.width)
+    assertEquals(263, decoded.height)
     largeBitmap.recycle()
   }
 
@@ -363,6 +363,10 @@ class ExampleRobolectricTest {
         com.example.model.DiscipuladoItem(
           id = "disc_test_${System.nanoTime()}",
           titulo = "Caminando en Unidad",
+          pasaje = "Efesios 4:1-6",
+          contenido = "Primer párrafo de enseñanza.\n\nSegundo párrafo con propósito.",
+          preguntas = "1. ¿Cómo practicas la unidad esta semana?",
+          fechaMillis = now,
           fecha = "10 de diciembre de 2026",
           resumen = "Estudio sobre el amor fraternal en la iglesia.",
           palabra = "Primer párrafo de enseñanza.\n\nSegundo párrafo con propósito.",
@@ -385,6 +389,10 @@ class ExampleRobolectricTest {
       val decoded = repo.decodeDiscipulados(encoded)
       assertEquals(1, decoded.size)
       assertEquals(study.titulo, decoded.first().titulo)
+      assertEquals(study.pasaje, decoded.first().pasaje)
+      assertEquals(study.contenido, decoded.first().effectiveContenido)
+      assertEquals(study.preguntas, decoded.first().preguntas)
+      assertEquals(study.fechaMillis, decoded.first().effectiveFechaMillis)
       assertEquals(study.palabra, decoded.first().palabra)
       assertEquals(2, decoded.first().versiculos.size)
       assertEquals("Juan 13:34", decoded.first().versiculos[0].cita)
@@ -396,8 +404,10 @@ class ExampleRobolectricTest {
 
       val shareText = com.example.model.buildDiscipuladoShareText(study)
       assertTrue(shareText.contains("Caminando en Unidad"))
+      assertTrue(shareText.contains("Efesios 4:1-6"))
       assertTrue(shareText.contains("Juan 13:34"))
       assertTrue(shareText.contains("Primer párrafo de enseñanza."))
+      assertTrue(shareText.contains("¿Cómo practicas la unidad esta semana?"))
     }
   }
 

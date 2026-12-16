@@ -104,8 +104,12 @@ service cloud.firestore {
 
     function isValidDiscipulado(data) {
       return data.titulo is string && data.titulo.size() >= 1 && data.titulo.size() <= 200 &&
+             data.pasaje is string && data.pasaje.size() <= 300 &&
+             data.contenido is string && data.contenido.size() >= 1 && data.contenido.size() <= 30000 &&
+             data.preguntas is string && data.preguntas.size() <= 5000 &&
+             data.fecha_millis is int && data.fecha_millis > 0 &&
              data.fecha is string && data.fecha.size() >= 1 && data.fecha.size() <= 100 &&
-             data.resumen is string && data.resumen.size() >= 1 && data.resumen.size() <= 1000 &&
+             data.resumen is string && data.resumen.size() <= 1000 &&
              data.palabra is string && data.palabra.size() >= 1 && data.palabra.size() <= 30000 &&
              data.versiculos is list && data.versiculos.size() <= 30 &&
              data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128;
@@ -307,13 +311,13 @@ service cloud.firestore {
 
     match /discipulados/{discipuladoId} {
       allow get: if isSignedIn() && isValidId(discipuladoId);
-      allow list: if isSignedIn();
+      allow list: if isSignedIn() && resource.data.fecha_millis > 0;
 
       allow create: if isSignedIn() &&
                        isValidId(discipuladoId) &&
                        incoming().authorId == request.auth.uid &&
-                       incoming().keys().hasAll(['titulo', 'fecha', 'resumen', 'palabra', 'versiculos', 'authorId', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['titulo', 'fecha', 'resumen', 'palabra', 'versiculos', 'authorId', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasAll(['titulo', 'pasaje', 'contenido', 'preguntas', 'fecha_millis', 'fecha', 'resumen', 'palabra', 'versiculos', 'authorId', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['titulo', 'pasaje', 'contenido', 'preguntas', 'fecha_millis', 'fecha', 'resumen', 'palabra', 'versiculos', 'authorId', 'createdAt', 'updatedAt']) &&
                        incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
                        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
                        isValidDiscipulado(incoming()) &&
@@ -325,7 +329,7 @@ service cloud.firestore {
                        incoming().authorId == existing().authorId &&
                        incoming().createdAt == existing().createdAt &&
                        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['titulo', 'fecha', 'resumen', 'palabra', 'versiculos', 'updatedAt']) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['titulo', 'pasaje', 'contenido', 'preguntas', 'fecha_millis', 'fecha', 'resumen', 'palabra', 'versiculos', 'updatedAt']) &&
                        isAdmin();
 
       allow delete: if isSignedIn() && isValidId(discipuladoId) && isAdmin();

@@ -4,6 +4,7 @@ import androidx.annotation.Keep
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.IgnoreExtraProperties
+import com.google.firebase.firestore.PropertyName
 import com.google.firebase.firestore.ServerTimestamp
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -21,6 +22,10 @@ data class DiscipuladoVersiculoDto(
 data class DiscipuladoFirestoreDto(
   @DocumentId val id: String = "",
   val titulo: String = "",
+  val pasaje: String = "",
+  val contenido: String = "",
+  val preguntas: String = "",
+  @get:PropertyName("fecha_millis") @PropertyName("fecha_millis") val fechaMillis: Long = 0L,
   val fecha: String = "",
   val resumen: String = "",
   val palabra: String = "",
@@ -39,12 +44,22 @@ data class DiscipuladoItem(
   val id: String,
   val titulo: String,
   val fecha: String,
-  val resumen: String,
-  val palabra: String,
+  val resumen: String = "",
+  val palabra: String = "",
   val versiculos: List<DiscipuladoVersiculo> = emptyList(),
   val authorId: String = "",
   val createdAtMillis: Long = 0L,
+  val pasaje: String = "",
+  val contenido: String = palabra,
+  val preguntas: String = "",
+  val fechaMillis: Long = createdAtMillis,
 ) {
+  val effectiveContenido: String
+    get() = contenido.ifBlank { palabra }
+
+  val effectiveFechaMillis: Long
+    get() = fechaMillis.takeIf { it > 0L } ?: createdAtMillis
+
   val versiculosCountLabel: String
     get() =
       when (versiculos.size) {
@@ -63,6 +78,9 @@ fun buildDiscipuladoShareText(item: DiscipuladoItem): String =
   buildString {
     appendLine("📖 *Discipulado · Mila Toluca*")
     appendLine("*${item.titulo}*")
+    if (item.pasaje.isNotBlank()) {
+      appendLine("✝️ Pasaje: ${item.pasaje}")
+    }
     if (item.fecha.isNotBlank()) {
       appendLine("📅 ${item.fecha}")
     }
@@ -82,9 +100,15 @@ fun buildDiscipuladoShareText(item: DiscipuladoItem): String =
         }
       }
     }
-    if (item.palabra.isNotBlank()) {
+    val body = item.effectiveContenido
+    if (body.isNotBlank()) {
       appendLine()
       appendLine("*Palabra impartida:*")
-      appendLine(item.palabra)
+      appendLine(body)
+    }
+    if (item.preguntas.isNotBlank()) {
+      appendLine()
+      appendLine("*Preguntas de reflexión:*")
+      appendLine(item.preguntas)
     }
   }.trim()

@@ -29,10 +29,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -51,11 +49,13 @@ import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.QuestionAnswer
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -89,6 +89,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.credentials.CredentialManager
+import com.example.auth.onGoogleSignInClicked
 import com.example.model.DiscipuladoItem
 import com.example.model.DiscipuladoVersiculo
 import com.example.model.buildDiscipuladoShareText
@@ -106,6 +108,8 @@ fun DiscipuladoScreen(
   discipulados: List<DiscipuladoItem>,
   isCloudSyncActive: Boolean,
   discipuladosSyncError: String?,
+  isSignedInWithGoogle: Boolean = true,
+  onGoogleAuthSuccess: () -> Unit = {},
   initialFocusedDiscipuladoId: String? = null,
   onFocusedDiscipuladoConsumed: () -> Unit = {},
   onBack: (() -> Unit)? = null,
@@ -115,7 +119,10 @@ fun DiscipuladoScreen(
   val clipboardManager = LocalClipboardManager.current
   val coroutineScope = rememberCoroutineScope()
   val snackbarHostState = remember { SnackbarHostState() }
+  val credentialManager = remember(context) { CredentialManager.create(context) }
 
+  var isSigningIn by remember { mutableStateOf(false) }
+  var authError by remember { mutableStateOf<String?>(null) }
   var selectedDiscipulado by remember { mutableStateOf<DiscipuladoItem?>(null) }
 
   BackHandler(enabled = selectedDiscipulado != null || onBack != null) {
@@ -266,9 +273,30 @@ fun DiscipuladoScreen(
           DiscipuladoListContent(
             discipulados = discipulados,
             isCloudSyncActive = isCloudSyncActive,
+            isSignedInWithGoogle = isSignedInWithGoogle,
+            isSigningIn = isSigningIn,
+            authError = authError,
             hasNotifPermission = hasNotifPermission,
             discipuladosSyncError = discipuladosSyncError,
             horizontalPadding = horizontalPadding,
+            onSignInClick = {
+              authError = null
+              isSigningIn = true
+              onGoogleSignInClicked(
+                context = context,
+                credentialManager = credentialManager,
+                onAuthSuccess = {
+                  isSigningIn = false
+                  onGoogleAuthSuccess()
+                },
+                onAuthError = { msg ->
+                  isSigningIn = false
+                  authError = msg
+                },
+                scope = coroutineScope,
+                onAuthCancelled = { isSigningIn = false },
+              )
+            },
             onRequestNotifPermission = {
               notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             },
@@ -296,9 +324,13 @@ fun DiscipuladoScreen(
 private fun DiscipuladoListContent(
   discipulados: List<DiscipuladoItem>,
   isCloudSyncActive: Boolean,
+  isSignedInWithGoogle: Boolean,
+  isSigningIn: Boolean,
+  authError: String?,
   hasNotifPermission: Boolean,
   discipuladosSyncError: String?,
   horizontalPadding: androidx.compose.ui.unit.Dp,
+  onSignInClick: () -> Unit,
   onRequestNotifPermission: () -> Unit,
   onSelectDiscipulado: (DiscipuladoItem) -> Unit,
 ) {
@@ -320,6 +352,58 @@ private fun DiscipuladoListContent(
             else "Estudios Bíblicos · Mila Toluca",
           modifier = Modifier.testTag("discipulado_header"),
         )
+      }
+
+      if (!isSignedInWithGoogle) {
+        item {
+          Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+          ) {
+            Column(modifier = Modifier.padding(14.dp)) {
+              Text(
+                text = "Conecta tu cuenta de Google para recibir los estudios de Discipulado en tiempo real.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+              if (authError != null) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                  text = authError,
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.primary,
+                  fontWeight = FontWeight.Medium,
+                )
+              }
+              Spacer(modifier = Modifier.height(10.dp))
+              OutlinedButton(
+                onClick = onSignInClick,
+                enabled = !isSigningIn,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("discipulado_google_signin_button"),
+              ) {
+                if (isSigningIn) {
+                  CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                    strokeWidth = 2.dp,
+                  )
+                  Spacer(modifier = Modifier.width(8.dp))
+                  Text("Conectando...", color = MaterialTheme.colorScheme.primary)
+                } else {
+                  Text(
+                    text = "Sincronizar con Google",
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold,
+                  )
+                }
+              }
+            }
+          }
+        }
       }
 
       if (!hasNotifPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -520,7 +604,14 @@ private fun DiscipuladoListCard(
           containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
           contentColor = MaterialTheme.colorScheme.primary,
         )
-        if (item.versiculos.isNotEmpty()) {
+        if (item.pasaje.isNotBlank()) {
+          InfoBadgePill(
+            text = item.pasaje,
+            icon = Icons.Filled.MenuBook,
+            containerColor = accentColor.copy(alpha = 0.14f),
+            contentColor = accentColor,
+          )
+        } else if (item.versiculos.isNotEmpty()) {
           InfoBadgePill(
             text = item.versiculosCountLabel,
             icon = Icons.Filled.MenuBook,
@@ -541,10 +632,11 @@ private fun DiscipuladoListCard(
         overflow = TextOverflow.Ellipsis,
       )
 
-      if (item.resumen.isNotBlank()) {
+      val previewText = item.resumen.ifBlank { item.effectiveContenido }
+      if (previewText.isNotBlank()) {
         Spacer(modifier = Modifier.height(6.dp))
         Text(
-          text = item.resumen,
+          text = previewText,
           style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           maxLines = 3,
@@ -603,6 +695,15 @@ private fun DiscipuladoDetailContent(
           subtitle = item.fecha,
           eyebrow = "DISCIPULADO · MILA TOLUCA",
         )
+
+        if (item.pasaje.isNotBlank()) {
+          InfoBadgePill(
+            text = "Pasaje: ${item.pasaje}",
+            icon = Icons.Filled.MenuBook,
+            containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+            contentColor = MaterialTheme.colorScheme.primary,
+          )
+        }
 
         if (item.resumen.isNotBlank()) {
           Card(
@@ -670,11 +771,47 @@ private fun DiscipuladoDetailContent(
             )
             Spacer(modifier = Modifier.height(10.dp))
             Text(
-              text = item.palabra,
+              text = item.effectiveContenido,
               style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 26.sp),
               color = MaterialTheme.colorScheme.onSurface,
               modifier = Modifier.testTag("discipulado_detail_palabra"),
             )
+          }
+        }
+
+        if (item.preguntas.isNotBlank()) {
+          Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+          ) {
+            Column(modifier = Modifier.padding(18.dp)) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.QuestionAnswer,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.primary,
+                  modifier = Modifier.size(18.dp),
+                )
+                Text(
+                  text = "PREGUNTAS DE REFLEXIÓN",
+                  style = MaterialTheme.typography.labelMedium,
+                  color = MaterialTheme.colorScheme.primary,
+                  fontWeight = FontWeight.Bold,
+                )
+              }
+              Spacer(modifier = Modifier.height(10.dp))
+              Text(
+                text = item.preguntas,
+                style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 24.sp),
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.testTag("discipulado_detail_preguntas"),
+              )
+            }
           }
         }
 

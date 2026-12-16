@@ -317,9 +317,9 @@ test("Eventos: miembros autenticados pueden listar con filtro fecha_millis > 0 p
   const created = new Date(Date.now() - 5000);
   const futureEventMillis = Date.now() + 86400000;
 
-  // Admin crea evento válido con imagen Base64 ligera
-  await assertSucceeds(
-    adminDb.collection("eventos").doc("evento_1").set({
+  // Admin crea evento válido con collection("eventos").add(...) e imagen Base64 ligera (< 100 KB)
+  const createdEventRef = await assertSucceeds(
+    adminDb.collection("eventos").add({
       titulo: "Noche de Adoración y Oración",
       descripcion: "Un tiempo especial de alabanza para toda la familia.",
       fecha_millis: futureEventMillis,
@@ -331,16 +331,19 @@ test("Eventos: miembros autenticados pueden listar con filtro fecha_millis > 0 p
       updatedAt: created,
     })
   );
+  const createdEventId = createdEventRef.id;
 
   // No autenticado es rechazado
   await assertFails(unauthDb.collection("eventos").where("fecha_millis", ">", 0).get());
 
-  // Miembro autenticado puede consultar con where("fecha_millis", ">", 0) y leer documento, pero no sin filtro ni escribir
-  await assertSucceeds(memberDb.collection("eventos").where("fecha_millis", ">", 0).get());
-  await assertSucceeds(memberDb.collection("eventos").doc("evento_1").get());
+  // Miembro autenticado puede consultar con where("fecha_millis", ">", 0).orderBy("fecha_millis", "asc") y leer documento, pero no sin filtro ni escribir
+  await assertSucceeds(
+    memberDb.collection("eventos").where("fecha_millis", ">", 0).orderBy("fecha_millis", "asc").get()
+  );
+  await assertSucceeds(memberDb.collection("eventos").doc(createdEventId).get());
   await assertFails(memberDb.collection("eventos").get());
   await assertFails(
-    memberDb.collection("eventos").doc("evento_fake").set({
+    memberDb.collection("eventos").add({
       titulo: "Evento no autorizado",
       descripcion: "Intento de miembro",
       fecha_millis: futureEventMillis,
@@ -352,22 +355,22 @@ test("Eventos: miembros autenticados pueden listar con filtro fecha_millis > 0 p
       updatedAt: created,
     })
   );
-  await assertFails(memberDb.collection("eventos").doc("evento_1").delete());
+  await assertFails(memberDb.collection("eventos").doc(createdEventId).delete());
 
   // Admin puede actualizar y eliminar, pero no alterar createdAt
   await assertSucceeds(
-    adminDb.collection("eventos").doc("evento_1").update({
+    adminDb.collection("eventos").doc(createdEventId).update({
       lugar: "Auditorio Principal Mila Toluca",
       updatedAt: new Date(Date.now() - 1000),
     })
   );
   await assertFails(
-    adminDb.collection("eventos").doc("evento_1").update({
+    adminDb.collection("eventos").doc(createdEventId).update({
       createdAt: new Date(Date.now() - 500),
       updatedAt: new Date(Date.now() - 500),
     })
   );
-  await assertSucceeds(adminDb.collection("eventos").doc("evento_1").delete());
+  await assertSucceeds(adminDb.collection("eventos").doc(createdEventId).delete());
 });
 
 test("Consejería pastoral: aislamiento 1 a 1, congregante crea/envía mensajes, otro usuario es bloqueado y admin responde/archiva", async () => {
@@ -500,7 +503,7 @@ test("Consejería pastoral: aislamiento 1 a 1, congregante crea/envía mensajes,
   );
 });
 
-test("Discipulados: miembros autenticados pueden leer y listar por createdAt desc; solo admin puede crear, editar y eliminar", async () => {
+test("Discipulados: miembros autenticados listan por fecha_millis > 0 desc; solo admin puede crear, editar y eliminar", async () => {
   const unauthDb = testEnv.unauthenticatedContext().firestore();
   const memberDb = testEnv
     .authenticatedContext(MEMBER_UID, { email: "miembro@example.com", email_verified: true })
@@ -510,11 +513,16 @@ test("Discipulados: miembros autenticados pueden leer y listar por createdAt des
     .firestore();
 
   const created = new Date(Date.now() - 5000);
+  const fechaMillis = Date.now() - 2000;
 
-  // Admin crea estudio de discipulado válido con lista de versículos clave
-  await assertSucceeds(
-    adminDb.collection("discipulados").doc("disc_1").set({
+  // Admin crea estudio de discipulado válido con collection("discipulados").add(...)
+  const createdDiscRef = await assertSucceeds(
+    adminDb.collection("discipulados").add({
       titulo: "Identidad en Cristo",
+      pasaje: "Efesios 1:3-14",
+      contenido: "Primer párrafo del estudio.\n\nSegundo párrafo de aplicación práctica.",
+      preguntas: "1. ¿Qué significa ser adoptado por Dios?\n2. ¿Cómo vives esta verdad hoy?",
+      fecha_millis: fechaMillis,
       fecha: "10 de diciembre de 2026",
       resumen: "Aprendimos quiénes somos como hijos de Dios según Efesios 1.",
       palabra: "Primer párrafo del estudio.\n\nSegundo párrafo de aplicación práctica.",
@@ -527,17 +535,38 @@ test("Discipulados: miembros autenticados pueden leer y listar por createdAt des
       updatedAt: created,
     })
   );
+  const createdDiscId = createdDiscRef.id;
 
   // No autenticado es rechazado
-  await assertFails(unauthDb.collection("discipulados").orderBy("createdAt", "desc").get());
-  await assertFails(unauthDb.collection("discipulados").doc("disc_1").get());
-
-  // Miembro autenticado puede listar ordenado por createdAt desc y leer detalle, pero NO escribir ni eliminar
-  await assertSucceeds(memberDb.collection("discipulados").orderBy("createdAt", "desc").get());
-  await assertSucceeds(memberDb.collection("discipulados").doc("disc_1").get());
   await assertFails(
-    memberDb.collection("discipulados").doc("disc_fake").set({
+    unauthDb
+      .collection("discipulados")
+      .where("fecha_millis", ">", 0)
+      .orderBy("fecha_millis", "desc")
+      .get()
+  );
+  await assertFails(unauthDb.collection("discipulados").doc(createdDiscId).get());
+
+  // Miembro autenticado puede listar con where("fecha_millis", ">", 0).orderBy("fecha_millis", "desc") y leer detalle
+  await assertSucceeds(
+    memberDb
+      .collection("discipulados")
+      .where("fecha_millis", ">", 0)
+      .orderBy("fecha_millis", "desc")
+      .get()
+  );
+  await assertSucceeds(memberDb.collection("discipulados").doc(createdDiscId).get());
+  // Consulta sin filtro fecha_millis > 0 es rechazada
+  await assertFails(memberDb.collection("discipulados").get());
+
+  // Miembro NO puede escribir, editar ni eliminar
+  await assertFails(
+    memberDb.collection("discipulados").add({
       titulo: "No autorizado",
+      pasaje: "Juan 3:16",
+      contenido: "Texto",
+      preguntas: "",
+      fecha_millis: fechaMillis,
       fecha: "10 de diciembre de 2026",
       resumen: "Intento de miembro",
       palabra: "Texto",
@@ -548,36 +577,46 @@ test("Discipulados: miembros autenticados pueden leer y listar por createdAt des
     })
   );
   await assertFails(
-    memberDb.collection("discipulados").doc("disc_1").update({
+    memberDb.collection("discipulados").doc(createdDiscId).update({
       titulo: "Editado por miembro",
       updatedAt: new Date(Date.now() - 1000),
     })
   );
-  await assertFails(memberDb.collection("discipulados").doc("disc_1").delete());
+  await assertFails(memberDb.collection("discipulados").doc(createdDiscId).delete());
 
   // Admin puede editar campos permitidos preservando createdAt y authorId
   await assertSucceeds(
-    adminDb.collection("discipulados").doc("disc_1").update({
+    adminDb.collection("discipulados").doc(createdDiscId).update({
       titulo: "Nuestra Identidad en Cristo",
+      pasaje: "Efesios 1:3-14 · 2 Corintios 5:17",
+      contenido: "Enseñanza actualizada para toda la iglesia.",
+      palabra: "Enseñanza actualizada para toda la iglesia.",
+      preguntas: "1. ¿Qué promesa te habló más esta semana?",
       resumen: "Resumen actualizado del estudio bíblico.",
       updatedAt: new Date(Date.now() - 1000),
     })
   );
 
-  // Admin NO puede alterar createdAt ni usar timestamp futuro
+  // Admin NO puede alterar createdAt, agregar campo fantasma ni usar timestamp futuro
   await assertFails(
-    adminDb.collection("discipulados").doc("disc_1").update({
+    adminDb.collection("discipulados").doc(createdDiscId).update({
       createdAt: new Date(Date.now() - 500),
       updatedAt: new Date(Date.now() - 500),
     })
   );
   await assertFails(
-    adminDb.collection("discipulados").doc("disc_1").update({
+    adminDb.collection("discipulados").doc(createdDiscId).update({
+      isVerified: true,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(
+    adminDb.collection("discipulados").doc(createdDiscId).update({
       titulo: "Futuro",
       updatedAt: new Date(Date.now() + 60000),
     })
   );
 
   // Admin puede eliminar
-  await assertSucceeds(adminDb.collection("discipulados").doc("disc_1").delete());
+  await assertSucceeds(adminDb.collection("discipulados").doc(createdDiscId).delete());
 });

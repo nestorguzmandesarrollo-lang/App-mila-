@@ -125,7 +125,9 @@ object EventNotificationManager {
     if (!hasNotificationPermission(context)) return false
 
     val notificationId = ("discipulado_${discipulado.id}").hashCode()
-    val body = discipulado.titulo.trim().ifBlank { "Estudio bíblico disponible en Mila Toluca" }
+    val cleanTitle = discipulado.titulo.trim().ifBlank { "Estudio bíblico disponible en Mila Toluca" }
+    val cleanPasaje = discipulado.pasaje.trim()
+    val body = if (cleanPasaje.isNotBlank()) "$cleanTitle • $cleanPasaje" else cleanTitle
     val openIntent =
       Intent(context, MainActivity::class.java).apply {
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP

@@ -371,17 +371,33 @@
           "type": "string",
           "description": "Tema o título del discipulado (1 a 200 caracteres)."
         },
+        "pasaje": {
+          "type": "string",
+          "description": "Pasaje bíblico principal del estudio (0 a 300 caracteres)."
+        },
+        "contenido": {
+          "type": "string",
+          "description": "Contenido o enseñanza completa impartida respetando saltos de línea (1 a 30000 caracteres)."
+        },
+        "preguntas": {
+          "type": "string",
+          "description": "Preguntas de reflexión o aplicación para la congregación (0 a 5000 caracteres)."
+        },
+        "fecha_millis": {
+          "type": "integer",
+          "description": "Marca de tiempo numérica del estudio en milisegundos epoch (> 0) usada para ordenar del más reciente al más antiguo."
+        },
         "fecha": {
           "type": "string",
-          "description": "Fecha en que se impartió el estudio (1 a 100 caracteres)."
+          "description": "Fecha legible en que se impartió el estudio (1 a 100 caracteres)."
         },
         "resumen": {
           "type": "string",
-          "description": "Descripción breve de qué trató el discipulado (1 a 1000 caracteres)."
+          "description": "Descripción breve de qué trató el discipulado (0 a 1000 caracteres)."
         },
         "palabra": {
           "type": "string",
-          "description": "Enseñanza o mensaje completo impartido respetando saltos de línea (1 a 30000 caracteres)."
+          "description": "Espejo compatible de la enseñanza completa impartida (1 a 30000 caracteres)."
         },
         "versiculos": {
           "type": "array",
@@ -407,6 +423,10 @@
       },
       "required": [
         "titulo",
+        "pasaje",
+        "contenido",
+        "preguntas",
+        "fecha_millis",
         "fecha",
         "resumen",
         "palabra",
