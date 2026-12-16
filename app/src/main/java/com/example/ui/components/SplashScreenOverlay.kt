@@ -69,7 +69,7 @@ fun SplashScreenOverlay(
 
     delay(380L)
 
-    // Destello armónico sutil y aparición del nombre Mila Toluca
+    // Destello armónico sutil y aparición del nombre Lazos de amor
     launch {
       ringExpand.animateTo(
         targetValue = 1f,
@@ -123,7 +123,7 @@ fun SplashScreenOverlay(
             indication = null,
             onClick = onSplashFinished,
           )
-          .semantics { contentDescription = "Pantalla de bienvenida de Mila Toluca" }
+          .semantics { contentDescription = "Pantalla de bienvenida de Lazos de amor" }
           .testTag("splash_screen_overlay"),
       contentAlignment = Alignment.Center,
     ) {
@@ -185,7 +185,7 @@ fun SplashScreenOverlay(
           modifier = Modifier.alpha(titleAlpha.value),
         ) {
           Text(
-            text = "Mila Toluca",
+            text = "Lazos de amor",
             style = MaterialTheme.typography.displayLarge.copy(fontSize = 32.sp),
             color = titleColor,
             fontWeight = FontWeight.Bold,

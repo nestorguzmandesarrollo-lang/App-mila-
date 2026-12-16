@@ -85,7 +85,7 @@ fun MissionVisionScreen(
               overflow = TextOverflow.Ellipsis,
             )
             Text(
-              text = "Mila Toluca • Identidad y propósito",
+              text = "Lazos de amor • Identidad y propósito",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.primary,
               maxLines = 1,
@@ -253,7 +253,7 @@ fun MissionVisionScreen(
           Spacer(modifier = Modifier.width(12.dp))
           Column {
             Text(
-              text = "Mila Toluca",
+              text = "Lazos de amor",
               style = MaterialTheme.typography.titleMedium,
               color = MaterialTheme.colorScheme.onBackground,
             )

@@ -130,7 +130,7 @@ object ChurchData {
   const val FULL_ADDRESS =
     "Calle Independencia Nte. 70, Delegación San Lorenzo Tepaltitlán I, C.P. 50010, Toluca, Méx."
   const val MAPS_QUERY =
-    "Iglesia Cristiana Lazos de Amor | Mila Toluca"
+    "Iglesia Cristiana Lazos de amor"
 
   const val MISSION_TEXT =
     "Llevar el mensaje de amor, paz y esperanza a cada familia de San Lorenzo Tepaltitlán y sus alrededores, formando discípulos firmes en la fe a través de la Palabra, la oración y el servicio comunitario."

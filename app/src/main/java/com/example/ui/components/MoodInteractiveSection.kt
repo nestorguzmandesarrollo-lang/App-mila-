@@ -625,7 +625,7 @@ private fun shareWordOnWhatsApp(
   result: PastoralWordResult,
 ) {
   val shareText = buildString {
-    appendLine("💛 ¿Cómo te sientes hoy? • Mila Toluca")
+    appendLine("💛 ¿Cómo te sientes hoy? • Lazos de amor")
     appendLine("Estado: ${result.emotionLabel}")
     appendLine()
     appendLine("\"${result.versiculoTexto}\"")

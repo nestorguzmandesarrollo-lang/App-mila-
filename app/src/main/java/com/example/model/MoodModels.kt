@@ -720,7 +720,7 @@ object MoodOfflineFallbackStore {
             versiculoCita = "Santiago 5:14-15 (NTV)",
             reflexion =
               "Dios diseñó a la iglesia como una familia que ora unida por los momentos difíciles.\n" +
-                "No dudes en pedir oración en Mila Toluca; creemos que el Señor escucha la oración de fe y levanta al que está caído.",
+                "No dudes en pedir oración en Lazos de amor; creemos que el Señor escucha la oración de fe y levanta al que está caído.",
             oracion =
               "Señor, unimos nuestra fe pidiendo tu toque de sanidad y que levantes mi vida con vigor. Amén.",
             bookId = 59,

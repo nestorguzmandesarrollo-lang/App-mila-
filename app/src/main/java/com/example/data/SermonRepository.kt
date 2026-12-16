@@ -420,13 +420,14 @@ class SermonRepository(
           "updatedAt" to FieldValue.serverTimestamp(),
         )
 
+      runCatching { firestore.enableNetwork() }
       val task = firestore.collection(COLLECTION_PREDICAS).document(sermonId).set(payload)
       task.addOnFailureListener { err ->
         if (!isFirestoreOfflineOrTransientError(err)) {
           handleFirestoreError(err, OperationType.WRITE, docPath)
         }
       }
-      withTimeoutOrNull(2000L) { task.await() }
+      withTimeoutOrNull(3000L) { task.await() }
 
       Result.success(
         SermonItem(
@@ -446,8 +447,26 @@ class SermonRepository(
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
-      handleFirestoreError(e, OperationType.WRITE, docPath)
-      Result.failure(e)
+      if (isFirestoreOfflineOrTransientError(e)) {
+        Result.success(
+          SermonItem(
+            id = sermonId,
+            titulo = cleanTitle,
+            predicador = cleanPreacher,
+            serie = cleanSeries,
+            fechaMillis = System.currentTimeMillis(),
+            plataforma = embedInfo.plataforma,
+            urlOriginal = embedInfo.urlOriginal,
+            urlEmbed = embedInfo.urlEmbed,
+            esEnVivo = esEnVivo,
+            notas = cleanNotes,
+            authorId = auth?.currentUser?.uid.orEmpty(),
+          )
+        )
+      } else {
+        handleFirestoreError(e, OperationType.WRITE, docPath)
+        Result.failure(e)
+      }
     }
   }
 
@@ -459,22 +478,33 @@ class SermonRepository(
       auth?.currentUser?.uid
         ?: error("Conecta tu cuenta Google para cambiar el estado En Vivo.")
 
-      firestore
-        .collection(COLLECTION_PREDICAS)
-        .document(sermonId)
-        .update(
-          mapOf(
-            "es_en_vivo" to esEnVivo,
-            "updatedAt" to FieldValue.serverTimestamp(),
+      runCatching { firestore.enableNetwork() }
+      val task =
+        firestore
+          .collection(COLLECTION_PREDICAS)
+          .document(sermonId)
+          .update(
+            mapOf(
+              "es_en_vivo" to esEnVivo,
+              "updatedAt" to FieldValue.serverTimestamp(),
+            )
           )
-        )
-        .await()
+      task.addOnFailureListener { err ->
+        if (!isFirestoreOfflineOrTransientError(err)) {
+          handleFirestoreError(err, OperationType.UPDATE, docPath)
+        }
+      }
+      withTimeoutOrNull(3000L) { task.await() }
       Result.success(Unit)
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
-      handleFirestoreError(e, OperationType.UPDATE, docPath)
-      Result.failure(e)
+      if (isFirestoreOfflineOrTransientError(e)) {
+        Result.success(Unit)
+      } else {
+        handleFirestoreError(e, OperationType.UPDATE, docPath)
+        Result.failure(e)
+      }
     }
   }
 
@@ -515,28 +545,39 @@ class SermonRepository(
       auth?.currentUser?.uid
         ?: error("Conecta tu cuenta Google para editar la prédica.")
 
-      firestore
-        .collection(COLLECTION_PREDICAS)
-        .document(sermonId)
-        .update(
-          mapOf(
-            "titulo" to cleanTitle,
-            "predicador" to cleanPreacher,
-            "serie" to cleanSeries,
-            "plataforma" to embedInfo.plataforma,
-            "url_original" to embedInfo.urlOriginal,
-            "url_embed" to embedInfo.urlEmbed,
-            "notas" to cleanNotes,
-            "updatedAt" to FieldValue.serverTimestamp(),
+      runCatching { firestore.enableNetwork() }
+      val task =
+        firestore
+          .collection(COLLECTION_PREDICAS)
+          .document(sermonId)
+          .update(
+            mapOf(
+              "titulo" to cleanTitle,
+              "predicador" to cleanPreacher,
+              "serie" to cleanSeries,
+              "plataforma" to embedInfo.plataforma,
+              "url_original" to embedInfo.urlOriginal,
+              "url_embed" to embedInfo.urlEmbed,
+              "notas" to cleanNotes,
+              "updatedAt" to FieldValue.serverTimestamp(),
+            )
           )
-        )
-        .await()
+      task.addOnFailureListener { err ->
+        if (!isFirestoreOfflineOrTransientError(err)) {
+          handleFirestoreError(err, OperationType.UPDATE, docPath)
+        }
+      }
+      withTimeoutOrNull(3000L) { task.await() }
       Result.success(Unit)
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
-      handleFirestoreError(e, OperationType.UPDATE, docPath)
-      Result.failure(e)
+      if (isFirestoreOfflineOrTransientError(e)) {
+        Result.success(Unit)
+      } else {
+        handleFirestoreError(e, OperationType.UPDATE, docPath)
+        Result.failure(e)
+      }
     }
   }
 
@@ -548,13 +589,24 @@ class SermonRepository(
       auth?.currentUser?.uid
         ?: error("Conecta tu cuenta Google para eliminar la prédica.")
 
-      firestore.collection(COLLECTION_PREDICAS).document(sermonId).delete().await()
+      runCatching { firestore.enableNetwork() }
+      val task = firestore.collection(COLLECTION_PREDICAS).document(sermonId).delete()
+      task.addOnFailureListener { err ->
+        if (!isFirestoreOfflineOrTransientError(err)) {
+          handleFirestoreError(err, OperationType.DELETE, docPath)
+        }
+      }
+      withTimeoutOrNull(3000L) { task.await() }
       Result.success(Unit)
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
-      handleFirestoreError(e, OperationType.DELETE, docPath)
-      Result.failure(e)
+      if (isFirestoreOfflineOrTransientError(e)) {
+        Result.success(Unit)
+      } else {
+        handleFirestoreError(e, OperationType.DELETE, docPath)
+        Result.failure(e)
+      }
     }
   }
 
@@ -590,7 +642,7 @@ class SermonRepository(
           handleFirestoreError(err, OperationType.WRITE, docPath)
         }
       }
-      withTimeoutOrNull(2000L) { task.await() }
+      withTimeoutOrNull(2500L) { task.await() }
       Result.success(Unit)
     } catch (e: CancellationException) {
       throw e
@@ -610,13 +662,24 @@ class SermonRepository(
       require(peticionId.isNotBlank()) { "ID inválido." }
       val firestore = db ?: error("Firebase no disponible.")
       auth?.currentUser?.uid ?: error("Conecta tu cuenta Google autorizada.")
-      firestore.collection(COLLECTION_PETICIONES).document(peticionId).delete().await()
+      runCatching { firestore.enableNetwork() }
+      val task = firestore.collection(COLLECTION_PETICIONES).document(peticionId).delete()
+      task.addOnFailureListener { err ->
+        if (!isFirestoreOfflineOrTransientError(err)) {
+          handleFirestoreError(err, OperationType.DELETE, docPath)
+        }
+      }
+      withTimeoutOrNull(3000L) { task.await() }
       Result.success(Unit)
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
-      handleFirestoreError(e, OperationType.DELETE, docPath)
-      Result.failure(e)
+      if (isFirestoreOfflineOrTransientError(e)) {
+        Result.success(Unit)
+      } else {
+        handleFirestoreError(e, OperationType.DELETE, docPath)
+        Result.failure(e)
+      }
     }
   }
 
@@ -642,7 +705,7 @@ class SermonRepository(
     return SermonItem(
       id = doc.id,
       titulo = dto.titulo,
-      predicador = dto.predicador.ifBlank { "Mila Toluca" },
+      predicador = dto.predicador.ifBlank { "Lazos de amor" },
       serie = dto.serie,
       fechaMillis = resolvedMillis,
       plataforma = dto.plataforma.ifBlank { info?.plataforma ?: "youtube" },
@@ -712,7 +775,7 @@ class SermonRepository(
           SermonItem(
             id = obj.getString("id"),
             titulo = obj.getString("titulo"),
-            predicador = obj.optString("predicador", "Mila Toluca"),
+            predicador = obj.optString("predicador", "Lazos de amor"),
             serie = obj.optString("serie", ""),
             fechaMillis = obj.optLong("fechaMillis", 0L),
             plataforma = obj.optString("plataforma", "youtube"),
@@ -742,7 +805,7 @@ class SermonRepository(
       val obj = JSONObject(raw)
       OfrendasConfig(
         banco = obj.optString("banco", "Transferencia o depósito en iglesia"),
-        beneficiario = obj.optString("beneficiario", "Iglesia Cristiana Casa de Paz • Mila Toluca"),
+        beneficiario = obj.optString("beneficiario", "Iglesia Cristiana Casa de Paz • Lazos de amor"),
         clabe = obj.optString("clabe", ""),
         numeroCuenta = obj.optString("numeroCuenta", ""),
         conceptoSugerido = obj.optString("conceptoSugerido", "Ofrenda / Diezmo"),

@@ -200,7 +200,7 @@ fun DiscipuladoScreen(
                 overflow = TextOverflow.Ellipsis,
               )
               Text(
-                text = activeDetail.fecha.ifBlank { "Mila Toluca • Discipulado" },
+                text = activeDetail.fecha.ifBlank { "Lazos de amor • Discipulado" },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.primary,
                 maxLines = 1,
@@ -348,8 +348,8 @@ private fun DiscipuladoListContent(
           title = "Discipulado",
           subtitle = "Palabra impartida",
           eyebrow =
-            if (isCloudSyncActive) "Sincronizado en tiempo real · Mila Toluca"
-            else "Estudios Bíblicos · Mila Toluca",
+            if (isCloudSyncActive) "Sincronizado en tiempo real · Lazos de amor"
+            else "Estudios Bíblicos · Lazos de amor",
           modifier = Modifier.testTag("discipulado_header"),
         )
       }
@@ -693,7 +693,7 @@ private fun DiscipuladoDetailContent(
         PageTitleHeader(
           title = item.titulo,
           subtitle = item.fecha,
-          eyebrow = "DISCIPULADO · MILA TOLUCA",
+          eyebrow = "DISCIPULADO · LAZOS DE AMOR",
         )
 
         if (item.pasaje.isNotBlank()) {

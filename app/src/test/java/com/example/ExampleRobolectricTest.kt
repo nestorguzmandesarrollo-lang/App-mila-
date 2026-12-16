@@ -26,7 +26,7 @@ class ExampleRobolectricTest {
   fun `read string from context`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val appName = context.getString(R.string.app_name)
-    assertEquals("Mila Toluca", appName)
+    assertEquals("Lazos de amor", appName)
   }
 
   @Test
@@ -192,14 +192,14 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `location maps uri builder targets Mila Toluca geo uri navigation and whatsapp share`() {
+  fun `location maps uri builder targets Lazos de amor geo uri navigation and whatsapp share`() {
     val defaultViewUri =
       com.example.ui.screens.buildChurchGoogleMapsUri(
-        mapsLinkOrQuery = "Iglesia Cristiana Lazos de Amor | Mila Toluca",
+        mapsLinkOrQuery = "Iglesia Cristiana Lazos de amor",
         isNavigation = false,
       )
     assertEquals(
-      "geo:0,0?q=Iglesia+Cristiana+Lazos+de+Amor+%7C+Mila+Toluca",
+      "geo:0,0?q=Iglesia+Cristiana+Lazos+de+amor",
       defaultViewUri.toString(),
     )
 
@@ -209,7 +209,7 @@ class ExampleRobolectricTest {
         isNavigation = true,
       )
     assertEquals(
-      "google.navigation:q=Iglesia+Cristiana+Lazos+de+Amor+%7C+Mila+Toluca",
+      "google.navigation:q=Iglesia+Cristiana+Lazos+de+amor",
       defaultNavUri.toString(),
     )
 
@@ -219,7 +219,7 @@ class ExampleRobolectricTest {
         isNavigation = false,
       )
     assertEquals(
-      "https://www.google.com/maps/search/?api=1&query=Iglesia+Cristiana+Lazos+de+Amor+%7C+Mila+Toluca",
+      "https://www.google.com/maps/search/?api=1&query=Iglesia+Cristiana+Lazos+de+amor",
       webSearchUrl,
     )
 
@@ -235,7 +235,7 @@ class ExampleRobolectricTest {
         addressText = com.example.ui.screens.OFFICIAL_CHURCH_ADDRESS,
         mapsLinkOrQuery = "",
       )
-    assertTrue(shareText.contains("Iglesia Cristiana Lazos de Amor | Mila Toluca"))
+    assertTrue(shareText.contains("Iglesia Cristiana Lazos de amor"))
     assertTrue(shareText.contains("Calle Independencia Nte. 70"))
     assertTrue(shareText.contains("A 180m de Vía José López Portillo"))
     assertTrue(shareText.contains("https://www.google.com/maps/search/"))
@@ -271,7 +271,7 @@ class ExampleRobolectricTest {
           descripcion = "Noche especial de adoración",
           fechaMillis = twoDaysAhead,
           horaTexto = "7:00 p. m.",
-          lugar = "Mila Toluca",
+          lugar = "Lazos de amor",
         )
 
       val firstClaim = repo.claimUnnotifiedEvents(listOf(event))

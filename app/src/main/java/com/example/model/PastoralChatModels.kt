@@ -10,8 +10,8 @@ import java.util.Locale
 
 const val EMISOR_CONGREGANTE = "congregante"
 const val EMISOR_PASTOR = "pastor"
-const val DEFAULT_CONGREGANTE_NAME = "Miembro de Mila Toluca"
-const val DEFAULT_PASTOR_NAME = "Equipo Pastoral Mila"
+const val DEFAULT_CONGREGANTE_NAME = "Miembro de Lazos de amor"
+const val DEFAULT_PASTOR_NAME = "Equipo Pastoral Lazos de amor"
 
 /**
  * Identidad local persistida en DataStore para el chat privado de consejería del dispositivo.

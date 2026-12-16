@@ -134,7 +134,7 @@ fun PlanSalvacionScreen(
 
   val shareSalvationAction = {
     val shareText = buildString {
-      appendLine("Plan de Salvación - Mila Toluca")
+      appendLine("Plan de Salvación - Lazos de amor")
       appendLine()
       salvationSteps.forEach { step ->
         appendLine("${step.number}. ${step.title}")
@@ -361,7 +361,7 @@ fun PlanSalvacionScreen(
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
                   text =
-                    "Nos encantaría acompañarte en tus primeros pasos en la fe. Te esperamos en nuestros servicios y discipulados en Mila Toluca.",
+                    "Nos encantaría acompañarte en tus primeros pasos en la fe. Te esperamos en nuestros servicios y discipulados en Lazos de amor.",
                   style = MaterialTheme.typography.bodySmall,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

@@ -74,7 +74,7 @@ data class EmbeddedVideoInfo(
 
 data class OfrendasConfig(
   val banco: String = "Transferencia o depósito en iglesia",
-  val beneficiario: String = "Iglesia Cristiana Casa de Paz • Mila Toluca",
+  val beneficiario: String = "Iglesia Cristiana Casa de Paz • Lazos de amor",
   val clabe: String = "",
   val numeroCuenta: String = "",
   val conceptoSugerido: String = "Ofrenda / Diezmo",

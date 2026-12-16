@@ -437,7 +437,7 @@ fun AdminPanelScreen(
               overflow = TextOverflow.Ellipsis,
             )
             Text(
-              text = "Edición en tiempo real • Mila Toluca",
+              text = "Edición en tiempo real • Lazos de amor",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.primary,
               maxLines = 1,

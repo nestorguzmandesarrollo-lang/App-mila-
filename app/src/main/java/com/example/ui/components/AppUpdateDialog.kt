@@ -122,7 +122,7 @@ fun AppUpdateDialog(
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-              text = "Hay una nueva versión de Mila Toluca lista para descargarse e instalarse directamente desde la app.",
+              text = "Hay una nueva versión de Lazos de amor lista para descargarse e instalarse directamente desde la app.",
               style = MaterialTheme.typography.bodyMedium,
               color = MaterialTheme.colorScheme.onSurface,
             )
@@ -184,7 +184,7 @@ fun AppUpdateDialog(
           is AppUpdateDialogState.NeedsInstallPermission -> {
             Text(
               text =
-                "La descarga de ${state.release.tagName} llegó al 100%. Para continuar con la instalación automática, habilita \"Permitir de esta fuente\" para Mila Toluca en Ajustes.",
+                "La descarga de ${state.release.tagName} llegó al 100%. Para continuar con la instalación automática, habilita \"Permitir de esta fuente\" para Lazos de amor en Ajustes.",
               style = MaterialTheme.typography.bodyMedium,
               color = MaterialTheme.colorScheme.onSurface,
             )

@@ -86,7 +86,7 @@ fun CasasDePazScreen(
 
   val shareAllAction = {
     val text = buildString {
-      appendLine("Casas de Paz - Mila Toluca")
+      appendLine("Casas de Paz - Lazos de amor")
       appendLine()
       ChurchData.casasDePaz.forEach { casa ->
         appendLine("• ${casa.name}: ${casa.address}")
@@ -96,7 +96,7 @@ fun CasasDePazScreen(
     val intent =
       Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
-        putExtra(Intent.EXTRA_SUBJECT, "Casas de Paz - Mila Toluca")
+        putExtra(Intent.EXTRA_SUBJECT, "Casas de Paz - Lazos de amor")
         putExtra(Intent.EXTRA_TEXT, text)
       }
     context.startActivity(Intent.createChooser(intent, "Compartir Casas de Paz"))
@@ -163,7 +163,7 @@ fun CasasDePazScreen(
         PageTitleHeader(
           title = "Casas de Paz",
           subtitle = "Iglesia en los hogares",
-          eyebrow = "Mila Toluca • Grupos Familiares",
+          eyebrow = "Lazos de amor • Grupos Familiares",
           modifier = Modifier.testTag("casas_de_paz_header"),
         )
 
@@ -243,7 +243,7 @@ fun CasasDePazScreen(
               onOpenMap = { openCasaInMaps(context, casa.mapsQuery) },
               onShare = {
                 val invite =
-                  "Te invitamos a ${casa.name} de Mila Toluca.\nDirección: ${casa.address}\nHorario: ${casa.scheduleText}"
+                  "Te invitamos a ${casa.name} de Lazos de amor.\nDirección: ${casa.address}\nHorario: ${casa.scheduleText}"
                 val intent =
                   Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"

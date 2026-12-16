@@ -157,7 +157,7 @@ fun ServicesScreen(
     val intent =
       Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
-        putExtra(Intent.EXTRA_SUBJECT, "Horarios - Mila Toluca")
+        putExtra(Intent.EXTRA_SUBJECT, "Horarios - Lazos de amor")
         putExtra(Intent.EXTRA_TEXT, shareBody)
       }
     context.startActivity(Intent.createChooser(intent, "Compartir horarios"))
@@ -317,7 +317,7 @@ fun ServicesScreen(
                 )
                 Text(
                   text =
-                    if (eventsCount > 0) "$eventsCount eventos próximos en Mila Toluca"
+                    if (eventsCount > 0) "$eventsCount eventos próximos en Lazos de amor"
                     else "Consulta las próximas fechas especiales",
                   style = MaterialTheme.typography.bodySmall,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -947,7 +947,7 @@ private fun buildShareScheduleText(
   schedules: List<ScheduleItem>,
   fullAddress: String,
 ): String = buildString {
-  appendLine("Servicios y Discipulados - Mila Toluca")
+  appendLine("Servicios y Discipulados - Lazos de amor")
   appendLine("Dirección: $fullAddress")
   appendLine()
   schedules.forEach { item ->

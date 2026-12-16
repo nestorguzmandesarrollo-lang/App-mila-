@@ -27,17 +27,17 @@ data class ScheduledReminderSpec(
 object EventNotificationManager {
   const val CHANNEL_ID = "mila_toluca_eventos_channel"
   const val CHANNEL_NAME = "Eventos y Recordatorios"
-  const val CHANNEL_DESCRIPTION = "Avisos de nuevos eventos y recordatorios cercanos en Mila Toluca"
+  const val CHANNEL_DESCRIPTION = "Avisos de nuevos eventos y recordatorios cercanos en Lazos de amor"
 
   const val PASTORAL_CHAT_CHANNEL_ID = "mila_toluca_consejeria_channel"
   const val PASTORAL_CHAT_CHANNEL_NAME = "Consejería Pastoral"
   const val PASTORAL_CHAT_CHANNEL_DESCRIPTION =
-    "Respuestas privadas del Equipo Pastoral de Mila Toluca"
+    "Respuestas privadas del Equipo Pastoral de Lazos de amor"
 
   const val DISCIPULADO_CHANNEL_ID = "mila_toluca_discipulados_channel"
   const val DISCIPULADO_CHANNEL_NAME = "Discipulados"
   const val DISCIPULADO_CHANNEL_DESCRIPTION =
-    "Avisos cuando hay un nuevo estudio de Discipulado disponible en Mila Toluca"
+    "Avisos cuando hay un nuevo estudio de Discipulado disponible en Lazos de amor"
 
   const val EXTRA_OPEN_EVENTS = "extra_open_events"
   const val EXTRA_OPEN_PASTORAL_CHAT = "extra_open_pastoral_chat"
@@ -114,7 +114,7 @@ object EventNotificationManager {
     return postNotification(
       context = context,
       notificationId = ("new_${event.id}").hashCode(),
-      title = "📅 Nuevo evento en Mila Toluca",
+      title = "📅 Nuevo evento en Lazos de amor",
       body = body,
       eventId = event.id,
     )
@@ -125,7 +125,7 @@ object EventNotificationManager {
     if (!hasNotificationPermission(context)) return false
 
     val notificationId = ("discipulado_${discipulado.id}").hashCode()
-    val cleanTitle = discipulado.titulo.trim().ifBlank { "Estudio bíblico disponible en Mila Toluca" }
+    val cleanTitle = discipulado.titulo.trim().ifBlank { "Estudio bíblico disponible en Lazos de amor" }
     val cleanPasaje = discipulado.pasaje.trim()
     val body = if (cleanPasaje.isNotBlank()) "$cleanTitle • $cleanPasaje" else cleanTitle
     val openIntent =
@@ -168,7 +168,7 @@ object EventNotificationManager {
     ensureChannel(context)
     if (!hasNotificationPermission(context)) return false
 
-    val cleanSender = senderName.trim().ifBlank { "Equipo Pastoral Mila" }
+    val cleanSender = senderName.trim().ifBlank { "Equipo Pastoral Lazos de amor" }
     val cleanPreview = messagePreview.trim().ifBlank { "Tienes una nueva respuesta pastoral." }
     val notificationId = ("pastor_reply_$messageId").hashCode()
 
@@ -217,10 +217,10 @@ object EventNotificationManager {
       if (reminderType == REMINDER_TYPE_TWO_HOURS) {
         "⛪ En 2 horas inicia el evento"
       } else {
-        "⏰ Mañana es el evento en Mila Toluca"
+        "⏰ Mañana es el evento en Lazos de amor"
       }
     val timeInfo = horaTexto.ifBlank { "Horario por confirmar" }
-    val placeInfo = lugar.ifBlank { "Iglesia Mila Toluca" }
+    val placeInfo = lugar.ifBlank { "Iglesia Lazos de amor" }
     val body = "$titulo • $timeInfo en $placeInfo"
 
     return postNotification(

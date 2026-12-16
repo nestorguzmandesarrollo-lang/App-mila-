@@ -104,7 +104,7 @@ fun EstadoAnimoScreen(
 
   val shareWord: (PastoralWordResult) -> Unit = { result ->
     val shareText = buildString {
-      appendLine("Palabra para tu corazón • Mila Toluca")
+      appendLine("Palabra para tu corazón • Lazos de amor")
       appendLine("Estado: ${result.emotionLabel}")
       appendLine()
       appendLine("\"${result.versiculoTexto}\"")
@@ -177,7 +177,7 @@ fun EstadoAnimoScreen(
         PageTitleHeader(
           title = "Palabra para tu corazón",
           subtitle = "Selecciona tu estado de ánimo o cuéntanos cómo te sientes para recibir un versículo y una reflexión pastoral.",
-          eyebrow = "Mila Toluca • Acompañamiento Bíblico",
+          eyebrow = "Lazos de amor • Acompañamiento Bíblico",
           modifier = Modifier.testTag("mood_header"),
         )
 

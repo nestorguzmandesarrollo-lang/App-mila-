@@ -93,7 +93,7 @@ fun ReflexionDelDiaScreen(
 
   val shareReflection = {
     val shareText = buildString {
-      appendLine("Reflexión del día • Mila Toluca")
+      appendLine("Reflexión del día • Lazos de amor")
       appendLine(formattedDate.replaceFirstChar { it.uppercase() })
       appendLine()
       appendLine("\"${reflection.verseText}\"")
@@ -174,7 +174,7 @@ fun ReflexionDelDiaScreen(
         PageTitleHeader(
           title = "Reflexión del día",
           subtitle = "Un versículo bíblico y una palabra devocional para acompañar tu jornada.",
-          eyebrow = "Mila Toluca • Palabra Diaria",
+          eyebrow = "Lazos de amor • Palabra Diaria",
           modifier = Modifier.testTag("reflexion_header"),
         )
 

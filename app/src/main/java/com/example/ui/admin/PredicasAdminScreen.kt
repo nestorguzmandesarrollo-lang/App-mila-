@@ -65,6 +65,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -83,6 +84,7 @@ import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import com.example.auth.onGoogleSignInClicked
 import com.example.auth.signOutGoogle
+import com.example.data.ComunicadoRepository
 import com.example.data.SermonRepository
 import com.example.model.AdminConfigData
 import com.example.model.AdminSessionState
@@ -204,6 +206,9 @@ fun PredicasAdminScreen(
   }
 
   val context = LocalContext.current
+  LaunchedEffect(Unit) {
+    ComunicadoRepository.enableFirestoreNetwork(context)
+  }
   val coroutineScope = rememberCoroutineScope()
   val credentialManager = remember(context) { CredentialManager.create(context) }
 

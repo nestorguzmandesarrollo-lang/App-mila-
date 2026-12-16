@@ -394,7 +394,7 @@ fun PrayerRequestDialog(
               }
             } else {
               val shareText = buildString {
-                appendLine("Petición de oración • Mila Toluca")
+                appendLine("Petición de oración • Lazos de amor")
                 if (nombre.isNotBlank()) appendLine("Nombre: ${nombre.trim()}")
                 if (sermonTitulo.isNotBlank()) appendLine("Durante: $sermonTitulo")
                 appendLine()
@@ -403,7 +403,7 @@ fun PrayerRequestDialog(
               val intent =
                 Intent(Intent.ACTION_SEND).apply {
                   type = "text/plain"
-                  putExtra(Intent.EXTRA_SUBJECT, "Petición de oración - Mila Toluca")
+                  putExtra(Intent.EXTRA_SUBJECT, "Petición de oración - Lazos de amor")
                   putExtra(Intent.EXTRA_TEXT, shareText)
                 }
               context.startActivity(Intent.createChooser(intent, "Enviar petición de oración"))

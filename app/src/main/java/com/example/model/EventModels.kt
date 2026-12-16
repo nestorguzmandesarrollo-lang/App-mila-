@@ -254,6 +254,25 @@ object EventImageCodec {
     }
   }
 
+  fun ensureUnderMaxSizeBase64(base64: String): String {
+    val clean = base64.trim()
+    if (clean.isEmpty()) return ""
+    val decodedBytes = runCatching { Base64.decode(clean, Base64.DEFAULT) }.getOrNull()
+    if (decodedBytes != null && decodedBytes.size < MAX_JPEG_BYTES && clean.length <= MAX_BASE64_LENGTH) {
+      return Base64.encodeToString(decodedBytes, Base64.NO_WRAP)
+    }
+    val bitmap =
+      decodedBytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+        ?: error("La imagen comprimida excede el límite permitido (< 100 KB) para Firestore.")
+    return try {
+      compressBitmapToBase64(bitmap)
+    } finally {
+      if (!bitmap.isRecycled) {
+        bitmap.recycle()
+      }
+    }
+  }
+
   private fun scaleBitmapToMaxSide(bitmap: Bitmap, maxDimensionPx: Int): Bitmap {
     val width = bitmap.width
     val height = bitmap.height

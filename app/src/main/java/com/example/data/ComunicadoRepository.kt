@@ -158,6 +158,7 @@ class ComunicadoRepository(
           ?: error("Inicia sesión con tu cuenta de administrador de Google para publicar.")
 
       val docRef = firestore.collection(COLLECTION_IGLESIA).document(DOC_COMUNICADO_PRINCIPAL)
+      runCatching { firestore.enableNetwork() }
       val existsInCache =
         runCatching { docRef.get(Source.CACHE).await().exists() }.getOrDefault(false)
 
@@ -184,12 +185,16 @@ class ComunicadoRepository(
             )
           docRef.update(updatePayload)
         }
-      writeTask.addOnFailureListener { err ->
-        if (!isFirestoreOfflineOrTransientError(err)) {
-          handleFirestoreError(err, OperationType.WRITE, docPath)
+      writeTask
+        .addOnSuccessListener {
+          // Confirmado en servidor; PersistentCacheSettings mantiene sincronización.
         }
-      }
-      withTimeoutOrNull(2000L) { writeTask.await() }
+        .addOnFailureListener { err ->
+          if (!isFirestoreOfflineOrTransientError(err)) {
+            handleFirestoreError(err, OperationType.WRITE, docPath)
+          }
+        }
+      withTimeoutOrNull(FAST_ACK_WAIT_MS) { writeTask.await() }
 
       val published =
         ComunicadoUi(
@@ -204,8 +209,21 @@ class ComunicadoRepository(
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
-      handleFirestoreError(e, OperationType.WRITE, docPath)
-      Result.failure(e)
+      if (isFirestoreOfflineOrTransientError(e)) {
+        val queued =
+          ComunicadoUi(
+            titulo = cleanTitle,
+            contenido = cleanBody,
+            autorNombre = cleanAuthor,
+            updatedAtMillis = System.currentTimeMillis(),
+            isFromCloud = true,
+          )
+        saveLocalCache(queued)
+        Result.success(queued)
+      } else {
+        handleFirestoreError(e, OperationType.WRITE, docPath)
+        Result.failure(e)
+      }
     }
   }
 
@@ -222,6 +240,8 @@ class ComunicadoRepository(
   companion object {
     const val COLLECTION_IGLESIA = "iglesia"
     const val DOC_COMUNICADO_PRINCIPAL = "comunicado_principal"
+    const val WRITE_TIMEOUT_MS = 45_000L
+    const val FAST_ACK_WAIT_MS = 3_000L
     const val MAX_TITLE_LENGTH = 160
     const val MAX_BODY_LENGTH = 10000
     const val MAX_AUTHOR_LENGTH = 120
@@ -239,19 +259,33 @@ class ComunicadoRepository(
     fun resolveFirestore(context: Context): FirebaseFirestore? {
       if (!ensureFirebaseInitialized(context)) return null
       configuredFirestore?.let { return it }
-      return runCatching {
-        val dbId = context.getString(R.string.firestore_database_id)
-        val instance = FirebaseFirestore.getInstance(dbId)
-        runCatching {
-          val settings =
-            FirebaseFirestoreSettings.Builder()
-              .setLocalCacheSettings(PersistentCacheSettings.newBuilder().build())
-              .build()
-          instance.firestoreSettings = settings
+      synchronized(this) {
+        configuredFirestore?.let { return it }
+        return runCatching {
+          val dbId = context.getString(R.string.firestore_database_id)
+          val instance = FirebaseFirestore.getInstance(dbId)
+          runCatching {
+            val settings =
+              FirebaseFirestoreSettings.Builder()
+                .setLocalCacheSettings(PersistentCacheSettings.newBuilder().build())
+                .build()
+            instance.firestoreSettings = settings
+          }
+          configuredFirestore = instance
+          instance
+        }.getOrNull()
+      }
+    }
+
+    fun enableFirestoreNetwork(context: Context) {
+      val firestore = resolveFirestore(context) ?: return
+      runCatching {
+        firestore.enableNetwork().addOnFailureListener { err ->
+          if (!isFirestoreOfflineOrTransientError(err)) {
+            handleFirestoreError(err, OperationType.WRITE, "enableNetwork")
+          }
         }
-        configuredFirestore = instance
-        instance
-      }.getOrNull()
+      }
     }
 
     fun resolveAuth(context: Context): FirebaseAuth? {

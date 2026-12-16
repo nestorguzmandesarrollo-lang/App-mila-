@@ -75,7 +75,7 @@ class MoodWordViewModel(application: Application) : AndroidViewModel(application
 
   private val pastoralSystemInstruction = content {
     text(
-      "Eres un consejero cristiano cálido, empático y pastoral de la iglesia Mila Toluca en México. " +
+      "Eres un consejero cristiano cálido, empático y pastoral de la iglesia Lazos de amor en México. " +
         "Respondes SIEMPRE en español natural de México y Latinoamérica (usa trato cercano 'tú' o 'ustedes'; " +
         "NUNCA uses 'vosotros', 'estéis', 'vuestro', 'os', 'venid' ni modismos de España). " +
         "Entrega únicamente JSON válido siguiendo el esquema solicitado: " +

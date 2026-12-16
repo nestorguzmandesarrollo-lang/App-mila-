@@ -197,8 +197,8 @@ fun EventsScreen(
             )
             Text(
               text =
-                if (isCloudSyncActive) "Sincronizado en tiempo real • Mila Toluca"
-                else "Mila Toluca • Recordatorios automáticos",
+                if (isCloudSyncActive) "Sincronizado en tiempo real • Lazos de amor"
+                else "Lazos de amor • Recordatorios automáticos",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.primary,
             )
@@ -526,7 +526,7 @@ fun EventsScreen(
       onShare = {
         val shareText =
           buildString {
-            appendLine("📅 ${activeDetail.titulo} — Mila Toluca")
+            appendLine("📅 ${activeDetail.titulo} — Lazos de amor")
             appendLine("Fecha: ${activeDetail.formattedFullDate}")
             appendLine("Hora: ${activeDetail.horaTexto}")
             appendLine("Lugar: ${activeDetail.lugar}")

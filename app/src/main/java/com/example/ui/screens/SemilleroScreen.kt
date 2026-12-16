@@ -138,7 +138,7 @@ fun SemilleroScreen(
 
   val shareAction = {
     val body = buildString {
-      appendLine("Semillero - Mila Toluca")
+      appendLine("Semillero - Lazos de amor")
       appendLine("Creciendo juntos en la Palabra de Dios.")
       appendLine()
       semilleroStages.forEach { stage ->
@@ -152,7 +152,7 @@ fun SemilleroScreen(
     val intent =
       Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
-        putExtra(Intent.EXTRA_SUBJECT, "Semillero - Mila Toluca")
+        putExtra(Intent.EXTRA_SUBJECT, "Semillero - Lazos de amor")
         putExtra(Intent.EXTRA_TEXT, body)
       }
     context.startActivity(Intent.createChooser(intent, "Compartir Semillero"))
@@ -218,7 +218,7 @@ fun SemilleroScreen(
         PageTitleHeader(
           title = "Semillero",
           subtitle = "Sembrando la Palabra en cada corazón",
-          eyebrow = "Mila Toluca • Crecimiento Espiritual",
+          eyebrow = "Lazos de amor • Crecimiento Espiritual",
           modifier = Modifier.testTag("semillero_header"),
         )
 

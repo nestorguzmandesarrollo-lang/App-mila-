@@ -203,7 +203,7 @@ fun PastoralChatAdminSection(
                 replyText = it
               }
             },
-            label = { Text("Responder como Equipo Pastoral Mila") },
+            label = { Text("Responder como Equipo Pastoral Lazos de amor") },
             minLines = 1,
             maxLines = 4,
             shape = RoundedCornerShape(14.dp),
@@ -315,7 +315,7 @@ fun PastoralChatAdminSection(
       }
 
       Text(
-        text = "Atiende conversaciones privadas 1 a 1 en tiempo real con miembros de Mila Toluca.",
+        text = "Atiende conversaciones privadas 1 a 1 en tiempo real con miembros de Lazos de amor.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )

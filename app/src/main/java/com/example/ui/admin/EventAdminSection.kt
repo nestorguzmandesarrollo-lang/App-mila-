@@ -107,7 +107,7 @@ fun EventAdminSection(
 
   var titulo by remember { mutableStateOf("") }
   var descripcion by remember { mutableStateOf("") }
-  var lugar by remember { mutableStateOf("Iglesia Mila Toluca • ${ChurchData.ADDRESS_DISPLAY}") }
+  var lugar by remember { mutableStateOf("Iglesia Lazos de amor • ${ChurchData.ADDRESS_DISPLAY}") }
   var selectedYear by remember { mutableIntStateOf(initialCalendar.get(Calendar.YEAR)) }
   var selectedMonthZero by remember { mutableIntStateOf(initialCalendar.get(Calendar.MONTH)) }
   var selectedDay by remember { mutableIntStateOf(initialCalendar.get(Calendar.DAY_OF_MONTH)) }

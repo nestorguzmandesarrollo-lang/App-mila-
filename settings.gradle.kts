@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Mila Toluca"
+rootProject.name = "Lazos de amor"
 
 include(":app")

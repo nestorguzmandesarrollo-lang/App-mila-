@@ -30,7 +30,7 @@ data class ComunicadoUi(
 ) {
   val formattedDate: String
     get() {
-      if (updatedAtMillis <= 0L) return "Aviso permanente • Mila Toluca"
+      if (updatedAtMillis <= 0L) return "Aviso permanente • Lazos de amor"
       val formatter = SimpleDateFormat("d 'de' MMMM 'de' yyyy • h:mm a", Locale.forLanguageTag("es-MX"))
       return "Actualizado el ${formatter.format(Date(updatedAtMillis))}"
     }
@@ -44,10 +44,10 @@ data class ComunicadoUi(
         ?: "Toca para leer el comunicado completo"
 
   companion object {
-    const val DEFAULT_TITLE = "Bienvenidos a Mila Toluca"
-    const val DEFAULT_AUTHOR = "Mila Toluca • Administración"
+    const val DEFAULT_TITLE = "Bienvenidos a Lazos de amor"
+    const val DEFAULT_AUTHOR = "Lazos de amor • Administración"
     const val DEFAULT_BODY =
-      "Nos alegra caminar contigo cada semana como familia en Mila Toluca.\n\n" +
+      "Nos alegra caminar contigo cada semana como familia en Lazos de amor.\n\n" +
         "En este espacio compartiremos los avisos importantes, devocionales pastorales y comunicados especiales para toda nuestra congregación.\n\n" +
         "Te esperamos en nuestras reuniones semanales y Casas de Paz para seguir creciendo juntos en la Palabra de Dios."
   }

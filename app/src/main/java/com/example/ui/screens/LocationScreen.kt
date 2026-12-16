@@ -69,23 +69,23 @@ import com.example.model.LocationConfig
 import com.example.ui.components.PageTitleHeader
 import com.example.ui.components.bounceOnPress
 
-internal const val OFFICIAL_CHURCH_TITLE = "Iglesia Cristiana Lazos de Amor | Mila Toluca"
+internal const val OFFICIAL_CHURCH_TITLE = "Iglesia Cristiana Lazos de amor"
 internal const val OFFICIAL_CHURCH_ADDRESS =
   "Calle Independencia Nte. 70, Delegación San Lorenzo Tepaltitlán I, C.P. 50010, Toluca, Méx."
 internal const val OFFICIAL_ARRIVAL_REFERENCE =
   "A 180m de Vía José López Portillo · Esquina Cda. del Cedro"
 
 internal const val DEFAULT_CHURCH_GEO_URI =
-  "geo:0,0?q=Iglesia+Cristiana+Lazos+de+Amor+%7C+Mila+Toluca"
+  "geo:0,0?q=Iglesia+Cristiana+Lazos+de+amor"
 
 internal const val DEFAULT_CHURCH_NAV_URI =
-  "google.navigation:q=Iglesia+Cristiana+Lazos+de+Amor+%7C+Mila+Toluca"
+  "google.navigation:q=Iglesia+Cristiana+Lazos+de+amor"
 
 internal const val DEFAULT_CHURCH_WEB_SEARCH_URL =
-  "https://www.google.com/maps/search/?api=1&query=Iglesia+Cristiana+Lazos+de+Amor+%7C+Mila+Toluca"
+  "https://www.google.com/maps/search/?api=1&query=Iglesia+Cristiana+Lazos+de+amor"
 
 internal const val DEFAULT_CHURCH_WEB_DIR_URL =
-  "https://www.google.com/maps/dir/?api=1&destination=Iglesia+Cristiana+Lazos+de+Amor+%7C+Mila+Toluca"
+  "https://www.google.com/maps/dir/?api=1&destination=Iglesia+Cristiana+Lazos+de+amor"
 
 @Composable
 fun LocationScreen(
@@ -479,7 +479,7 @@ private fun AnimatedGuindaLocationPin() {
       Box(contentAlignment = Alignment.Center) {
         Icon(
           imageVector = Icons.Filled.LocationOn,
-          contentDescription = "Pin de ubicación oficial de Mila Toluca",
+          contentDescription = "Pin de ubicación oficial de Lazos de amor",
           modifier = Modifier.size(30.dp),
         )
       }
@@ -694,7 +694,7 @@ private fun shareLocationViaWhatsApp(
         type = "text/plain"
         putExtra(Intent.EXTRA_TEXT, message)
       },
-      "Compartir ubicación de Mila Toluca",
+      "Compartir ubicación de Lazos de amor",
     )
 
   runCatching {

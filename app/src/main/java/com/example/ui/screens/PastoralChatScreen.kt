@@ -132,7 +132,7 @@ fun PastoralChatScreen(
                   overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                  text = "Chat privado 1 a 1 • Equipo Pastoral Mila",
+                  text = "Chat privado 1 a 1 • Equipo Pastoral Lazos de amor",
                   style = MaterialTheme.typography.bodySmall,
                   color = MaterialTheme.colorScheme.primary,
                   maxLines = 1,
@@ -361,7 +361,7 @@ fun PastoralChatScreen(
                 )
                 Text(
                   text =
-                    "Inicia sesión con tu cuenta de Google para abrir tu chat privado 1 a 1. Solo tú y el Equipo Pastoral de Mila Toluca podrán ver tus mensajes.",
+                    "Inicia sesión con tu cuenta de Google para abrir tu chat privado 1 a 1. Solo tú y el Equipo Pastoral de Lazos de amor podrán ver tus mensajes.",
                   style = MaterialTheme.typography.bodyMedium,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -615,7 +615,7 @@ private fun PastoralChatEmptyState(
       )
       Text(
         text =
-          "Escríbenos con toda confianza. Tu mensaje llega directamente al Equipo Pastoral de Mila Toluca y recibirás una notificación cuando te respondamos.",
+          "Escríbenos con toda confianza. Tu mensaje llega directamente al Equipo Pastoral de Lazos de amor y recibirás una notificación cuando te respondamos.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )

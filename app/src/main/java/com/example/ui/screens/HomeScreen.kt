@@ -134,7 +134,7 @@ fun HomeScreen(
   // Estado discreto para acceso oculto manteniendo presionado el logo 3 segundos
   var holdProgress by remember { mutableFloatStateOf(0f) }
 
-  // Estado discreto para acceso oculto tocando 5 veces seguidas el título "Mila Toluca"
+  // Estado discreto para acceso oculto tocando 5 veces seguidas el título "Lazos de amor"
   var tapCount by remember { mutableIntStateOf(0) }
   var lastTapTimeMs by remember { mutableLongStateOf(0L) }
 
@@ -335,7 +335,7 @@ fun HomeScreen(
 
       // Título con gesto oculto de 5 toques consecutivos para Administrador
       Text(
-        text = "Mila Toluca",
+        text = "Lazos de amor",
         style = MaterialTheme.typography.displayLarge,
         color = MaterialTheme.colorScheme.onBackground,
         textAlign = TextAlign.Center,

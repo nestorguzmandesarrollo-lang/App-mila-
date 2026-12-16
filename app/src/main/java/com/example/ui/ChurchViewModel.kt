@@ -54,7 +54,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeout
 
 data class ChurchUiState(
   val currentDestination: AppDestination = AppDestination.INICIO,
@@ -814,6 +813,7 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
               isPanelPastoralOpen = true,
             )
           }
+          ensurePanelPastoralNetworkReady()
           observePrayerRequestsIfAuthorized()
           observeAdminChatsIfAuthorized()
         },
@@ -847,6 +847,7 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
               isPanelPastoralOpen = true,
             )
           }
+          ensurePanelPastoralNetworkReady()
           observePrayerRequestsIfAuthorized()
           observeAdminChatsIfAuthorized()
         },
@@ -885,7 +886,12 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
     }
   }
 
+  fun ensurePanelPastoralNetworkReady() {
+    ComunicadoRepository.enableFirestoreNetwork(getApplication())
+  }
+
   fun openPanelPastoral() {
+    ensurePanelPastoralNetworkReady()
     _uiState.update { it.copy(isPanelPastoralOpen = true) }
     observePrayerRequestsIfAuthorized()
     observeAdminChatsIfAuthorized()
@@ -903,6 +909,7 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
   }
 
   fun openAdminPanel() {
+    ensurePanelPastoralNetworkReady()
     _uiState.update { it.copy(isAdminPanelOpen = true) }
   }
 
@@ -1140,27 +1147,35 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
       _uiState.update { it.copy(isMutatingEvent = true) }
       try {
         val result =
-          withTimeout(10_000L) {
-            eventRepository.createEvent(
-              titulo = titulo,
-              descripcion = descripcion,
-              fechaMillis = fechaMillis,
-              horaTexto = horaTexto,
-              lugar = lugar,
-              imagenBase64 = imagenBase64,
-            )
-          }
+          eventRepository.createEvent(
+            titulo = titulo,
+            descripcion = descripcion,
+            fechaMillis = fechaMillis,
+            horaTexto = horaTexto,
+            lugar = lugar,
+            imagenBase64 = imagenBase64,
+            onBackgroundError = { err ->
+              val msg = mapFirestoreWriteError(err, "No se pudo sincronizar el evento.")
+              _uiState.update { it.copy(eventsSyncError = msg) }
+            },
+          )
         result.fold(
           onSuccess = { created ->
-            val app = getApplication<Application>()
-            runCatching { EventNotificationManager.scheduleRemindersForEvent(app, created) }
+            if (created.id.isNotBlank()) {
+              val app = getApplication<Application>()
+              runCatching { EventNotificationManager.scheduleRemindersForEvent(app, created) }
+            }
             _uiState.update { state ->
               val merged =
-                (listOf(created) + state.events.filterNot { it.id == created.id })
-                  .sortedBy { it.fechaMillis }
+                if (created.id.isNotBlank()) {
+                  (listOf(created) + state.events.filterNot { it.id == created.id })
+                    .sortedBy { it.fechaMillis }
+                } else {
+                  state.events
+                }
               state.copy(events = merged, isMutatingEvent = false)
             }
-            onResult(true, "✅ Evento publicado correctamente en Firestore")
+            onResult(true, "✅ Evento guardado y sincronizándose con Firestore")
           },
           onFailure = { err ->
             _uiState.update { it.copy(isMutatingEvent = false) }
@@ -1168,12 +1183,7 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
           },
         )
       } catch (e: CancellationException) {
-        if (e is kotlinx.coroutines.TimeoutCancellationException) {
-          _uiState.update { it.copy(isMutatingEvent = false) }
-          onResult(false, "La conexión tardó demasiado. Intenta nuevamente.")
-        } else {
-          throw e
-        }
+        throw e
       } catch (e: Exception) {
         _uiState.update { it.copy(isMutatingEvent = false) }
         onResult(false, mapFirestoreWriteError(e, "No se pudo publicar el evento."))
@@ -1188,7 +1198,14 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
     viewModelScope.launch {
       _uiState.update { it.copy(isMutatingEvent = true) }
       try {
-        val result = withTimeout(10_000L) { eventRepository.deleteEvent(eventoId) }
+        val result =
+          eventRepository.deleteEvent(
+            eventoId = eventoId,
+            onBackgroundError = { err ->
+              val msg = mapFirestoreWriteError(err, "No se pudo sincronizar la eliminación del evento.")
+              _uiState.update { it.copy(eventsSyncError = msg) }
+            },
+          )
         result.fold(
           onSuccess = {
             EventNotificationManager.cancelRemindersForEvent(getApplication(), eventoId)
@@ -1205,9 +1222,6 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
             onResult(false, mapFirestoreWriteError(err, "No se pudo eliminar el evento."))
           },
         )
-      } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
-        _uiState.update { it.copy(isMutatingEvent = false) }
-        onResult(false, "La conexión tardó demasiado. Intenta nuevamente.")
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
@@ -1235,24 +1249,30 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
       _uiState.update { it.copy(isMutatingDiscipulado = true) }
       try {
         val result =
-          withTimeout(10_000L) {
-            discipuladoRepository.createDiscipulado(
-              titulo = titulo,
-              pasaje = pasaje,
-              fecha = fecha,
-              fechaMillis = fechaMillis,
-              resumen = resumen,
-              contenido = contenido,
-              preguntas = preguntas,
-              versiculos = versiculos,
-            )
-          }
+          discipuladoRepository.createDiscipulado(
+            titulo = titulo,
+            pasaje = pasaje,
+            fecha = fecha,
+            fechaMillis = fechaMillis,
+            resumen = resumen,
+            contenido = contenido,
+            preguntas = preguntas,
+            versiculos = versiculos,
+            onBackgroundError = { err ->
+              val msg = mapFirestoreWriteError(err, "No se pudo sincronizar el discipulado.")
+              _uiState.update { it.copy(discipuladosSyncError = msg) }
+            },
+          )
         result.fold(
           onSuccess = { created ->
             _uiState.update { state ->
               val merged =
-                (listOf(created) + state.discipulados.filterNot { it.id == created.id })
-                  .sortedByDescending { it.effectiveFechaMillis }
+                if (created.id.isNotBlank()) {
+                  (listOf(created) + state.discipulados.filterNot { it.id == created.id })
+                    .sortedByDescending { it.effectiveFechaMillis }
+                } else {
+                  state.discipulados
+                }
               state.copy(discipulados = merged, isMutatingDiscipulado = false)
             }
             onResult(true, "✅ Discipulado publicado en Firestore para toda la congregación")
@@ -1262,9 +1282,6 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
             onResult(false, mapFirestoreWriteError(err, "No se pudo publicar el discipulado."))
           },
         )
-      } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
-        _uiState.update { it.copy(isMutatingDiscipulado = false) }
-        onResult(false, "La conexión tardó demasiado al guardar en Firestore. Intenta nuevamente.")
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
@@ -1293,19 +1310,21 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
       _uiState.update { it.copy(isMutatingDiscipulado = true) }
       try {
         val result =
-          withTimeout(10_000L) {
-            discipuladoRepository.updateDiscipulado(
-              discipuladoId = discipuladoId,
-              titulo = titulo,
-              pasaje = pasaje,
-              fecha = fecha,
-              fechaMillis = fechaMillis,
-              resumen = resumen,
-              contenido = contenido,
-              preguntas = preguntas,
-              versiculos = versiculos,
-            )
-          }
+          discipuladoRepository.updateDiscipulado(
+            discipuladoId = discipuladoId,
+            titulo = titulo,
+            pasaje = pasaje,
+            fecha = fecha,
+            fechaMillis = fechaMillis,
+            resumen = resumen,
+            contenido = contenido,
+            preguntas = preguntas,
+            versiculos = versiculos,
+            onBackgroundError = { err ->
+              val msg = mapFirestoreWriteError(err, "No se pudo sincronizar la actualización del discipulado.")
+              _uiState.update { it.copy(discipuladosSyncError = msg) }
+            },
+          )
         result.fold(
           onSuccess = { updated ->
             _uiState.update { state ->
@@ -1320,8 +1339,6 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
             onResult(false, mapFirestoreWriteError(err, "No se pudo actualizar el discipulado."))
           },
         )
-      } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
-        onResult(false, "La conexión tardó demasiado al actualizar en Firestore. Intenta nuevamente.")
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
@@ -1337,7 +1354,14 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
     viewModelScope.launch {
       _uiState.update { it.copy(isMutatingDiscipulado = true) }
       try {
-        val result = withTimeout(10_000L) { discipuladoRepository.deleteDiscipulado(discipuladoId) }
+        val result =
+          discipuladoRepository.deleteDiscipulado(
+            discipuladoId = discipuladoId,
+            onBackgroundError = { err ->
+              val msg = mapFirestoreWriteError(err, "No se pudo sincronizar la eliminación del discipulado.")
+              _uiState.update { it.copy(discipuladosSyncError = msg) }
+            },
+          )
         result.fold(
           onSuccess = {
             _uiState.update { state ->
@@ -1349,8 +1373,6 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
             onResult(false, mapFirestoreWriteError(err, "No se pudo eliminar el discipulado."))
           },
         )
-      } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
-        onResult(false, "La conexión tardó demasiado. Intenta nuevamente.")
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
@@ -1549,29 +1571,38 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
     if (_uiState.value.isPublishingComunicado) return
     viewModelScope.launch {
       _uiState.update { it.copy(isPublishingComunicado = true) }
-      val result =
-        comunicadoRepository.publishComunicado(
-          titulo = titulo,
-          contenido = contenido,
-          autorNombre = autorNombre,
+      try {
+        val result =
+          comunicadoRepository.publishComunicado(
+            titulo = titulo,
+            contenido = contenido,
+            autorNombre = autorNombre,
+          )
+        result.fold(
+          onSuccess = { published ->
+            _uiState.update {
+              it.copy(
+                isPublishingComunicado = false,
+                comunicado = published,
+                isCloudSyncActive = true,
+                cloudSyncError = null,
+              )
+            }
+            onSuccess()
+          },
+          onFailure = { err ->
+            _uiState.update { it.copy(isPublishingComunicado = false) }
+            onError(mapFirestoreWriteError(err, "No se pudo publicar el comunicado."))
+          },
         )
-      result.fold(
-        onSuccess = { published ->
-          _uiState.update {
-            it.copy(
-              isPublishingComunicado = false,
-              comunicado = published,
-              isCloudSyncActive = true,
-              cloudSyncError = null,
-            )
-          }
-          onSuccess()
-        },
-        onFailure = { err ->
-          _uiState.update { it.copy(isPublishingComunicado = false) }
-          onError(mapFirestoreWriteError(err, "No se pudo publicar el comunicado."))
-        },
-      )
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        _uiState.update { it.copy(isPublishingComunicado = false) }
+        onError(mapFirestoreWriteError(e, "No se pudo publicar el comunicado."))
+      } finally {
+        _uiState.update { it.copy(isPublishingComunicado = false) }
+      }
     }
   }
 

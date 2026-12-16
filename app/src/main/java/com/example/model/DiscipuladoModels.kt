@@ -76,7 +76,7 @@ fun formatDiscipuladoDate(millis: Long = System.currentTimeMillis()): String {
 
 fun buildDiscipuladoShareText(item: DiscipuladoItem): String =
   buildString {
-    appendLine("📖 *Discipulado · Mila Toluca*")
+    appendLine("📖 *Discipulado · Lazos de amor*")
     appendLine("*${item.titulo}*")
     if (item.pasaje.isNotBlank()) {
       appendLine("✝️ Pasaje: ${item.pasaje}")
