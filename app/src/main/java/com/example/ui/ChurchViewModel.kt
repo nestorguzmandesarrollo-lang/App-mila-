@@ -12,6 +12,7 @@ import com.example.data.ComunicadoRepository
 import com.example.data.DiscipuladoRepository
 import com.example.data.EventRepository
 import com.example.data.PastoralChatRepository
+import com.example.data.PresenceRepository
 import com.example.data.SermonRepository
 import com.example.data.UpdateCheckResult
 import com.example.data.isFirestoreOfflineOrTransientError
@@ -30,6 +31,10 @@ import com.example.model.DiscipuladoVersiculo
 import com.example.model.FeaturedEventConfig
 import com.example.model.LocationConfig
 import com.example.model.OfrendasConfig
+import com.example.model.OnlineUserPresence
+import com.example.model.PRESENCE_HEARTBEAT_INTERVAL_MS
+import com.example.model.PRESENCE_ROLE_ADMIN
+import com.example.model.PRESENCE_ROLE_CONGREGANT
 import com.example.model.PastoralChatIdentity
 import com.example.model.PastoralChatMessage
 import com.example.model.PastoralChatThread
@@ -37,6 +42,8 @@ import com.example.model.PrayerRequestItem
 import com.example.model.ScheduleFilter
 import com.example.model.ScheduleItem
 import com.example.model.SermonItem
+import com.example.model.filterActivePresence
+import com.example.model.resolvePresenceDisplayName
 import com.example.notifications.EventNotificationManager
 import com.example.notifications.FirestoreSyncScheduler
 import com.google.firebase.Firebase
@@ -46,6 +53,8 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import java.util.Calendar
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -117,7 +126,12 @@ data class ChurchUiState(
   val isMutatingDiscipulado: Boolean = false,
   val isMisionVisionOpen: Boolean = false,
   val focusedDiscipuladoId: String? = null,
+  val onlineUsers: List<OnlineUserPresence> = emptyList(),
+  val expandPresenceInPastoralPanel: Boolean = false,
 ) {
+  val onlineUsersCount: Int
+    get() = onlineUsers.size
+
   val unreadAdminChatsCount: Int
     get() = adminChatThreads.count { it.noLeidoAdmin && !it.archivado }
 
@@ -215,6 +229,7 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
   private val eventRepository = EventRepository(application.applicationContext)
   private val discipuladoRepository = DiscipuladoRepository(application.applicationContext)
   private val pastoralChatRepository = PastoralChatRepository(application.applicationContext)
+  private val presenceRepository = PresenceRepository(application.applicationContext)
   private val updateRepository = AppUpdateRepository(application.applicationContext)
 
   private val _uiState = MutableStateFlow(ChurchUiState())
@@ -225,15 +240,27 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
   private var adminChatsObserverJob: Job? = null
   private var adminChatMessagesJob: Job? = null
   private var updateDownloadJob: Job? = null
+  private var presenceHeartbeatJob: Job? = null
+  private var presenceExpiryTickerJob: Job? = null
+
+  @Volatile private var rawOnlineUsers: List<OnlineUserPresence> = emptyList()
+  @Volatile private var isAppInForeground: Boolean = false
+  @Volatile private var currentPresenceSection: String = "Inicio"
 
   init {
     EventNotificationManager.ensureChannel(application.applicationContext)
+    viewModelScope.launch {
+      presenceRepository.getOrCreateDeviceId()
+    }
     viewModelScope.launch {
       val identity = pastoralChatRepository.getOrCreateIdentity()
       _uiState.update { it.copy(pastoralChatIdentity = identity) }
       pastoralChatRepository.observeLocalIdentity().collect { updatedIdentity ->
         if (updatedIdentity.chatId.isNotBlank()) {
           _uiState.update { it.copy(pastoralChatIdentity = updatedIdentity) }
+          if (isAppInForeground) {
+            sendPresenceHeartbeatNow()
+          }
         }
       }
     }
@@ -264,6 +291,9 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
     viewModelScope.launch {
       sermonRepository.observeAdminSession().collect { session ->
         _uiState.update { it.copy(adminSession = session) }
+        if (isAppInForeground) {
+          launch { sendPresenceHeartbeatNow() }
+        }
         if (session.isAdminAuthenticated) {
           observePrayerRequestsIfAuthorized()
           observeAdminChatsIfAuthorized()
@@ -285,6 +315,7 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
       }
     }
     observeAuthAndCloudCollections()
+    startPresenceExpiryTicker()
   }
 
   private fun observeAuthAndCloudCollections() {
@@ -532,6 +563,19 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
                   }
                 }
               }
+            }
+        }
+
+        launch {
+          presenceRepository
+            .observeOnlineUsers()
+            .catch { error ->
+              val firestoreError = unwrapFirestoreException(error)
+              if (firestoreError == null && error is CancellationException) throw error
+            }
+            .collect { rawItems ->
+              rawOnlineUsers = rawItems
+              refreshFilteredOnlineUsers()
             }
         }
 
@@ -789,6 +833,80 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
         currentUserEmail = user?.email,
       )
     }
+    if (isAppInForeground) {
+      viewModelScope.launch { sendPresenceHeartbeatNow() }
+    }
+  }
+
+  private fun startPresenceExpiryTicker() {
+    presenceExpiryTickerJob?.cancel()
+    presenceExpiryTickerJob =
+      viewModelScope.launch {
+        while (true) {
+          delay(15_000L)
+          if (rawOnlineUsers.isNotEmpty() || _uiState.value.onlineUsers.isNotEmpty()) {
+            refreshFilteredOnlineUsers()
+          }
+        }
+      }
+  }
+
+  private fun refreshFilteredOnlineUsers() {
+    val active = filterActivePresence(rawOnlineUsers)
+    _uiState.update { state ->
+      if (state.onlineUsers == active) state else state.copy(onlineUsers = active)
+    }
+  }
+
+  private suspend fun sendPresenceHeartbeatNow() {
+    val state = _uiState.value
+    val nombre =
+      resolvePresenceDisplayName(
+        congregantName = state.pastoralChatIdentity.congregantName,
+        userEmail = state.currentUserEmail,
+      )
+    val rol =
+      if (state.adminSession.isAdminAuthenticated) PRESENCE_ROLE_ADMIN
+      else PRESENCE_ROLE_CONGREGANT
+    val seccion = currentPresenceSection.ifBlank { "Inicio" }
+    presenceRepository.writeOnlineHeartbeat(
+      nombre = nombre,
+      rol = rol,
+      seccionActual = seccion,
+    )
+  }
+
+  fun onAppForegrounded(sectionName: String) {
+    isAppInForeground = true
+    if (sectionName.isNotBlank()) {
+      currentPresenceSection = sectionName
+    }
+    presenceHeartbeatJob?.cancel()
+    presenceHeartbeatJob =
+      viewModelScope.launch {
+        while (isAppInForeground) {
+          sendPresenceHeartbeatNow()
+          delay(PRESENCE_HEARTBEAT_INTERVAL_MS)
+        }
+      }
+  }
+
+  fun onAppBackgrounded() {
+    isAppInForeground = false
+    presenceHeartbeatJob?.cancel()
+    presenceHeartbeatJob = null
+    viewModelScope.launch(NonCancellable) {
+      presenceRepository.markOffline()
+    }
+  }
+
+  fun updateCurrentPresenceSection(sectionName: String) {
+    val normalized = sectionName.ifBlank { "Inicio" }
+    if (currentPresenceSection == normalized) return
+    currentPresenceSection = normalized
+    if (isAppInForeground) {
+      viewModelScope.launch { sendPresenceHeartbeatNow() }
+    }
   }
 
   fun selectDestination(destination: AppDestination) {
@@ -931,6 +1049,13 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
     observeAdminChatsIfAuthorized()
   }
 
+  fun openPanelPastoralFromPresencePill() {
+    if (_uiState.value.adminSession.isAdminAuthenticated) {
+      _uiState.update { it.copy(expandPresenceInPastoralPanel = true) }
+      openPanelPastoral()
+    }
+  }
+
   fun openPanelPastoralFromNotification(targetTab: String, chatId: String?) {
     if (_uiState.value.adminSession.isAdminAuthenticated) {
       _uiState.update { it.copy(panelPastoralInitialTabKey = targetTab) }
@@ -949,6 +1074,7 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
       it.copy(
         isPanelPastoralOpen = false,
         panelPastoralInitialTabKey = "PREDICAS",
+        expandPresenceInPastoralPanel = false,
         selectedAdminChatId = null,
         adminChatMessages = emptyList(),
       )

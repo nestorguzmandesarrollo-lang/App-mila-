@@ -1,14 +1,19 @@
 package com.example.ui.admin
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -35,9 +40,12 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Event
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.VolunteerActivism
@@ -75,13 +83,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.shape.CircleShape
 import androidx.credentials.CredentialManager
 import com.example.auth.onGoogleSignInClicked
 import com.example.auth.signOutGoogle
@@ -93,11 +104,13 @@ import com.example.model.ChurchEventItem
 import com.example.model.DiscipuladoItem
 import com.example.model.DiscipuladoVersiculo
 import com.example.model.OfrendasConfig
+import com.example.model.OnlineUserPresence
 import com.example.model.PastoralChatMessage
 import com.example.model.PastoralChatThread
 import com.example.model.PrayerRequestItem
 import com.example.model.SermonItem
 import com.example.model.buildEmbeddedVideoInfo
+import com.example.model.formatPresenceElapsed
 import com.example.ui.components.InfoBadgePill
 import kotlinx.coroutines.launch
 
@@ -125,6 +138,8 @@ fun PredicasAdminScreen(
   isSendingChatReply: Boolean = false,
   isSermonsSyncActive: Boolean = false,
   initialPastoralTabKey: String = "PREDICAS",
+  onlineUsers: List<OnlineUserPresence> = emptyList(),
+  initiallyExpandedPresence: Boolean = false,
   ofrendasConfig: OfrendasConfig,
   adminSession: AdminSessionState,
   adminConfig: AdminConfigData,
@@ -206,6 +221,12 @@ fun PredicasAdminScreen(
   LaunchedEffect(initialPastoralTabKey) {
     PastoralTab.entries.firstOrNull { it.name == initialPastoralTabKey }?.let { requested ->
       activeTab = requested
+    }
+  }
+  var isPresenceExpanded by rememberSaveable { mutableStateOf(initiallyExpandedPresence) }
+  LaunchedEffect(initiallyExpandedPresence) {
+    if (initiallyExpandedPresence) {
+      isPresenceExpanded = true
     }
   }
   val mainScrollState = rememberScrollState()
@@ -388,6 +409,13 @@ fun PredicasAdminScreen(
             )
           }
         }
+
+        // Tarjeta desplegable de presencia en vivo ("Quiénes están conectados")
+        OnlinePresencePastoralCard(
+          onlineUsers = onlineUsers,
+          expanded = isPresenceExpanded,
+          onToggleExpanded = { isPresenceExpanded = !isPresenceExpanded },
+        )
 
         // Estado de conexión Google para operaciones en Firestore
         Surface(
@@ -1244,15 +1272,23 @@ fun PredicasAdminScreen(
                 )
                 Button(
                   onClick = onOpenGeneralChurchAdmin,
-                  modifier = Modifier.fillMaxWidth().height(48.dp).testTag("pastoral_open_church_admin"),
+                  modifier =
+                    Modifier.fillMaxWidth()
+                      .defaultMinSize(minHeight = 52.dp)
+                      .testTag("pastoral_open_church_admin"),
                   shape = RoundedCornerShape(12.dp),
+                  contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
                   colors =
                     ButtonDefaults.buttonColors(
                       containerColor = MaterialTheme.colorScheme.primary,
                       contentColor = MaterialTheme.colorScheme.onPrimary,
                     ),
                 ) {
-                  Text("Abrir Editor de Iglesia y Comunicados", fontWeight = FontWeight.Bold)
+                  Text(
+                    text = "Abrir Editor de Iglesia y Comunicados",
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                  )
                 }
               }
             }
@@ -1279,11 +1315,11 @@ fun PredicasAdminScreen(
                   )
                   Spacer(modifier = Modifier.width(8.dp))
                   Text(
-                    text = "Seguridad (configuracion/admin)",
+                    text = "Seguridad y Accesos",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Bold,
-                    maxLines = 2,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                   )
@@ -1560,3 +1596,170 @@ private fun PredicaEditDialog(
     },
   )
 }
+
+@Composable
+private fun OnlinePresencePastoralCard(
+  onlineUsers: List<OnlineUserPresence>,
+  expanded: Boolean,
+  onToggleExpanded: () -> Unit,
+) {
+  Card(
+    modifier = Modifier.fillMaxWidth(),
+    shape = RoundedCornerShape(16.dp),
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    border =
+      BorderStroke(
+        1.dp,
+        if (expanded) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+        else MaterialTheme.colorScheme.outline,
+      ),
+  ) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+      Row(
+        modifier =
+          Modifier.fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
+            .clickable(onClick = onToggleExpanded)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .testTag("pastoral_presence_card_toggle"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text =
+              if (onlineUsers.size == 1) "🟢 Quiénes están conectados (1)"
+              else "🟢 Quiénes están conectados (${onlineUsers.size})",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            fontWeight = FontWeight.Bold,
+          )
+          Spacer(modifier = Modifier.height(2.dp))
+          Text(
+            text =
+              if (expanded) "Dispositivos activos en los últimos 2 minutos"
+              else "Toca para ver nombre, rol y sección actual",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Icon(
+          imageVector =
+            if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+          contentDescription =
+            if (expanded) "Ocultar conectados" else "Mostrar conectados",
+          tint = MaterialTheme.colorScheme.primary,
+        )
+      }
+
+      AnimatedVisibility(visible = expanded) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+          HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+          if (onlineUsers.isEmpty()) {
+            Text(
+              text = "No hay dispositivos conectados en los últimos 2 minutos.",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.padding(14.dp),
+            )
+          } else {
+            val nowMillis = System.currentTimeMillis()
+            Column(
+              modifier =
+                Modifier.fillMaxWidth()
+                  .padding(14.dp)
+                  .testTag("pastoral_presence_user_list"),
+              verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              onlineUsers.forEach { user ->
+                Surface(
+                  modifier = Modifier.fillMaxWidth(),
+                  shape = RoundedCornerShape(12.dp),
+                  color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                  border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
+                ) {
+                  Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                  ) {
+                    Box(
+                      modifier =
+                        Modifier.size(34.dp)
+                          .clip(CircleShape)
+                          .background(
+                            if (user.isAdminRole) MaterialTheme.colorScheme.primaryContainer
+                            else MaterialTheme.colorScheme.surface
+                          ),
+                      contentAlignment = Alignment.Center,
+                    ) {
+                      Icon(
+                        imageVector =
+                          if (user.isAdminRole) Icons.Filled.AdminPanelSettings
+                          else Icons.Filled.Person,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp),
+                      )
+                    }
+
+                    Column(modifier = Modifier.weight(1f)) {
+                      Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                      ) {
+                        Text(
+                          text = user.nombre,
+                          style = MaterialTheme.typography.bodyMedium,
+                          color = MaterialTheme.colorScheme.onSurface,
+                          fontWeight = FontWeight.SemiBold,
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis,
+                          modifier = Modifier.weight(1f, fill = false),
+                        )
+                        Surface(
+                          shape = RoundedCornerShape(50),
+                          color =
+                            if (user.isAdminRole) MaterialTheme.colorScheme.primaryContainer
+                            else MaterialTheme.colorScheme.surface,
+                          border =
+                            BorderStroke(
+                              1.dp,
+                              if (user.isAdminRole) MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
+                              else MaterialTheme.colorScheme.outline,
+                            ),
+                        ) {
+                          Text(
+                            text = user.rol,
+                            style = MaterialTheme.typography.labelSmall,
+                            color =
+                              if (user.isAdminRole) MaterialTheme.colorScheme.primary
+                              else MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                          )
+                        }
+                      }
+                      Spacer(modifier = Modifier.height(2.dp))
+                      Text(
+                        text =
+                          "Sección: ${user.seccionActual} • ${formatPresenceElapsed(user.ultimaActividadMillis, nowMillis)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+

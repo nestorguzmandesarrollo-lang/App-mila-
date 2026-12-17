@@ -230,4 +230,63 @@ class ExampleUnitTest {
     assertTrue(!com.example.model.GitHubReleaseParser.isRemoteVersionNewer("v1.0.15", "v1.0.15"))
     assertTrue(!com.example.model.GitHubReleaseParser.isRemoteVersionNewer("v1.0.2", "v1.0.15"))
   }
+
+  @Test
+  fun presenceHelpers_filterTwoMinuteWindowAndResolveDisplayName() {
+    assertEquals(
+      "María López",
+      com.example.model.resolvePresenceDisplayName("  María López ", "maria@gmail.com"),
+    )
+    assertEquals(
+      "pastor@lazosdeamor.mx",
+      com.example.model.resolvePresenceDisplayName("   ", " pastor@lazosdeamor.mx "),
+    )
+    assertEquals(
+      com.example.model.PRESENCE_DEFAULT_NAME,
+      com.example.model.resolvePresenceDisplayName(null, ""),
+    )
+
+    val now = 1_700_000_000_000L
+    val items =
+      listOf(
+        com.example.model.OnlineUserPresence(
+          deviceId = "d1",
+          nombre = "Activo Reciente",
+          rol = com.example.model.PRESENCE_ROLE_CONGREGANT,
+          seccionActual = "Biblia",
+          enLinea = true,
+          ultimaActividadMillis = now - 30_000L,
+        ),
+        com.example.model.OnlineUserPresence(
+          deviceId = "d2",
+          nombre = "Pastor Néstor",
+          rol = com.example.model.PRESENCE_ROLE_ADMIN,
+          seccionActual = "Panel Pastoral",
+          enLinea = true,
+          ultimaActividadMillis = now - 10_000L,
+        ),
+        com.example.model.OnlineUserPresence(
+          deviceId = "d3",
+          nombre = "Fantasma Expirado",
+          rol = com.example.model.PRESENCE_ROLE_CONGREGANT,
+          seccionActual = "Inicio",
+          enLinea = true,
+          ultimaActividadMillis = now - 125_000L,
+        ),
+        com.example.model.OnlineUserPresence(
+          deviceId = "d4",
+          nombre = "Desconectado Explícito",
+          rol = com.example.model.PRESENCE_ROLE_CONGREGANT,
+          seccionActual = "Inicio",
+          enLinea = false,
+          ultimaActividadMillis = now - 5_000L,
+        ),
+      )
+
+    val active = com.example.model.filterActivePresence(items, nowMillis = now)
+    assertEquals(listOf("d2", "d1"), active.map { it.deviceId })
+    assertEquals("Justo ahora", com.example.model.formatPresenceElapsed(now - 5_000L, now))
+    assertEquals("Hace 30 s", com.example.model.formatPresenceElapsed(now - 30_000L, now))
+    assertEquals("Hace 1 min", com.example.model.formatPresenceElapsed(now - 75_000L, now))
+  }
 }

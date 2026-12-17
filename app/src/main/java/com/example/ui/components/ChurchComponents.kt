@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -283,6 +284,8 @@ fun PageTitleHeader(
   subtitle: String? = null,
   eyebrow: String? = null,
   trailingContent: (@Composable () -> Unit)? = null,
+  titleStyle: TextStyle = MaterialTheme.typography.headlineLarge,
+  titleMaxLines: Int = Int.MAX_VALUE,
   modifier: Modifier = Modifier,
 ) {
   Column(modifier = modifier.fillMaxWidth()) {
@@ -328,8 +331,10 @@ fun PageTitleHeader(
           Spacer(modifier = Modifier.width(12.dp))
           Text(
             text = title,
-            style = MaterialTheme.typography.headlineLarge,
+            style = titleStyle,
             color = MaterialTheme.colorScheme.onBackground,
+            maxLines = titleMaxLines,
+            overflow = TextOverflow.Ellipsis,
           )
         }
         if (!subtitle.isNullOrBlank()) {

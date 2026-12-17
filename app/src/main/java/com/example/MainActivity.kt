@@ -53,6 +53,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -245,19 +246,6 @@ fun CasaDePazApp(
     viewModel.refreshAuthState()
   }
 
-  DisposableEffect(lifecycleOwner) {
-    val observer =
-      LifecycleEventObserver { _, event ->
-        if (event == Lifecycle.Event.ON_RESUME) {
-          viewModel.onAppResumedForUpdateInstall { intent ->
-            runCatching { context.startActivity(intent) }
-          }
-        }
-      }
-    lifecycleOwner.lifecycle.addObserver(observer)
-    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-  }
-
   var currentDestination by rememberSaveable { mutableStateOf(AppDestination.INICIO) }
   var showSplash by rememberSaveable { mutableStateOf(true) }
   val coroutineScope = rememberCoroutineScope()
@@ -287,6 +275,54 @@ fun CasaDePazApp(
       uiState.isSemilleroOpen -> ActiveOverlayScreen.SEMILLERO
       else -> ActiveOverlayScreen.NONE
     }
+
+  val activeSectionLabel =
+    when (activeOverlay) {
+      ActiveOverlayScreen.ADMIN_PANEL -> "Configuración Iglesia"
+      ActiveOverlayScreen.PANEL_PASTORAL -> "Panel Pastoral"
+      ActiveOverlayScreen.PASTORAL_CHAT -> "Consejería Pastoral"
+      ActiveOverlayScreen.MISION_VISION -> "Misión y Visión"
+      ActiveOverlayScreen.EVENTS -> "Calendario y Eventos"
+      ActiveOverlayScreen.AVISOS -> "Avisos y Comunicados"
+      ActiveOverlayScreen.ESTADO_ANIMO -> "¿Cómo te sientes hoy?"
+      ActiveOverlayScreen.REFLEXION_DEL_DIA -> "Reflexión del día"
+      ActiveOverlayScreen.PLAN_SALVACION -> "Plan de Salvación"
+      ActiveOverlayScreen.CASAS_DE_PAZ -> "Casas de Paz"
+      ActiveOverlayScreen.SEMILLERO -> "Semillero"
+      ActiveOverlayScreen.NONE ->
+        when (currentDestination) {
+          AppDestination.INICIO -> "Inicio"
+          AppDestination.DISCIPULADO -> "Discipulado"
+          AppDestination.SERVICIOS -> "Servicios y Prédicas"
+          AppDestination.UBICACION -> "Ubicación"
+          AppDestination.BIBLIA -> "Biblia"
+        }
+    }
+  val latestSectionLabel by rememberUpdatedState(activeSectionLabel)
+
+  LaunchedEffect(activeSectionLabel) {
+    viewModel.updateCurrentPresenceSection(activeSectionLabel)
+  }
+
+  DisposableEffect(lifecycleOwner) {
+    val observer =
+      LifecycleEventObserver { _, event ->
+        when (event) {
+          Lifecycle.Event.ON_RESUME -> {
+            viewModel.onAppForegrounded(latestSectionLabel)
+            viewModel.onAppResumedForUpdateInstall { intent ->
+              runCatching { context.startActivity(intent) }
+            }
+          }
+          Lifecycle.Event.ON_STOP -> {
+            viewModel.onAppBackgrounded()
+          }
+          else -> Unit
+        }
+      }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+  }
 
   BackHandler(enabled = activeOverlay == ActiveOverlayScreen.NONE && currentDestination != AppDestination.INICIO) {
     navigateTo(AppDestination.INICIO)
@@ -363,6 +399,8 @@ fun CasaDePazApp(
             isSendingChatReply = uiState.isSendingChatMessage,
             isSermonsSyncActive = uiState.isSermonsSyncActive,
             initialPastoralTabKey = uiState.panelPastoralInitialTabKey,
+            onlineUsers = uiState.onlineUsers,
+            initiallyExpandedPresence = uiState.expandPresenceInPastoralPanel,
             ofrendasConfig = uiState.ofrendasConfig,
             adminSession = uiState.adminSession,
             adminConfig = uiState.adminConfig,
@@ -575,6 +613,7 @@ fun CasaDePazApp(
               onOpenPastoralChat = viewModel::openPastoralChat,
               onFocusedDiscipuladoConsumed = viewModel::clearFocusedDiscipulado,
               onRequestAdminAccess = viewModel::openAdminAuthOrPastoralPanel,
+              onPresencePillClick = viewModel::openPanelPastoralFromPresencePill,
               onToggleDarkMode = viewModel::toggleDarkMode,
               onCheckForUpdates = {
                 viewModel.checkForUpdates(manual = true) { message ->
@@ -620,7 +659,12 @@ fun CasaDePazApp(
                   label = {
                     Text(
                       text = destination.label,
-                      style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                      style =
+                        MaterialTheme.typography.labelSmall.copy(
+                          fontSize = 10.sp,
+                          lineHeight = 12.sp,
+                          letterSpacing = (-0.3).sp,
+                        ),
                       fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                       maxLines = 1,
                       softWrap = false,
@@ -665,6 +709,7 @@ fun CasaDePazApp(
             onOpenPastoralChat = viewModel::openPastoralChat,
             onFocusedDiscipuladoConsumed = viewModel::clearFocusedDiscipulado,
               onRequestAdminAccess = viewModel::openAdminAuthOrPastoralPanel,
+              onPresencePillClick = viewModel::openPanelPastoralFromPresencePill,
               onToggleDarkMode = viewModel::toggleDarkMode,
               onCheckForUpdates = {
                 viewModel.checkForUpdates(manual = true) { message ->
@@ -764,6 +809,7 @@ private fun CasaDePazScreenSwitch(
   onOpenPastoralChat: () -> Unit,
   onFocusedDiscipuladoConsumed: () -> Unit,
   onRequestAdminAccess: () -> Unit,
+  onPresencePillClick: () -> Unit,
   onToggleDarkMode: () -> Unit,
   onCheckForUpdates: () -> Unit,
   onSelectFilter: (ScheduleFilter) -> Unit,
@@ -796,6 +842,8 @@ private fun CasaDePazScreenSwitch(
           eventsCount = upcoming.size,
           nextEventTitle = upcoming.firstOrNull()?.titulo,
           hasUnreadPastorReply = uiState.hasUnreadPastorReply,
+          onlineUsersCount = uiState.onlineUsersCount,
+          onPresencePillClick = onPresencePillClick,
           onToggleDarkMode = onToggleDarkMode,
           onCheckForUpdates = onCheckForUpdates,
           onNavigate = onNavigate,

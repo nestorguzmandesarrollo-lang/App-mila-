@@ -51,6 +51,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -113,6 +114,8 @@ fun HomeScreen(
   eventsCount: Int = 0,
   nextEventTitle: String? = null,
   hasUnreadPastorReply: Boolean = false,
+  onlineUsersCount: Int = 0,
+  onPresencePillClick: () -> Unit = {},
   onToggleDarkMode: () -> Unit = {},
   onCheckForUpdates: () -> Unit = {},
   onNavigate: (AppDestination) -> Unit,
@@ -373,7 +376,15 @@ fun HomeScreen(
             )
       )
 
-      Spacer(modifier = Modifier.height(if (isCompactHeight) 12.dp else 16.dp))
+      Spacer(modifier = Modifier.height(10.dp))
+
+      OnlinePresenceHomePill(
+        onlineUsersCount = onlineUsersCount,
+        isAdminAuthenticated = isAdminAuthenticated,
+        onClick = onPresencePillClick,
+      )
+
+      Spacer(modifier = Modifier.height(if (isCompactHeight) 10.dp else 14.dp))
 
       // Tarjeta destacada para el evento del día
       TodayHighlightCard(
@@ -556,6 +567,81 @@ private fun HomeTopBar(
           fontWeight = FontWeight.SemiBold,
         )
       }
+    }
+  }
+}
+
+@Composable
+private fun OnlinePresenceHomePill(
+  onlineUsersCount: Int,
+  isAdminAuthenticated: Boolean,
+  onClick: () -> Unit,
+) {
+  val label =
+    if (onlineUsersCount == 1) "🟢 1 conectado ahora"
+    else "🟢 $onlineUsersCount conectados ahora"
+  val containerColor =
+    if (isAdminAuthenticated) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+    else MaterialTheme.colorScheme.surface
+  val borderColor =
+    if (isAdminAuthenticated) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+    else MaterialTheme.colorScheme.outline
+
+  val pillContent: @Composable () -> Unit = {
+    Surface(
+      shape = RoundedCornerShape(50),
+      color = containerColor,
+      border = BorderStroke(1.dp, borderColor),
+      shadowElevation = 1.dp,
+    ) {
+      Row(
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        Text(
+          text = label,
+          style = MaterialTheme.typography.labelMedium,
+          color = MaterialTheme.colorScheme.onSurface,
+          fontWeight = FontWeight.SemiBold,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+        if (isAdminAuthenticated) {
+          Text(
+            text = "Ver",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.Bold,
+          )
+        }
+      }
+    }
+  }
+
+  if (isAdminAuthenticated) {
+    Box(
+      contentAlignment = Alignment.Center,
+      modifier =
+        Modifier.minimumInteractiveComponentSize()
+          .clip(RoundedCornerShape(50))
+          .clickable(onClick = onClick)
+          .padding(horizontal = 4.dp, vertical = 4.dp)
+          .semantics {
+            contentDescription = "$label. Toca para ver quiénes están conectados en el Panel Pastoral."
+          }
+          .testTag("home_online_presence_pill"),
+    ) {
+      pillContent()
+    }
+  } else {
+    Box(
+      contentAlignment = Alignment.Center,
+      modifier =
+        Modifier.semantics { contentDescription = label }
+          .testTag("home_online_presence_pill"),
+    ) {
+      pillContent()
     }
   }
 }
