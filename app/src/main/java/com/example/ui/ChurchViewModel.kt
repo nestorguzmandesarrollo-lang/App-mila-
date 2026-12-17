@@ -38,6 +38,7 @@ import com.example.model.ScheduleFilter
 import com.example.model.ScheduleItem
 import com.example.model.SermonItem
 import com.example.notifications.EventNotificationManager
+import com.example.notifications.FirestoreSyncScheduler
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.auth
@@ -385,6 +386,7 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
                 adminChatMessagesJob?.cancel()
               } else {
                 launch {
+                  FirestoreSyncScheduler.schedulePeriodicSync(getApplication())
                   val adminConfig = sermonRepository.fetchAdminConfig()
                   _uiState.update { it.copy(adminConfig = adminConfig) }
                 }
@@ -594,7 +596,7 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
                           val app = getApplication<Application>()
                           val now = System.currentTimeMillis()
                           newlyAdded.forEach { newEvent ->
-                            if (newEvent.fechaMillis > now - 3_600_000L) {
+                            if (newEvent.fechaMillis > now - 86_400_000L) {
                               EventNotificationManager.notifyNewEvent(app, newEvent)
                             }
                           }
@@ -1175,7 +1177,10 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
                 }
               state.copy(events = merged, isMutatingEvent = false)
             }
-            onResult(true, "✅ Evento guardado y sincronizándose con Firestore")
+            val docIdLine =
+              created.id.takeIf { it.isNotBlank() }?.let { "ID del documento: $it" }
+                ?: "Documento sincronizado en Firestore."
+            onResult(true, "✅ Evento publicado en Firestore (eventos).\n$docIdLine")
           },
           onFailure = { err ->
             _uiState.update { it.copy(isMutatingEvent = false) }
@@ -1275,7 +1280,10 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
                 }
               state.copy(discipulados = merged, isMutatingDiscipulado = false)
             }
-            onResult(true, "✅ Discipulado publicado en Firestore para toda la congregación")
+            val docIdLine =
+              created.id.takeIf { it.isNotBlank() }?.let { "ID del documento: $it" }
+                ?: "Documento sincronizado en Firestore."
+            onResult(true, "✅ Discipulado publicado en Firestore (discipulados).\n$docIdLine")
           },
           onFailure = { err ->
             _uiState.update { it.copy(isMutatingDiscipulado = false) }
@@ -1824,12 +1832,13 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
 
   private fun mapFirestoreWriteError(err: Throwable, fallback: String): String {
     val firestoreErr = unwrapFirestoreException(err)
+    val rawMessage = firestoreErr?.message ?: err.message ?: err.localizedMessage
     return when {
       firestoreErr != null && firestoreErr.code == FirebaseFirestoreException.Code.PERMISSION_DENIED ->
-        "Error Firestore (PERMISSION_DENIED): Tu cuenta Google no tiene permisos de administrador (${firestoreErr.localizedMessage ?: "sin permisos"})."
+        "Error Firestore (${firestoreErr.code.name}): ${rawMessage ?: "Sin permisos de administrador en Firestore."}"
       firestoreErr != null ->
-        "Error Firestore (${firestoreErr.code.name}): ${firestoreErr.localizedMessage ?: fallback}"
-      else -> err.localizedMessage?.takeIf { it.isNotBlank() } ?: fallback
+        "Error Firestore (${firestoreErr.code.name}): ${rawMessage ?: fallback}"
+      else -> rawMessage?.takeIf { it.isNotBlank() } ?: fallback
     }
   }
 }

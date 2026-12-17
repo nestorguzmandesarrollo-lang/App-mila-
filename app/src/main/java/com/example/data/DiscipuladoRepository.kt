@@ -23,6 +23,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -30,7 +31,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -101,6 +103,44 @@ class DiscipuladoRepository(
       }
 
     awaitClose { registration.remove() }
+  }
+
+  /**
+   * Consulta puntual a la colección "discipulados" (usada por WorkManager cada 15 min)
+   * manteniendo la misma consulta alineada con firestore.rules y actualizando la caché local.
+   */
+  suspend fun fetchCloudDiscipuladosOnce(): Result<List<DiscipuladoItem>> {
+    val firestore = db ?: return Result.failure(IllegalStateException("Firebase no está disponible."))
+    val uid = auth?.currentUser?.uid
+    if (uid.isNullOrBlank()) {
+      return Result.failure(IllegalStateException("Sesión no autenticada para leer discipulados."))
+    }
+
+    return try {
+      runCatching { firestore.enableNetwork() }
+      val snapshot =
+        firestore
+          .collection(COLLECTION_DISCIPULADOS)
+          .whereGreaterThan("fecha_millis", 0L)
+          .orderBy("fecha_millis", Query.Direction.DESCENDING)
+          .get()
+          .await()
+
+      val items =
+        snapshot.documents
+          .mapNotNull { doc -> mapDocumentToDiscipulado(doc) }
+          .sortedByDescending { it.effectiveFechaMillis }
+
+      saveLocalDiscipulados(items)
+      Result.success(items)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      if (!isFirestoreOfflineOrTransientError(e)) {
+        handleFirestoreError(e, OperationType.LIST, COLLECTION_DISCIPULADOS)
+      }
+      Result.failure(e)
+    }
   }
 
   /**
@@ -218,8 +258,8 @@ class DiscipuladoRepository(
         )
 
       val writeTask = firestore.collection(COLLECTION_DISCIPULADOS).add(payload)
-      val docRef: DocumentReference? =
-        withTimeoutOrNull(FAST_ACK_WAIT_MS) {
+      val docRef: DocumentReference =
+        withTimeout(WRITE_TIMEOUT_MS) {
           suspendCancellableCoroutine { cont ->
             writeTask
               .addOnSuccessListener { createdRef ->
@@ -238,7 +278,7 @@ class DiscipuladoRepository(
 
       val created =
         DiscipuladoItem(
-          id = docRef?.id.orEmpty(),
+          id = docRef.id,
           titulo = cleanTitle,
           fecha = cleanFecha,
           resumen = cleanResumen,
@@ -252,39 +292,26 @@ class DiscipuladoRepository(
           fechaMillis = resolvedFechaMillis,
         )
 
-      if (created.id.isNotBlank()) {
-        val currentLocal = observeLocalDiscipulados().first()
-        saveLocalDiscipulados(
-          (listOf(created) + currentLocal.filterNot { it.id == created.id })
-            .sortedByDescending { it.effectiveFechaMillis }
-        )
-      }
+      val currentLocal = observeLocalDiscipulados().first()
+      saveLocalDiscipulados(
+        (listOf(created) + currentLocal.filterNot { it.id == created.id })
+          .sortedByDescending { it.effectiveFechaMillis }
+      )
 
       Result.success(created)
+    } catch (e: TimeoutCancellationException) {
+      val timeoutErr =
+        IllegalStateException(
+          "La subida a Firestore superó ${WRITE_TIMEOUT_MS / 1000}s sin respuesta del servidor. Verifica tu conexión a internet.",
+          e,
+        )
+      handleFirestoreError(timeoutErr, OperationType.WRITE, docPath)
+      Result.failure(timeoutErr)
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
-      if (isFirestoreOfflineOrTransientError(e)) {
-        Result.success(
-          DiscipuladoItem(
-            id = "",
-            titulo = cleanTitle,
-            fecha = cleanFecha,
-            resumen = cleanResumen,
-            palabra = cleanContenido,
-            versiculos = cleanVersiculos,
-            authorId = auth?.currentUser?.uid.orEmpty(),
-            createdAtMillis = resolvedFechaMillis,
-            pasaje = cleanPasaje,
-            contenido = cleanContenido,
-            preguntas = cleanPreguntas,
-            fechaMillis = resolvedFechaMillis,
-          )
-        )
-      } else {
-        handleFirestoreError(e, OperationType.WRITE, docPath)
-        Result.failure(e)
-      }
+      handleFirestoreError(e, OperationType.WRITE, docPath)
+      Result.failure(e)
     }
   }
 
@@ -358,7 +385,7 @@ class DiscipuladoRepository(
             )
           )
 
-      withTimeoutOrNull(FAST_ACK_WAIT_MS) {
+      withTimeout(WRITE_TIMEOUT_MS) {
         suspendCancellableCoroutine<Unit> { cont ->
           writeTask
             .addOnSuccessListener {
@@ -398,36 +425,19 @@ class DiscipuladoRepository(
       )
 
       Result.success(updated)
+    } catch (e: TimeoutCancellationException) {
+      val timeoutErr =
+        IllegalStateException(
+          "La actualización en Firestore superó ${WRITE_TIMEOUT_MS / 1000}s sin respuesta. Verifica tu conexión.",
+          e,
+        )
+      handleFirestoreError(timeoutErr, OperationType.UPDATE, docPath)
+      Result.failure(timeoutErr)
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
-      if (isFirestoreOfflineOrTransientError(e)) {
-        val currentLocal = observeLocalDiscipulados().first()
-        val existing = currentLocal.firstOrNull { it.id == discipuladoId }
-        val queued =
-          DiscipuladoItem(
-            id = discipuladoId,
-            titulo = cleanTitle,
-            fecha = cleanFecha,
-            resumen = cleanResumen,
-            palabra = cleanContenido,
-            versiculos = cleanVersiculos,
-            authorId = existing?.authorId.orEmpty(),
-            createdAtMillis = existing?.createdAtMillis?.takeIf { it > 0L } ?: resolvedFechaMillis,
-            pasaje = cleanPasaje,
-            contenido = cleanContenido,
-            preguntas = cleanPreguntas,
-            fechaMillis = resolvedFechaMillis,
-          )
-        saveLocalDiscipulados(
-          (listOf(queued) + currentLocal.filterNot { it.id == queued.id })
-            .sortedByDescending { it.effectiveFechaMillis }
-        )
-        Result.success(queued)
-      } else {
-        handleFirestoreError(e, OperationType.UPDATE, docPath)
-        Result.failure(e)
-      }
+      handleFirestoreError(e, OperationType.UPDATE, docPath)
+      Result.failure(e)
     }
   }
 
@@ -450,7 +460,7 @@ class DiscipuladoRepository(
           .document(discipuladoId)
           .delete()
 
-      withTimeoutOrNull(FAST_ACK_WAIT_MS) {
+      withTimeout(WRITE_TIMEOUT_MS) {
         suspendCancellableCoroutine<Unit> { cont ->
           deleteTask
             .addOnSuccessListener {
@@ -470,17 +480,19 @@ class DiscipuladoRepository(
       val updatedLocal = observeLocalDiscipulados().first().filterNot { it.id == discipuladoId }
       saveLocalDiscipulados(updatedLocal)
       Result.success(Unit)
+    } catch (e: TimeoutCancellationException) {
+      val timeoutErr =
+        IllegalStateException(
+          "La eliminación en Firestore superó ${WRITE_TIMEOUT_MS / 1000}s sin respuesta. Verifica tu conexión.",
+          e,
+        )
+      handleFirestoreError(timeoutErr, OperationType.DELETE, docPath)
+      Result.failure(timeoutErr)
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
-      if (isFirestoreOfflineOrTransientError(e)) {
-        val updatedLocal = observeLocalDiscipulados().first().filterNot { it.id == discipuladoId }
-        saveLocalDiscipulados(updatedLocal)
-        Result.success(Unit)
-      } else {
-        handleFirestoreError(e, OperationType.DELETE, docPath)
-        Result.failure(e)
-      }
+      handleFirestoreError(e, OperationType.DELETE, docPath)
+      Result.failure(e)
     }
   }
 

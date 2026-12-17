@@ -577,7 +577,7 @@ fun DiscipuladoAdminSection(
                     statusDialogIsError = false
                     statusDialogTitle = "¡Discipulado publicado!"
                     statusDialogBody =
-                      "\"$savedTitle\" se guardó en Firestore y ya aparece en tiempo real para toda la congregación."
+                      "\"$savedTitle\" se guardó en Firestore y ya aparece en tiempo real para toda la congregación.\n\n$msg"
                   } else {
                     statusDialogIsError = true
                     statusDialogTitle = "Error al publicar en Firestore"

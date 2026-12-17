@@ -19,6 +19,7 @@ import com.google.firebase.firestore.Query
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -26,7 +27,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -97,6 +99,44 @@ class EventRepository(
       }
 
     awaitClose { registration.remove() }
+  }
+
+  /**
+   * Consulta puntual a la colección "eventos" (usada por WorkManager cada 15 min)
+   * alineada con firestore.rules y actualizando la caché local.
+   */
+  suspend fun fetchCloudEventsOnce(): Result<List<ChurchEventItem>> {
+    val firestore = db ?: return Result.failure(IllegalStateException("Firebase no está disponible."))
+    val uid = auth?.currentUser?.uid
+    if (uid.isNullOrBlank()) {
+      return Result.failure(IllegalStateException("Sesión no autenticada para leer eventos."))
+    }
+
+    return try {
+      runCatching { firestore.enableNetwork() }
+      val snapshot =
+        firestore
+          .collection(COLLECTION_EVENTOS)
+          .whereGreaterThan("fecha_millis", 0L)
+          .orderBy("fecha_millis", Query.Direction.ASCENDING)
+          .get()
+          .await()
+
+      val items =
+        snapshot.documents
+          .mapNotNull { doc -> mapDocumentToEvent(doc) }
+          .sortedBy { it.fechaMillis }
+
+      saveLocalEvents(items)
+      Result.success(items)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      if (!isFirestoreOfflineOrTransientError(e)) {
+        handleFirestoreError(e, OperationType.LIST, COLLECTION_EVENTOS)
+      }
+      Result.failure(e)
+    }
   }
 
   /**
@@ -187,8 +227,8 @@ class EventRepository(
         )
 
       val writeTask = firestore.collection(COLLECTION_EVENTOS).add(payload)
-      val docRef: DocumentReference? =
-        withTimeoutOrNull(FAST_ACK_WAIT_MS) {
+      val docRef: DocumentReference =
+        withTimeout(WRITE_TIMEOUT_MS) {
           suspendCancellableCoroutine { cont ->
             writeTask
               .addOnSuccessListener { createdRef ->
@@ -207,7 +247,7 @@ class EventRepository(
 
       val created =
         ChurchEventItem(
-          id = docRef?.id.orEmpty(),
+          id = docRef.id,
           titulo = cleanTitle,
           descripcion = cleanDescription,
           fechaMillis = fechaMillis,
@@ -217,35 +257,26 @@ class EventRepository(
           authorId = uid,
         )
 
-      if (created.id.isNotBlank()) {
-        val currentLocal = observeLocalEvents().first()
-        saveLocalEvents(
-          (listOf(created) + currentLocal.filterNot { it.id == created.id })
-            .sortedBy { it.fechaMillis }
-        )
-      }
+      val currentLocal = observeLocalEvents().first()
+      saveLocalEvents(
+        (listOf(created) + currentLocal.filterNot { it.id == created.id })
+          .sortedBy { it.fechaMillis }
+      )
 
       Result.success(created)
+    } catch (e: TimeoutCancellationException) {
+      val timeoutErr =
+        IllegalStateException(
+          "La subida del evento a Firestore superó ${WRITE_TIMEOUT_MS / 1000}s sin respuesta del servidor. Verifica tu conexión a internet.",
+          e,
+        )
+      handleFirestoreError(timeoutErr, OperationType.WRITE, docPath)
+      Result.failure(timeoutErr)
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
-      if (isFirestoreOfflineOrTransientError(e)) {
-        Result.success(
-          ChurchEventItem(
-            id = "",
-            titulo = cleanTitle,
-            descripcion = cleanDescription,
-            fechaMillis = fechaMillis,
-            horaTexto = cleanHora,
-            lugar = cleanPlace,
-            imagenBase64 = cleanImage,
-            authorId = auth?.currentUser?.uid.orEmpty(),
-          )
-        )
-      } else {
-        handleFirestoreError(e, OperationType.WRITE, docPath)
-        Result.failure(e)
-      }
+      handleFirestoreError(e, OperationType.WRITE, docPath)
+      Result.failure(e)
     }
   }
 
@@ -268,7 +299,7 @@ class EventRepository(
           .document(eventoId)
           .delete()
 
-      withTimeoutOrNull(FAST_ACK_WAIT_MS) {
+      withTimeout(WRITE_TIMEOUT_MS) {
         suspendCancellableCoroutine<Unit> { cont ->
           deleteTask
             .addOnSuccessListener {
@@ -288,17 +319,19 @@ class EventRepository(
       val updatedLocal = observeLocalEvents().first().filterNot { it.id == eventoId }
       saveLocalEvents(updatedLocal)
       Result.success(Unit)
+    } catch (e: TimeoutCancellationException) {
+      val timeoutErr =
+        IllegalStateException(
+          "La eliminación en Firestore superó ${WRITE_TIMEOUT_MS / 1000}s sin respuesta. Verifica tu conexión.",
+          e,
+        )
+      handleFirestoreError(timeoutErr, OperationType.DELETE, docPath)
+      Result.failure(timeoutErr)
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
-      if (isFirestoreOfflineOrTransientError(e)) {
-        val updatedLocal = observeLocalEvents().first().filterNot { it.id == eventoId }
-        saveLocalEvents(updatedLocal)
-        Result.success(Unit)
-      } else {
-        handleFirestoreError(e, OperationType.DELETE, docPath)
-        Result.failure(e)
-      }
+      handleFirestoreError(e, OperationType.DELETE, docPath)
+      Result.failure(e)
     }
   }
 

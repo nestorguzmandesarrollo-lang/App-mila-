@@ -76,6 +76,7 @@ import com.example.bible.BibleViewModel
 import com.example.model.AppDestination
 import com.example.model.ScheduleFilter
 import com.example.notifications.EventNotificationManager
+import com.example.notifications.FirestoreSyncScheduler
 import com.example.ui.ChurchUiState
 import com.example.ui.ChurchViewModel
 import com.example.ui.MoodWordViewModel
@@ -119,6 +120,7 @@ class MainActivity : ComponentActivity() {
         FirebaseApp.initializeApp(this)
       }
     }
+    FirestoreSyncScheduler.schedulePeriodicSync(this)
 
     splashScreen.setKeepOnScreenCondition {
       !churchViewModel.uiState.value.isThemeLoaded

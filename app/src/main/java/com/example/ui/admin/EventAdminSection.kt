@@ -24,8 +24,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Schedule
@@ -117,6 +119,9 @@ fun EventAdminSection(
   var imagenBase64 by remember { mutableStateOf("") }
   var isCompressingImage by remember { mutableStateOf(false) }
   var deletingEvent by remember { mutableStateOf<ChurchEventItem?>(null) }
+  var statusDialogTitle by remember { mutableStateOf<String?>(null) }
+  var statusDialogBody by remember { mutableStateOf<String?>(null) }
+  var statusDialogIsError by remember { mutableStateOf(false) }
 
   val combinedDateTimeMillis =
     remember(selectedYear, selectedMonthZero, selectedDay, selectedHour, selectedMinute) {
@@ -446,9 +451,18 @@ fun EventAdminSection(
                   if (ok) Toast.LENGTH_SHORT else Toast.LENGTH_LONG,
                 ).show()
                 if (ok) {
+                  val savedTitle = titulo.trim()
                   titulo = ""
                   descripcion = ""
                   imagenBase64 = ""
+                  statusDialogIsError = false
+                  statusDialogTitle = "¡Evento publicado!"
+                  statusDialogBody =
+                    "\"$savedTitle\" se guardó en Firestore y ya aparece en el calendario de toda la congregación.\n\n$msg"
+                } else {
+                  statusDialogIsError = true
+                  statusDialogTitle = "Error al publicar en Firestore"
+                  statusDialogBody = msg
                 }
               }
             }
@@ -661,6 +675,51 @@ fun EventAdminSection(
       },
       dismissButton = {
         TextButton(onClick = { deletingEvent = null }) { Text("Cancelar") }
+      },
+    )
+  }
+
+  val alertTitle = statusDialogTitle
+  val alertBody = statusDialogBody
+  if (alertTitle != null && alertBody != null) {
+    AlertDialog(
+      onDismissRequest = {
+        statusDialogTitle = null
+        statusDialogBody = null
+      },
+      containerColor = MaterialTheme.colorScheme.surface,
+      icon = {
+        Icon(
+          imageVector =
+            if (statusDialogIsError) Icons.Filled.ErrorOutline else Icons.Filled.CheckCircle,
+          contentDescription = null,
+          tint =
+            if (statusDialogIsError) MaterialTheme.colorScheme.error
+            else MaterialTheme.colorScheme.primary,
+          modifier = Modifier.size(32.dp),
+        )
+      },
+      title = {
+        Text(
+          text = alertTitle,
+          fontWeight = FontWeight.Bold,
+        )
+      },
+      text = { Text(alertBody) },
+      confirmButton = {
+        Button(
+          onClick = {
+            statusDialogTitle = null
+            statusDialogBody = null
+          },
+          colors =
+            ButtonDefaults.buttonColors(
+              containerColor = MaterialTheme.colorScheme.primary,
+              contentColor = MaterialTheme.colorScheme.onPrimary,
+            ),
+        ) {
+          Text("Aceptar")
+        }
       },
     )
   }
