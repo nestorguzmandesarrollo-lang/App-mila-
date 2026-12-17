@@ -1,5 +1,6 @@
 package com.example.ui.admin
 
+import android.app.DatePickerDialog
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.AutoStories
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Delete
@@ -112,6 +114,10 @@ import com.example.model.SermonItem
 import com.example.model.buildEmbeddedVideoInfo
 import com.example.model.formatPresenceElapsed
 import com.example.ui.components.InfoBadgePill
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.launch
 
 private enum class PastoralTab(val label: String) {
@@ -156,6 +162,7 @@ fun PredicasAdminScreen(
     urlOriginal: String,
     notas: String,
     esEnVivo: Boolean,
+    fechaMillis: Long,
     onDone: (Boolean, String) -> Unit,
   ) -> Unit,
   onToggleLive: (sermonId: String, esEnVivo: Boolean, onDone: (Boolean, String) -> Unit) -> Unit,
@@ -208,7 +215,7 @@ fun PredicasAdminScreen(
   onSendPastorChatReply: (PastoralChatThread, String, onDone: (Boolean, String) -> Unit) -> Unit = { _, _, _ -> },
   onSetAdminChatArchived: (String, Boolean, onDone: (Boolean, String) -> Unit) -> Unit = { _, _, _ -> },
   onSaveOfrendasConfig: (OfrendasConfig, onDone: () -> Unit) -> Unit,
-  onSaveAdminAccessConfig: (pinMaestro: String, correos: List<String>, onDone: (Boolean, String) -> Unit) -> Unit,
+  onSaveAdminAccessConfig: (pinMaestro: String, correos: List<String>, youtubeChannelId: String, onDone: (Boolean, String) -> Unit) -> Unit,
   onOpenGeneralChurchAdmin: () -> Unit,
   onSignOutAdmin: () -> Unit,
   onClose: () -> Unit,
@@ -256,9 +263,10 @@ fun PredicasAdminScreen(
   var titulo by remember { mutableStateOf("") }
   var predicador by remember { mutableStateOf("") }
   var serie by remember { mutableStateOf("") }
+  var sermonFechaMillis by remember { mutableStateOf(System.currentTimeMillis()) }
   var urlOriginal by remember { mutableStateOf("") }
   var notas by remember { mutableStateOf("") }
-  var esEnVivo by remember { mutableStateOf(true) }
+  var esEnVivo by remember { mutableStateOf(false) }
 
   var editingSermon by remember { mutableStateOf<SermonItem?>(null) }
   var deletingSermon by remember { mutableStateOf<SermonItem?>(null) }
@@ -273,8 +281,16 @@ fun PredicasAdminScreen(
   var correosInput by remember(adminConfig) {
     mutableStateOf(adminConfig.correosAutorizados.joinToString("\n"))
   }
+  var youtubeChannelIdInput by remember(adminConfig) {
+    mutableStateOf(adminConfig.youtubeChannelId)
+  }
 
   val embedPreview = remember(urlOriginal) { buildEmbeddedVideoInfo(urlOriginal) }
+  val formattedSermonDate =
+    remember(sermonFechaMillis) {
+      SimpleDateFormat("d 'de' MMMM 'de' yyyy", Locale.forLanguageTag("es-MX"))
+        .format(Date(sermonFechaMillis))
+    }
 
   Scaffold(
     containerColor = MaterialTheme.colorScheme.background,
@@ -546,14 +562,14 @@ fun PredicasAdminScreen(
             ) {
               Column(modifier = Modifier.padding(18.dp)) {
                 Text(
-                  text = "Nueva Transmisión o Prédica",
+                  text = "Publicar Nueva Prédica",
                   style = MaterialTheme.typography.titleMedium,
                   color = MaterialTheme.colorScheme.primary,
                   fontWeight = FontWeight.Bold,
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                  text = "Pega un enlace de YouTube o Facebook y la app generará el reproductor automáticamente.",
+                  text = "Pega un enlace de YouTube, Facebook o audio y se guardará directo en Firebase.",
                   style = MaterialTheme.typography.bodySmall,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -593,6 +609,55 @@ fun PredicasAdminScreen(
                 )
                 Spacer(modifier = Modifier.height(10.dp))
 
+                OutlinedButton(
+                  onClick = {
+                    val cal = Calendar.getInstance().apply { timeInMillis = sermonFechaMillis }
+                    DatePickerDialog(
+                      context,
+                      { _, year, month, dayOfMonth ->
+                        val picked =
+                          Calendar.getInstance().apply {
+                            set(year, month, dayOfMonth, 12, 0, 0)
+                            set(Calendar.MILLISECOND, 0)
+                          }
+                        sermonFechaMillis = picked.timeInMillis
+                      },
+                      cal.get(Calendar.YEAR),
+                      cal.get(Calendar.MONTH),
+                      cal.get(Calendar.DAY_OF_MONTH),
+                    ).show()
+                  },
+                  shape = RoundedCornerShape(12.dp),
+                  border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                  contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                  modifier =
+                    Modifier.fillMaxWidth()
+                      .defaultMinSize(minHeight = 52.dp)
+                      .testTag("admin_predica_date_button"),
+                ) {
+                  Icon(
+                    imageVector = Icons.Filled.CalendarMonth,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                  )
+                  Spacer(modifier = Modifier.width(10.dp))
+                  Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                      text = "Fecha de la prédica",
+                      style = MaterialTheme.typography.labelSmall,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                      text = formattedSermonDate,
+                      style = MaterialTheme.typography.bodyMedium,
+                      color = MaterialTheme.colorScheme.onSurface,
+                      fontWeight = FontWeight.SemiBold,
+                    )
+                  }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+
                 OutlinedTextField(
                   value = serie,
                   onValueChange = { if (it.length <= SermonRepository.MAX_SERIES_LENGTH) serie = it },
@@ -613,8 +678,8 @@ fun PredicasAdminScreen(
                   onValueChange = {
                     if (it.length <= SermonRepository.MAX_URL_LENGTH) urlOriginal = it
                   },
-                  label = { Text("URL de YouTube o Facebook Live") },
-                  placeholder = { Text("https://youtu.be/... o https://www.facebook.com/...") },
+                  label = { Text("Enlace del video (YouTube, Facebook o audio)") },
+                  placeholder = { Text("https://youtu.be/... o https://...") },
                   singleLine = true,
                   shape = RoundedCornerShape(12.dp),
                   colors =
@@ -627,10 +692,16 @@ fun PredicasAdminScreen(
 
                 if (urlOriginal.isNotBlank()) {
                   Spacer(modifier = Modifier.height(6.dp))
+                  val detectedPlatformLabel =
+                    when (embedPreview.plataforma) {
+                      "facebook" -> "Facebook"
+                      "audio" -> "Audio"
+                      else -> "YouTube"
+                    }
                   InfoBadgePill(
                     text =
                       if (embedPreview.isValid) {
-                        "Detectado: ${if (embedPreview.plataforma == "facebook") "Facebook" else "YouTube"}"
+                        "Detectado: $detectedPlatformLabel"
                       } else {
                         "Enlace no reconocido"
                       },
@@ -647,7 +718,7 @@ fun PredicasAdminScreen(
                 OutlinedTextField(
                   value = notas,
                   onValueChange = { if (it.length <= SermonRepository.MAX_NOTES_LENGTH) notas = it },
-                  label = { Text("Notas / Citas bíblicas (opcional)") },
+                  label = { Text("Cita bíblica / Resumen (opcional)") },
                   minLines = 3,
                   maxLines = 8,
                   shape = RoundedCornerShape(12.dp),
@@ -712,7 +783,7 @@ fun PredicasAdminScreen(
                       }
                       !embedPreview.isValid -> {
                         isFeedbackError = true
-                        feedbackMessage = "Ingresa un enlace válido de YouTube o Facebook."
+                        feedbackMessage = "Ingresa un enlace válido de YouTube, Facebook o audio."
                       }
                       else -> {
                         feedbackMessage = null
@@ -723,6 +794,7 @@ fun PredicasAdminScreen(
                           urlOriginal,
                           notas,
                           esEnVivo,
+                          sermonFechaMillis,
                         ) { ok, msg ->
                           isFeedbackError = !ok
                           feedbackMessage = msg
@@ -734,6 +806,7 @@ fun PredicasAdminScreen(
                             titulo = ""
                             predicador = ""
                             serie = ""
+                            sermonFechaMillis = System.currentTimeMillis()
                             urlOriginal = ""
                             notas = ""
                             esEnVivo = false
@@ -744,7 +817,9 @@ fun PredicasAdminScreen(
                   },
                   enabled = !isMutating,
                   modifier =
-                    Modifier.fillMaxWidth().height(50.dp).testTag("admin_predica_publish_button"),
+                    Modifier.fillMaxWidth()
+                      .defaultMinSize(minHeight = 52.dp)
+                      .testTag("admin_predica_publish_button"),
                   shape = RoundedCornerShape(14.dp),
                   colors =
                     ButtonDefaults.buttonColors(
@@ -767,7 +842,11 @@ fun PredicasAdminScreen(
                       modifier = Modifier.size(18.dp),
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Publicar en Prédicas", fontWeight = FontWeight.Bold)
+                    Text(
+                      text = "Guardar Prédica en Videoteca",
+                      fontWeight = FontWeight.Bold,
+                      textAlign = TextAlign.Center,
+                    )
                   }
                 }
               }
@@ -1345,6 +1424,16 @@ fun PredicasAdminScreen(
                   shape = RoundedCornerShape(12.dp),
                   modifier = Modifier.fillMaxWidth(),
                 )
+                OutlinedTextField(
+                  value = youtubeChannelIdInput,
+                  onValueChange = { youtubeChannelIdInput = it },
+                  label = { Text("ID del Canal de YouTube (opcional, UC...)") },
+                  placeholder = { Text("Por defecto sincroniza @milatoluca") },
+                  singleLine = true,
+                  shape = RoundedCornerShape(12.dp),
+                  modifier =
+                    Modifier.fillMaxWidth().testTag("admin_youtube_channel_id_input"),
+                )
                 OutlinedButton(
                   onClick = {
                     val emails =
@@ -1352,7 +1441,7 @@ fun PredicasAdminScreen(
                         .split("\n", ",", ";")
                         .map { it.trim() }
                         .filter { it.isNotBlank() }
-                    onSaveAdminAccessConfig(pinMaestroInput, emails) { ok, msg ->
+                    onSaveAdminAccessConfig(pinMaestroInput, emails, youtubeChannelIdInput) { ok, msg ->
                       isFeedbackError = !ok
                       feedbackMessage = msg
                     }
@@ -1362,7 +1451,7 @@ fun PredicasAdminScreen(
                   modifier = Modifier.fillMaxWidth().height(48.dp),
                 ) {
                   Text(
-                    text = "Guardar PIN y correos en Firestore",
+                    text = "Guardar accesos y YouTube en Firestore",
                     color = MaterialTheme.colorScheme.primary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

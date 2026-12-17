@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -59,11 +61,13 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import com.example.model.SermonItem
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -150,7 +154,7 @@ fun LiveSermonHighlightCard(
       Spacer(modifier = Modifier.height(12.dp))
 
       VideoPlayerEmbed(
-        urlEmbed = sermon.resolvedEmbedUrl,
+        urlEmbed = sermon.integratedEmbedUrl(autoplay = false),
         urlOriginal = sermon.urlOriginal,
       )
 
@@ -312,18 +316,54 @@ fun SermonArchiveCard(
       modifier = Modifier.fillMaxWidth().padding(14.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      Surface(
-        modifier = Modifier.size(48.dp),
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.primaryContainer,
-        contentColor = MaterialTheme.colorScheme.primary,
-      ) {
-        Box(contentAlignment = Alignment.Center) {
-          Icon(
-            imageVector = Icons.Filled.PlayArrow,
-            contentDescription = "Reproducir prédica",
-            modifier = Modifier.size(26.dp),
-          )
+      val thumbUrl = sermon.resolvedThumbnailUrl
+      if (thumbUrl.isNotBlank()) {
+        Surface(
+          modifier = Modifier.width(112.dp).aspectRatio(16f / 9f),
+          shape = RoundedCornerShape(12.dp),
+          color = MaterialTheme.colorScheme.surfaceVariant,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
+        ) {
+          Box(
+            modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)),
+            contentAlignment = Alignment.Center,
+          ) {
+            AsyncImage(
+              model = thumbUrl,
+              contentDescription = "Miniatura de ${sermon.titulo}",
+              contentScale = ContentScale.Crop,
+              modifier = Modifier.fillMaxSize(),
+            )
+            Box(
+              modifier =
+                Modifier.size(34.dp)
+                  .clip(CircleShape)
+                  .background(Color.Black.copy(alpha = 0.62f)),
+              contentAlignment = Alignment.Center,
+            ) {
+              Icon(
+                imageVector = Icons.Filled.PlayArrow,
+                contentDescription = "Reproducir prédica",
+                tint = Color.White,
+                modifier = Modifier.size(20.dp),
+              )
+            }
+          }
+        }
+      } else {
+        Surface(
+          modifier = Modifier.size(48.dp),
+          shape = CircleShape,
+          color = MaterialTheme.colorScheme.primaryContainer,
+          contentColor = MaterialTheme.colorScheme.primary,
+        ) {
+          Box(contentAlignment = Alignment.Center) {
+            Icon(
+              imageVector = Icons.Filled.PlayArrow,
+              contentDescription = "Reproducir prédica",
+              modifier = Modifier.size(26.dp),
+            )
+          }
         }
       }
 

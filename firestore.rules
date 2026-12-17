@@ -72,7 +72,8 @@ service cloud.firestore {
 
     function isValidConfigAdmin(data) {
       return data.pinMaestro is string && data.pinMaestro.matches('^[0-9]{6}$') &&
-             data.correosAutorizados is list && data.correosAutorizados.size() <= 20;
+             data.correosAutorizados is list && data.correosAutorizados.size() <= 20 &&
+             (!('youtubeChannelId' in data) || (data.youtubeChannelId is string && data.youtubeChannelId.size() <= 80));
     }
 
     function isValidEvento(data) {
@@ -135,7 +136,7 @@ service cloud.firestore {
                                isValidId(configId) &&
                                configId == 'admin' &&
                                incoming().keys().hasAll(['pinMaestro', 'correosAutorizados', 'updatedAt']) &&
-                               incoming().keys().hasOnly(['pinMaestro', 'correosAutorizados', 'updatedAt']) &&
+                               incoming().keys().hasOnly(['pinMaestro', 'correosAutorizados', 'youtubeChannelId', 'updatedAt']) &&
                                incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
                                isValidConfigAdmin(incoming());
       allow delete: if false;

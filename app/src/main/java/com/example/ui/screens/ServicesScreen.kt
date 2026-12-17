@@ -50,6 +50,7 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
@@ -72,6 +73,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -120,10 +122,13 @@ fun ServicesScreen(
   isSignedInWithGoogle: Boolean,
   isSermonsSyncActive: Boolean,
   sermonsSyncError: String?,
+  isSyncingYoutube: Boolean = false,
+  youtubeSyncStatus: String? = null,
   isSubmittingPrayer: Boolean,
   isAdminAuthenticated: Boolean = false,
   eventsCount: Int = 0,
   hasUnreadPastorReply: Boolean = false,
+  onSyncYoutube: () -> Unit = {},
   onOpenEvents: () -> Unit = {},
   onOpenPastoralChat: () -> Unit = {},
   onSelectFilter: (ScheduleFilter) -> Unit,
@@ -136,6 +141,10 @@ fun ServicesScreen(
   val context = LocalContext.current
   val coroutineScope = rememberCoroutineScope()
   val credentialManager = remember(context) { CredentialManager.create(context) }
+
+  LaunchedEffect(Unit) {
+    onSyncYoutube()
+  }
 
   var selectedSection by rememberSaveable { mutableStateOf(ServicesSectionTab.PREDICAS) }
   var searchQuery by rememberSaveable { mutableStateOf("") }
@@ -530,7 +539,40 @@ fun ServicesScreen(
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f),
               )
+              TextButton(
+                onClick = onSyncYoutube,
+                enabled = !isSyncingYoutube,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                modifier =
+                  Modifier.defaultMinSize(minHeight = 48.dp)
+                    .testTag("sermons_sync_youtube_button"),
+              ) {
+                if (isSyncingYoutube) {
+                  CircularProgressIndicator(
+                    modifier = Modifier.size(14.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                    strokeWidth = 2.dp,
+                  )
+                } else {
+                  Icon(
+                    imageVector = Icons.Filled.Refresh,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp),
+                  )
+                }
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                  text = if (isSyncingYoutube) "Sincronizando..." else "↻ Sincronizar YouTube",
+                  style = MaterialTheme.typography.labelMedium,
+                  color = MaterialTheme.colorScheme.primary,
+                  fontWeight = FontWeight.SemiBold,
+                  maxLines = 1,
+                  softWrap = false,
+                )
+              }
             }
 
             Spacer(modifier = Modifier.height(6.dp))
@@ -539,12 +581,14 @@ fun ServicesScreen(
               if (sermons.size == 1) "1 prédica" else "${sermons.size} prédicas"
             val syncStatusLabel =
               when {
+                !youtubeSyncStatus.isNullOrBlank() ->
+                  "☁️ $youtubeSyncStatus · $sermonsCountLabel"
                 isSermonsSyncActive ->
-                  "☁️ Videoteca sincronizada · $sermonsCountLabel en la nube"
+                  "☁️ Videoteca sincronizada · $sermonsCountLabel disponibles"
                 isSignedInWithGoogle && sermonsSyncError == null ->
                   "☁️ Conectando videoteca en vivo..."
                 else ->
-                  "☁️ Respaldo local · $sermonsCountLabel guardadas"
+                  "☁️ Canal YouTube @milatoluca · $sermonsCountLabel disponibles"
               }
 
             Surface(

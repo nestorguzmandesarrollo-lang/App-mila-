@@ -54,10 +54,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.model.extraerIdYoutube
+import com.example.model.isDirectAudioStreamUrl
 
 /**
- * Reproductor incrustado 16:9 con WebView para YouTube y Facebook Live,
- * soporte de pantalla completa vía WebChromeClient y botón de respaldo externo.
+ * Reproductor incrustado 16:9 con WebView para YouTube (youtube-nocookie.com), Facebook Live
+ * y audio, soporte de pantalla completa vía WebChromeClient y liberación segura en onRelease.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -65,11 +67,23 @@ fun VideoPlayerEmbed(
   urlEmbed: String,
   urlOriginal: String,
   modifier: Modifier = Modifier,
+  showExternalLink: Boolean = true,
 ) {
   val context = LocalContext.current
-  var isPageLoading by remember(urlEmbed) { mutableStateOf(true) }
+  val resolvedEmbed =
+    remember(urlEmbed, urlOriginal) {
+      val ytId = extraerIdYoutube(urlOriginal) ?: extraerIdYoutube(urlEmbed)
+      if (!ytId.isNullOrBlank()) {
+        val autoplay = if ("autoplay=0" in urlEmbed) 0 else 1
+        "https://www.youtube-nocookie.com/embed/$ytId?autoplay=$autoplay&rel=0"
+      } else {
+        urlEmbed
+      }
+    }
+  var isPageLoading by remember(resolvedEmbed) { mutableStateOf(true) }
   var fullscreenView by remember { mutableStateOf<View?>(null) }
   var fullscreenCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
+  var isWebViewReleased by remember { mutableStateOf(false) }
 
   val webView = remember {
     WebView(context).apply {
@@ -99,11 +113,13 @@ fun VideoPlayerEmbed(
           ): Boolean {
             val targetUrl = request?.url?.toString().orEmpty()
             if (targetUrl.isBlank()) return false
+            if (targetUrl.equals("about:blank", ignoreCase = true)) return false
             val host = request?.url?.host?.lowercase().orEmpty()
             val isEmbeddedHost =
               "youtube.com" in host ||
                 "youtube-nocookie.com" in host ||
                 "googlevideo.com" in host ||
+                "ytimg.com" in host ||
                 "facebook.com" in host ||
                 "fbcdn.net" in host
             if (isEmbeddedHost) {
@@ -135,13 +151,28 @@ fun VideoPlayerEmbed(
     }
   }
 
-  DisposableEffect(Unit) {
-    onDispose {
+  val releaseWebViewSafely = remember(webView) {
+    { view: WebView ->
       fullscreenCallback?.onCustomViewHidden()
       fullscreenView = null
       fullscreenCallback = null
-      webView.stopLoading()
-      webView.destroy()
+      if (!isWebViewReleased) {
+        isWebViewReleased = true
+        runCatching {
+          view.onPause()
+          view.stopLoading()
+          view.loadUrl("about:blank")
+          view.clearHistory()
+          view.removeAllViews()
+          view.destroy()
+        }
+      }
+    }
+  }
+
+  DisposableEffect(Unit) {
+    onDispose {
+      releaseWebViewSafely(webView)
     }
   }
 
@@ -153,15 +184,36 @@ fun VideoPlayerEmbed(
       border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
     ) {
       Box(modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp))) {
-        if (urlEmbed.isNotBlank()) {
+        if (resolvedEmbed.isNotBlank()) {
           AndroidView(
-            factory = { webView },
+            factory = {
+              webView.apply { onResume() }
+            },
             update = { view ->
-              if (view.tag != urlEmbed) {
+              if (view.tag != resolvedEmbed) {
                 isPageLoading = true
-                view.tag = urlEmbed
-                view.loadUrl(urlEmbed)
+                view.tag = resolvedEmbed
+                if (isDirectAudioStreamUrl(resolvedEmbed)) {
+                  val escaped = resolvedEmbed.replace("\"", "&quot;")
+                  val audioHtml =
+                    """
+                    <!DOCTYPE html>
+                    <html>
+                    <body style="margin:0;background:#141414;display:flex;align-items:center;justify-content:center;height:100vh;">
+                      <audio controls autoplay style="width:92%;">
+                        <source src="$escaped" />
+                      </audio>
+                    </body>
+                    </html>
+                    """.trimIndent()
+                  view.loadDataWithBaseURL(null, audioHtml, "text/html", "utf-8", null)
+                } else {
+                  view.loadUrl(resolvedEmbed)
+                }
               }
+            },
+            onRelease = { view ->
+              releaseWebViewSafely(view)
             },
             modifier = Modifier.fillMaxSize().testTag("video_player_webview"),
           )
@@ -175,7 +227,7 @@ fun VideoPlayerEmbed(
           }
         }
 
-        if (isPageLoading && urlEmbed.isNotBlank()) {
+        if (isPageLoading && resolvedEmbed.isNotBlank()) {
           Box(
             modifier = Modifier.fillMaxSize().background(Color(0x66000000)),
             contentAlignment = Alignment.Center,
@@ -189,9 +241,16 @@ fun VideoPlayerEmbed(
       }
     }
 
-    val externalUrl = urlOriginal.ifBlank { urlEmbed }
-    if (externalUrl.isNotBlank()) {
+    val externalUrl = urlOriginal.ifBlank { resolvedEmbed }
+    if (showExternalLink && externalUrl.isNotBlank()) {
       Spacer(modifier = Modifier.height(4.dp))
+      val externalLabel =
+        when {
+          extraerIdYoutube(externalUrl) != null -> "Abrir en YouTube"
+          "facebook.com" in externalUrl.lowercase() || "fb.watch" in externalUrl.lowercase() ->
+            "Abrir en Facebook"
+          else -> "Abrir en app externa"
+        }
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.End,
@@ -212,7 +271,7 @@ fun VideoPlayerEmbed(
           )
           Spacer(modifier = Modifier.width(6.dp))
           Text(
-            text = "Abrir en app externa",
+            text = externalLabel,
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.primary,
             fontWeight = FontWeight.SemiBold,

@@ -6,12 +6,16 @@ import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.PropertyName
 import com.google.firebase.firestore.ServerTimestamp
+import java.io.ByteArrayInputStream
 import java.net.URI
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
+import javax.xml.parsers.DocumentBuilderFactory
+import org.w3c.dom.Element
 
 @Keep
 @IgnoreExtraProperties
@@ -42,20 +46,48 @@ data class SermonItem(
   val esEnVivo: Boolean,
   val notas: String,
   val authorId: String = "",
+  val thumbnailUrl: String = "",
 ) {
+  val isFromYoutubeRss: Boolean
+    get() = authorId == "youtube_rss"
+
   val resolvedEmbedUrl: String
     get() = urlEmbed.ifBlank { convertirUrlEmbed(urlOriginal) }
+
+  val resolvedThumbnailUrl: String
+    get() {
+      if (thumbnailUrl.isNotBlank()) return thumbnailUrl
+      val ytId = extraerIdYoutube(urlOriginal) ?: extraerIdYoutube(urlEmbed)
+      return if (!ytId.isNullOrBlank()) "https://i.ytimg.com/vi/$ytId/hqdefault.jpg" else ""
+    }
+
+  fun integratedEmbedUrl(autoplay: Boolean): String {
+    if (resolvedPlataforma == "youtube") {
+      val ytId = extraerIdYoutube(urlOriginal) ?: extraerIdYoutube(urlEmbed)
+      if (!ytId.isNullOrBlank()) {
+        val autoFlag = if (autoplay) 1 else 0
+        return "https://www.youtube-nocookie.com/embed/$ytId?autoplay=$autoFlag&rel=0"
+      }
+    }
+    return resolvedEmbedUrl
+  }
 
   val resolvedPlataforma: String
     get() =
       when (plataforma.trim().lowercase(Locale.ROOT)) {
         "facebook" -> "facebook"
         "youtube" -> "youtube"
+        "audio" -> "audio"
         else -> detectarPlataformaVideo(urlOriginal)
       }
 
   val platformDisplayName: String
-    get() = if (resolvedPlataforma == "facebook") "Facebook Live" else "YouTube"
+    get() =
+      when (resolvedPlataforma) {
+        "facebook" -> "Facebook Live"
+        "audio" -> "Audio"
+        else -> "YouTube"
+      }
 
   val formattedDate: String
     get() {
@@ -117,6 +149,7 @@ data class PrayerRequestItem(
 data class AdminConfigFirestoreDto(
   val pinMaestro: String = DEFAULT_MASTER_PIN_6_DIGITS,
   val correosAutorizados: List<String> = DEFAULT_ADMIN_EMAILS,
+  val youtubeChannelId: String = "",
   @ServerTimestamp val updatedAt: Timestamp? = null,
 ) {
   companion object {
@@ -132,6 +165,7 @@ data class AdminConfigFirestoreDto(
 data class AdminConfigData(
   val pinMaestro: String = AdminConfigFirestoreDto.DEFAULT_MASTER_PIN_6_DIGITS,
   val correosAutorizados: List<String> = AdminConfigFirestoreDto.DEFAULT_ADMIN_EMAILS,
+  val youtubeChannelId: String = "",
 )
 
 data class AdminSessionState(
@@ -141,13 +175,27 @@ data class AdminSessionState(
 )
 
 private val YOUTUBE_ID_REGEX = Regex("^[A-Za-z0-9_-]{6,20}$")
+private val YOUTUBE_CHANNEL_ID_REGEX = Regex("^UC[A-Za-z0-9_-]{10,40}$")
+private val AUDIO_EXT_REGEX = Regex(".*\\.(mp3|m4a|aac|wav|ogg|opus|flac)(\\?.*|#.*)?$", RegexOption.IGNORE_CASE)
+
+fun isDirectAudioStreamUrl(url: String): Boolean =
+  AUDIO_EXT_REGEX.matches(url.trim())
 
 fun detectarPlataformaVideo(urlOriginal: String): String {
   val normalized = urlOriginal.trim().lowercase(Locale.ROOT)
-  return if ("facebook.com" in normalized || "fb.watch" in normalized || "fb.com" in normalized) {
-    "facebook"
-  } else {
-    "youtube"
+  return when {
+    "facebook.com" in normalized || "fb.watch" in normalized || "fb.com" in normalized -> "facebook"
+    extraerIdYoutube(urlOriginal) != null -> "youtube"
+    isDirectAudioStreamUrl(normalized) ||
+      "soundcloud.com" in normalized ||
+      "open.spotify.com" in normalized ||
+      "spotify.com" in normalized ||
+      "anchor.fm" in normalized ||
+      "podcasts.apple.com" in normalized ||
+      "ivoox.com" in normalized ||
+      "podbean.com" in normalized ||
+      "drive.google.com" in normalized -> "audio"
+    else -> "youtube"
   }
 }
 
@@ -253,21 +301,78 @@ fun buildEmbeddedVideoInfo(urlOriginal: String): EmbeddedVideoInfo {
     } else {
       "https://$trimmed"
     }
-  val plataforma = detectarPlataformaVideo(normalizedUrl)
+  val normalizedHost =
+    runCatching { URI(normalizedUrl).host?.lowercase(Locale.ROOT).orEmpty() }.getOrDefault("")
+  val hasValidWebHost =
+    (normalizedUrl.startsWith("http://", ignoreCase = true) ||
+      normalizedUrl.startsWith("https://", ignoreCase = true)) &&
+      normalizedHost.contains(".") &&
+      !normalizedHost.contains(" ")
+
+  val plataforma =
+    when {
+      "facebook.com" in normalizedHost || "fb.watch" in normalizedHost || "fb.com" in normalizedHost ->
+        "facebook"
+      extraerIdYoutube(normalizedUrl) != null -> "youtube"
+      hasValidWebHost -> "audio"
+      else -> detectarPlataformaVideo(normalizedUrl)
+    }
+
   val isValid =
-    if (plataforma == "facebook") {
-      val host = runCatching { URI(normalizedUrl).host?.lowercase(Locale.ROOT).orEmpty() }.getOrDefault("")
-      "facebook.com" in host || "fb.watch" in host || "fb.com" in host
-    } else {
-      extraerIdYoutube(normalizedUrl) != null
+    when (plataforma) {
+      "facebook" ->
+        "facebook.com" in normalizedHost ||
+          "fb.watch" in normalizedHost ||
+          "fb.com" in normalizedHost
+      "youtube" -> extraerIdYoutube(normalizedUrl) != null
+      "audio" -> hasValidWebHost
+      else -> false
     }
 
   return EmbeddedVideoInfo(
     plataforma = plataforma,
     urlOriginal = normalizedUrl,
-    urlEmbed = if (isValid) convertirUrlEmbed(normalizedUrl) else "",
+    urlEmbed =
+      if (!isValid) ""
+      else if (plataforma == "audio") normalizedUrl
+      else convertirUrlEmbed(normalizedUrl),
     isValid = isValid,
   )
+}
+
+fun normalizeYoutubeChannelId(raw: String): String {
+  val trimmed = raw.trim()
+  if (trimmed.isBlank()) return ""
+  val channelSegment =
+    if ("youtube.com/channel/" in trimmed.lowercase(Locale.ROOT)) {
+      trimmed.substringAfter("/channel/").substringBefore("/").substringBefore("?").trim()
+    } else {
+      trimmed
+    }
+  return channelSegment
+}
+
+fun isValidYoutubeChannelId(channelId: String): Boolean {
+  val clean = normalizeYoutubeChannelId(channelId)
+  return clean.isBlank() || YOUTUBE_CHANNEL_ID_REGEX.matches(clean)
+}
+
+fun extractChannelIdFromYoutubeHtml(html: String): String? {
+  if (html.isBlank()) return null
+  val patterns =
+    listOf(
+      Regex(""""channelId"\s*:\s*"(UC[A-Za-z0-9_-]{10,40})""""),
+      Regex(""""externalId"\s*:\s*"(UC[A-Za-z0-9_-]{10,40})""""),
+      Regex("""youtube\.com/channel/(UC[A-Za-z0-9_-]{10,40})"""),
+      Regex("""<meta[^>]+itemprop\s*=\s*"identifier"[^>]+content\s*=\s*"(UC[A-Za-z0-9_-]{10,40})""""),
+    )
+  for (regex in patterns) {
+    val found = regex.find(html)?.groupValues?.getOrNull(1)?.trim()
+    if (!found.isNullOrBlank() && YOUTUBE_CHANNEL_ID_REGEX.matches(found)) {
+      return found
+    }
+  }
+  return null
 }
 
 fun extractSeriesOptions(sermons: List<SermonItem>): List<String> =
@@ -307,3 +412,148 @@ fun filterArchivedSermons(
     .sortedByDescending { it.fechaMillis }
     .toList()
 }
+
+fun mergeVideotecaSermons(
+  cloudSermons: List<SermonItem>,
+  youtubeRssSermons: List<SermonItem>,
+): List<SermonItem> {
+  if (youtubeRssSermons.isEmpty()) return cloudSermons.sortedByDescending { it.fechaMillis }
+  val seenKeys = HashSet<String>(cloudSermons.size + youtubeRssSermons.size)
+  val merged = ArrayList<SermonItem>(cloudSermons.size + youtubeRssSermons.size)
+
+  cloudSermons.forEach { sermon ->
+    val key = extraerIdYoutube(sermon.urlOriginal) ?: sermon.urlOriginal.trim().lowercase(Locale.ROOT)
+    if (key.isNotBlank()) seenKeys.add(key)
+    merged.add(sermon)
+  }
+
+  youtubeRssSermons.forEach { rss ->
+    val key = extraerIdYoutube(rss.urlOriginal) ?: rss.urlOriginal.trim().lowercase(Locale.ROOT)
+    if (key.isBlank() || key !in seenKeys) {
+      if (key.isNotBlank()) seenKeys.add(key)
+      merged.add(rss)
+    }
+  }
+
+  return merged.sortedByDescending { it.fechaMillis }
+}
+
+object YouTubeRssParser {
+  fun parseFeedXml(xml: String): List<SermonItem> {
+    if (xml.isBlank()) return emptyList()
+    return runCatching {
+      val factory =
+        DocumentBuilderFactory.newInstance().apply {
+          isNamespaceAware = true
+        }
+      val doc = factory.newDocumentBuilder().parse(ByteArrayInputStream(xml.toByteArray(Charsets.UTF_8)))
+      doc.documentElement.normalize()
+
+      val feedTitle = firstDirectChildText(doc.documentElement, "title")
+      val entryNodes = doc.documentElement.getElementsByTagName("entry")
+      val items = ArrayList<SermonItem>(entryNodes.length)
+
+      for (i in 0 until entryNodes.length) {
+        val entry = entryNodes.item(i) as? Element ?: continue
+        val videoId =
+          firstDescendantTextByLocalName(entry, "videoId")
+            .ifBlank {
+              firstDirectChildText(entry, "id").substringAfterLast(":")
+            }
+            .trim()
+        val titulo = firstDirectChildText(entry, "title").trim()
+        if (videoId.isBlank() || titulo.isBlank()) continue
+
+        val authorEl = firstDirectChildElement(entry, "author")
+        val authorName =
+          (authorEl?.let { firstDirectChildText(it, "name") }.orEmpty())
+            .ifBlank { feedTitle }
+            .ifBlank { "Lazos de amor" }
+            .trim()
+
+        val publishedRaw = firstDirectChildText(entry, "published").trim()
+        val fechaMillis = parseIsoDateMillis(publishedRaw)
+        val linkUrl =
+          findAlternateLink(entry).ifBlank { "https://www.youtube.com/watch?v=$videoId" }
+        val description =
+          firstDescendantTextByLocalName(entry, "description")
+            .trim()
+            .take(500)
+
+        items.add(
+          SermonItem(
+            id = "yt_rss_$videoId",
+            titulo = titulo,
+            predicador = authorName,
+            serie = "Canal YouTube",
+            fechaMillis = fechaMillis,
+            plataforma = "youtube",
+            urlOriginal = linkUrl,
+            urlEmbed = "https://www.youtube-nocookie.com/embed/$videoId?autoplay=1&rel=0",
+            esEnVivo = false,
+            notas = description,
+            authorId = "youtube_rss",
+            thumbnailUrl = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg",
+          )
+        )
+      }
+
+      items.sortedByDescending { it.fechaMillis }
+    }.getOrDefault(emptyList())
+  }
+
+  private fun firstDirectChildElement(parent: Element, localName: String): Element? {
+    val children = parent.childNodes
+    for (i in 0 until children.length) {
+      val el = children.item(i) as? Element ?: continue
+      if ((el.localName ?: el.tagName) == localName) return el
+    }
+    return null
+  }
+
+  private fun firstDirectChildText(parent: Element, localName: String): String =
+    firstDirectChildElement(parent, localName)?.textContent.orEmpty()
+
+  private fun firstDescendantTextByLocalName(parent: Element, localName: String): String {
+    val byNs = parent.getElementsByTagNameNS("*", localName)
+    if (byNs.length > 0) return byNs.item(0)?.textContent.orEmpty()
+    val byTag = parent.getElementsByTagName(localName)
+    if (byTag.length > 0) return byTag.item(0)?.textContent.orEmpty()
+    return ""
+  }
+
+  private fun findAlternateLink(entry: Element): String {
+    val links = entry.getElementsByTagName("link")
+    for (i in 0 until links.length) {
+      val el = links.item(i) as? Element ?: continue
+      val rel = el.getAttribute("rel")
+      val href = el.getAttribute("href").trim()
+      if ((rel.isBlank() || rel == "alternate") && href.isNotBlank()) {
+        return href
+      }
+    }
+    return ""
+  }
+
+  private fun parseIsoDateMillis(raw: String): Long {
+    if (raw.isBlank()) return System.currentTimeMillis()
+    val patterns =
+      listOf(
+        "yyyy-MM-dd'T'HH:mm:ssXXX",
+        "yyyy-MM-dd'T'HH:mm:ss.SSSXXX",
+        "yyyy-MM-dd'T'HH:mm:ss'Z'",
+        "yyyy-MM-dd'T'HH:mm:ss",
+      )
+    for (pattern in patterns) {
+      val parsed =
+        runCatching {
+          SimpleDateFormat(pattern, Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+          }.parse(raw)?.time
+        }.getOrNull()
+      if (parsed != null && parsed > 0L) return parsed
+    }
+    return System.currentTimeMillis()
+  }
+}
+

@@ -4,11 +4,15 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
@@ -19,6 +23,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
@@ -58,6 +63,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.model.OfrendasConfig
 import com.example.model.SermonItem
+import com.example.model.extraerIdYoutube
 
 @Composable
 fun OfrendasDialog(
@@ -439,6 +445,7 @@ fun PrayerRequestDialog(
   )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SermonDetailDialog(
   sermon: SermonItem,
@@ -447,6 +454,36 @@ fun SermonDetailDialog(
   onOpenPrayerRequest: () -> Unit,
 ) {
   val context = LocalContext.current
+  val externalUrl = sermon.urlOriginal.ifBlank { sermon.resolvedEmbedUrl }
+  val shareWhatsAppAction: () -> Unit = {
+    val shareText = buildString {
+      appendLine("🙏 *${sermon.titulo}*")
+      appendLine("Predicador: ${sermon.predicador}")
+      appendLine("Fecha: ${sermon.formattedDate}")
+      if (sermon.serie.isNotBlank()) appendLine("Serie: ${sermon.serie}")
+      if (externalUrl.isNotBlank()) {
+        appendLine()
+        appendLine(externalUrl)
+      }
+      append("Iglesia Cristiana Casa de Paz • Lazos de amor")
+    }
+    val whatsappIntent =
+      Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        setPackage("com.whatsapp")
+        putExtra(Intent.EXTRA_TEXT, shareText)
+      }
+    runCatching { context.startActivity(whatsappIntent) }
+      .onFailure {
+        val fallbackIntent =
+          Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, sermon.titulo)
+            putExtra(Intent.EXTRA_TEXT, shareText)
+          }
+        context.startActivity(Intent.createChooser(fallbackIntent, "Compartir prédica por WhatsApp"))
+      }
+  }
 
   Dialog(
     onDismissRequest = onDismiss,
@@ -480,7 +517,7 @@ fun SermonDetailDialog(
               val shareText = buildString {
                 appendLine("${sermon.titulo} — ${sermon.predicador}")
                 if (sermon.serie.isNotBlank()) appendLine("Serie: ${sermon.serie}")
-                appendLine(sermon.urlOriginal)
+                appendLine(externalUrl)
               }
               val intent =
                 Intent(Intent.ACTION_SEND).apply {
@@ -502,8 +539,9 @@ fun SermonDetailDialog(
         Spacer(modifier = Modifier.height(10.dp))
 
         VideoPlayerEmbed(
-          urlEmbed = sermon.resolvedEmbedUrl,
+          urlEmbed = sermon.integratedEmbedUrl(autoplay = true),
           urlOriginal = sermon.urlOriginal,
+          showExternalLink = false,
         )
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -520,6 +558,70 @@ fun SermonDetailDialog(
           color = MaterialTheme.colorScheme.primary,
           fontWeight = FontWeight.SemiBold,
         )
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        FlowRow(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          OutlinedButton(
+            onClick = shareWhatsAppAction,
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+            modifier =
+              Modifier.defaultMinSize(minHeight = 48.dp)
+                .testTag("sermon_share_whatsapp_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Filled.Share,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.primary,
+              modifier = Modifier.size(16.dp),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+              text = "Compartir por WhatsApp",
+              style = MaterialTheme.typography.labelLarge,
+              color = MaterialTheme.colorScheme.primary,
+              fontWeight = FontWeight.SemiBold,
+            )
+          }
+
+          if (externalUrl.isNotBlank()) {
+            val externalLabel =
+              when {
+                extraerIdYoutube(externalUrl) != null -> "Abrir en YouTube"
+                "facebook.com" in externalUrl.lowercase() || "fb.watch" in externalUrl.lowercase() ->
+                  "Abrir en Facebook"
+                else -> "Abrir en app externa"
+              }
+            TextButton(
+              onClick = {
+                runCatching {
+                  context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(externalUrl)))
+                }
+              },
+              modifier =
+                Modifier.defaultMinSize(minHeight = 48.dp)
+                  .testTag("sermon_open_youtube_external_button"),
+            ) {
+              Icon(
+                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(15.dp),
+              )
+              Spacer(modifier = Modifier.width(5.dp))
+              Text(
+                text = externalLabel,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
+        }
 
         Spacer(modifier = Modifier.height(12.dp))
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

@@ -623,6 +623,7 @@ fun CasaDePazApp(
               onSelectFilter = viewModel::selectScheduleFilter,
               onToggleExpand = viewModel::toggleScheduleExpanded,
               onGoogleAuthSuccess = viewModel::refreshAuthState,
+              onSyncYoutube = { viewModel.syncYoutubeChannelSermons(manual = true) },
               onSubmitPrayerRequest = viewModel::submitPrayerRequest,
               onShowMessage = { message ->
                 coroutineScope.launch { snackbarHostState.showSnackbar(message) }
@@ -719,6 +720,7 @@ fun CasaDePazApp(
               onSelectFilter = viewModel::selectScheduleFilter,
               onToggleExpand = viewModel::toggleScheduleExpanded,
               onGoogleAuthSuccess = viewModel::refreshAuthState,
+              onSyncYoutube = { viewModel.syncYoutubeChannelSermons(manual = true) },
               onSubmitPrayerRequest = viewModel::submitPrayerRequest,
               onShowMessage = { message ->
                 coroutineScope.launch { snackbarHostState.showSnackbar(message) }
@@ -815,6 +817,7 @@ private fun CasaDePazScreenSwitch(
   onSelectFilter: (ScheduleFilter) -> Unit,
   onToggleExpand: (String) -> Unit,
   onGoogleAuthSuccess: () -> Unit,
+  onSyncYoutube: () -> Unit,
   onSubmitPrayerRequest: (String, String, String, (Boolean, String) -> Unit) -> Unit,
   onShowMessage: (String) -> Unit,
 ) {
@@ -877,15 +880,18 @@ private fun CasaDePazScreenSwitch(
           selectedFilter = uiState.selectedFilter,
           expandedScheduleId = uiState.expandedScheduleId,
           todayDayOfWeek = uiState.todayDayOfWeek,
-          sermons = uiState.sermons,
+          sermons = uiState.videotecaSermons,
           ofrendasConfig = uiState.ofrendasConfig,
           isSignedInWithGoogle = uiState.isSignedInWithGoogle,
           isSermonsSyncActive = uiState.isSermonsSyncActive,
           sermonsSyncError = uiState.sermonsSyncError,
+          isSyncingYoutube = uiState.isSyncingYoutubeRss,
+          youtubeSyncStatus = uiState.youtubeSyncFeedback,
           isSubmittingPrayer = uiState.isSubmittingPrayer,
           isAdminAuthenticated = uiState.adminSession.isAdminAuthenticated,
           eventsCount = uiState.events.size,
           hasUnreadPastorReply = uiState.hasUnreadPastorReply,
+          onSyncYoutube = onSyncYoutube,
           onOpenEvents = onOpenEvents,
           onOpenPastoralChat = onOpenPastoralChat,
           onSelectFilter = onSelectFilter,

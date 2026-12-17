@@ -43,6 +43,8 @@ import com.example.model.ScheduleFilter
 import com.example.model.ScheduleItem
 import com.example.model.SermonItem
 import com.example.model.filterActivePresence
+import com.example.model.mergeVideotecaSermons
+import com.example.model.normalizeYoutubeChannelId
 import com.example.model.resolvePresenceDisplayName
 import com.example.notifications.EventNotificationManager
 import com.example.notifications.FirestoreSyncScheduler
@@ -78,6 +80,9 @@ data class ChurchUiState(
   val cloudSyncError: String? = null,
   val isPublishingComunicado: Boolean = false,
   val sermons: List<SermonItem> = emptyList(),
+  val youtubeRssSermons: List<SermonItem> = emptyList(),
+  val isSyncingYoutubeRss: Boolean = false,
+  val youtubeSyncFeedback: String? = null,
   val ofrendasConfig: OfrendasConfig = OfrendasConfig(),
   val isSermonsSyncActive: Boolean = false,
   val sermonsSyncError: String? = null,
@@ -131,6 +136,9 @@ data class ChurchUiState(
 ) {
   val onlineUsersCount: Int
     get() = onlineUsers.size
+
+  val videotecaSermons: List<SermonItem>
+    get() = mergeVideotecaSermons(cloudSermons = sermons, youtubeRssSermons = youtubeRssSermons)
 
   val unreadAdminChatsCount: Int
     get() = adminChatThreads.count { it.noLeidoAdmin && !it.archivado }
@@ -249,6 +257,7 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
 
   init {
     EventNotificationManager.ensureChannel(application.applicationContext)
+    FirestoreSyncScheduler.schedulePeriodicSync(application.applicationContext)
     viewModelScope.launch {
       presenceRepository.getOrCreateDeviceId()
     }
@@ -344,6 +353,18 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
               }
             }
           }
+        }
+
+        launch {
+          sermonRepository.observeLocalYoutubeRssSermons().collect { rssItems ->
+            _uiState.update { it.copy(youtubeRssSermons = rssItems) }
+          }
+        }
+
+        launch {
+          val adminConfig = sermonRepository.fetchAdminConfig()
+          _uiState.update { it.copy(adminConfig = adminConfig) }
+          syncYoutubeChannelSermons(manual = false)
         }
 
         launch {
@@ -1509,6 +1530,54 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
     )
   }
 
+  fun syncYoutubeChannelSermons(manual: Boolean = false) {
+    if (_uiState.value.isSyncingYoutubeRss) return
+    viewModelScope.launch {
+      _uiState.update {
+        it.copy(
+          isSyncingYoutubeRss = true,
+          youtubeSyncFeedback = if (manual) "Sincronizando videos de @milatoluca..." else null,
+        )
+      }
+      val currentConfig = _uiState.value.adminConfig
+      val result =
+        sermonRepository.syncOfficialYoutubeChannel(
+          overrideChannelId = currentConfig.youtubeChannelId,
+          existingCloudSermons = _uiState.value.sermons,
+        )
+      result.fold(
+        onSuccess = { items ->
+          _uiState.update { state ->
+            state.copy(
+              isSyncingYoutubeRss = false,
+              youtubeRssSermons =
+                if (items.isNotEmpty()) items else state.youtubeRssSermons,
+              youtubeSyncFeedback =
+                if (manual) {
+                  "YouTube sincronizado (${items.size} videos de @milatoluca)"
+                } else {
+                  null
+                },
+            )
+          }
+        },
+        onFailure = { err ->
+          _uiState.update { state ->
+            state.copy(
+              isSyncingYoutubeRss = false,
+              youtubeSyncFeedback =
+                if (manual) {
+                  err.localizedMessage ?: "No se pudo sincronizar con YouTube."
+                } else {
+                  null
+                },
+            )
+          }
+        },
+      )
+    }
+  }
+
   fun createSermon(
     titulo: String,
     predicador: String,
@@ -1516,6 +1585,7 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
     urlOriginal: String,
     notas: String,
     esEnVivo: Boolean,
+    fechaMillis: Long = System.currentTimeMillis(),
     onResult: (Boolean, String) -> Unit,
   ) {
     if (_uiState.value.isMutatingSermon) return
@@ -1529,6 +1599,7 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
           urlOriginal = urlOriginal,
           notas = notas,
           esEnVivo = esEnVivo,
+          fechaMillis = fechaMillis,
         )
       result.fold(
         onSuccess = { (created, projectId) ->
@@ -1645,10 +1716,17 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
   fun saveAdminAccessConfig(
     pinMaestro: String,
     correosAutorizados: List<String>,
+    youtubeChannelId: String = "",
     onResult: (Boolean, String) -> Unit,
   ) {
     viewModelScope.launch {
-      val result = sermonRepository.saveAdminConfig(pinMaestro, correosAutorizados)
+      val cleanChannelId = normalizeYoutubeChannelId(youtubeChannelId)
+      val result =
+        sermonRepository.saveAdminConfig(
+          pinMaestro = pinMaestro,
+          correosAutorizados = correosAutorizados,
+          youtubeChannelId = cleanChannelId,
+        )
       result.fold(
         onSuccess = {
           _uiState.update {
@@ -1657,10 +1735,12 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
                 AdminConfigData(
                   pinMaestro = pinMaestro.trim(),
                   correosAutorizados = correosAutorizados,
+                  youtubeChannelId = cleanChannelId,
                 )
             )
           }
-          onResult(true, "Configuración de acceso pastoral guardada.")
+          syncYoutubeChannelSermons(manual = false)
+          onResult(true, "Configuración de acceso pastoral y YouTube guardada.")
         },
         onFailure = { err ->
           onResult(false, mapFirestoreWriteError(err, "No se pudo guardar la configuración pastoral."))

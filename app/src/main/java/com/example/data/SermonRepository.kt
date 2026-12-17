@@ -16,16 +16,29 @@ import com.example.model.PrayerRequestFirestoreDto
 import com.example.model.PrayerRequestItem
 import com.example.model.SermonFirestoreDto
 import com.example.model.SermonItem
+import com.example.model.YouTubeRssParser
 import com.example.model.buildEmbeddedVideoInfo
+import com.example.model.extractChannelIdFromYoutubeHtml
+import com.example.model.extraerIdYoutube
+import com.example.model.isValidYoutubeChannelId
+import com.example.model.normalizeYoutubeChannelId
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.SetOptions
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.Date
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -34,10 +47,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 
 private val Context.sermonesDataStore: DataStore<Preferences> by
   preferencesDataStore(name = "sermones_cache_store")
@@ -60,6 +72,8 @@ class SermonRepository(
   private val keyAdminEmail = stringPreferencesKey("admin_session_email")
   private val keyAdminMethod = stringPreferencesKey("admin_session_method")
   private val keyCachedMasterPin = stringPreferencesKey("admin_cached_pin_6d")
+  private val keyYoutubeChannelId = stringPreferencesKey("admin_youtube_channel_id")
+  private val keyYoutubeRssSermonsCache = stringPreferencesKey("youtube_rss_sermons_json")
   private val keyNotifiedSermonIds = stringSetPreferencesKey("notified_sermon_ids")
   private val keySermonsBaselineSeeded = booleanPreferencesKey("sermons_notif_baseline_seeded")
   private val keyNotifiedPrayerIds = stringSetPreferencesKey("notified_prayer_ids")
@@ -68,6 +82,11 @@ class SermonRepository(
   fun observeLocalSermons(): Flow<List<SermonItem>> =
     appContext.sermonesDataStore.data.map { prefs ->
       prefs[keySermonsCache]?.let(::decodeSermons) ?: emptyList()
+    }
+
+  fun observeLocalYoutubeRssSermons(): Flow<List<SermonItem>> =
+    appContext.sermonesDataStore.data.map { prefs ->
+      prefs[keyYoutubeRssSermonsCache]?.let(::decodeSermons) ?: emptyList()
     }
 
   fun observeOfrendasConfig(): Flow<OfrendasConfig> =
@@ -236,31 +255,50 @@ class SermonRepository(
   }
 
   suspend fun fetchAdminConfig(): AdminConfigData {
+    val prefs = runCatching { appContext.sermonesDataStore.data.first() }.getOrNull()
+    val cachedPin =
+      prefs?.get(keyCachedMasterPin)?.takeIf { it.matches(Regex("^[0-9]{6}$")) }
+        ?: AdminConfigFirestoreDto.DEFAULT_MASTER_PIN_6_DIGITS
+    val cachedYoutubeChannelId = prefs?.get(keyYoutubeChannelId).orEmpty()
+
     val firestore = db ?: ComunicadoRepository.resolveFirestore(appContext)
-    val firebaseAuth = auth ?: ComunicadoRepository.resolveAuth(appContext)
-    val currentUid = firebaseAuth?.currentUser?.uid
-    if (firestore != null && !currentUid.isNullOrBlank()) {
+    if (firestore != null && !ComunicadoRepository.isPlaceholderFirebaseConfig(appContext)) {
       val cloud =
         runCatching {
           val snap = firestore.collection(COLLECTION_CONFIGURACION).document(DOC_ADMIN_CONFIG).get().await()
           val dto = snap.toObject(AdminConfigFirestoreDto::class.java)
           if (dto != null) {
+            val cleanPin =
+              dto.pinMaestro.takeIf { it.matches(Regex("^[0-9]{6}$")) } ?: cachedPin
+            val cleanChannelId = normalizeYoutubeChannelId(dto.youtubeChannelId)
+            appContext.sermonesDataStore.edit {
+              it[keyCachedMasterPin] = cleanPin
+              it[keyYoutubeChannelId] = cleanChannelId
+            }
             AdminConfigData(
-              pinMaestro =
-                dto.pinMaestro.takeIf { it.matches(Regex("^[0-9]{6}$")) }
-                  ?: AdminConfigFirestoreDto.DEFAULT_MASTER_PIN_6_DIGITS,
+              pinMaestro = cleanPin,
               correosAutorizados =
                 dto.correosAutorizados.ifEmpty { AdminConfigFirestoreDto.DEFAULT_ADMIN_EMAILS },
+              youtubeChannelId = cleanChannelId,
             )
           } else null
         }.getOrNull()
       if (cloud != null) return cloud
     }
-    return AdminConfigData()
+    return AdminConfigData(
+      pinMaestro = cachedPin,
+      correosAutorizados = AdminConfigFirestoreDto.DEFAULT_ADMIN_EMAILS,
+      youtubeChannelId = cachedYoutubeChannelId,
+    )
   }
 
-  suspend fun saveAdminConfig(pinMaestro: String, correosAutorizados: List<String>): Result<Unit> {
+  suspend fun saveAdminConfig(
+    pinMaestro: String,
+    correosAutorizados: List<String>,
+    youtubeChannelId: String = "",
+  ): Result<Unit> {
     val cleanPin = pinMaestro.trim()
+    val cleanChannelId = normalizeYoutubeChannelId(youtubeChannelId)
     val cleanEmails =
       correosAutorizados
         .map { it.trim().lowercase(Locale.ROOT) }
@@ -271,22 +309,35 @@ class SermonRepository(
       require(cleanPin.matches(Regex("^[0-9]{6}$"))) {
         "El PIN maestro debe tener exactamente 6 dígitos numéricos."
       }
-      appContext.sermonesDataStore.edit { it[keyCachedMasterPin] = cleanPin }
+      require(isValidYoutubeChannelId(cleanChannelId)) {
+        "El ID del canal de YouTube debe comenzar con UC (ej. UCxxxx...) o quedar vacío."
+      }
+      appContext.sermonesDataStore.edit {
+        it[keyCachedMasterPin] = cleanPin
+        it[keyYoutubeChannelId] = cleanChannelId
+      }
       val firestore = db ?: ComunicadoRepository.resolveFirestore(appContext)
-      val firebaseAuth = auth ?: ComunicadoRepository.resolveAuth(appContext)
-      val uid = firebaseAuth?.currentUser?.uid
-      if (firestore != null && !uid.isNullOrBlank()) {
-        firestore
-          .collection(COLLECTION_CONFIGURACION)
-          .document(DOC_ADMIN_CONFIG)
-          .set(
-            mapOf(
-              "pinMaestro" to cleanPin,
-              "correosAutorizados" to cleanEmails,
-              "updatedAt" to FieldValue.serverTimestamp(),
-            )
+      if (firestore != null && !ComunicadoRepository.isPlaceholderFirebaseConfig(appContext)) {
+        runCatching { firestore.enableNetwork() }
+        val payload =
+          mapOf(
+            "pinMaestro" to cleanPin,
+            "correosAutorizados" to cleanEmails,
+            "youtubeChannelId" to cleanChannelId,
+            "updatedAt" to FieldValue.serverTimestamp(),
           )
-          .await()
+        suspendCancellableCoroutine { cont ->
+          firestore
+            .collection(COLLECTION_CONFIGURACION)
+            .document(DOC_ADMIN_CONFIG)
+            .set(payload, SetOptions.merge())
+            .addOnSuccessListener {
+              if (cont.isActive) cont.resume(Unit)
+            }
+            .addOnFailureListener { err ->
+              if (cont.isActive) cont.resumeWithException(err)
+            }
+        }
       }
       Result.success(Unit)
     } catch (e: CancellationException) {
@@ -294,6 +345,159 @@ class SermonRepository(
     } catch (e: Exception) {
       handleFirestoreError(e, OperationType.WRITE, "$COLLECTION_CONFIGURACION/$DOC_ADMIN_CONFIG")
       Result.failure(e)
+    }
+  }
+
+  suspend fun syncOfficialYoutubeChannel(
+    overrideChannelId: String = "",
+    existingCloudSermons: List<SermonItem> = emptyList(),
+  ): Result<List<SermonItem>> {
+    return try {
+      val channelId = resolveOrFetchYoutubeChannelId(overrideChannelId)
+      if (!isValidYoutubeChannelId(channelId) || channelId.isBlank()) {
+        return Result.failure(
+          IllegalStateException("No se pudo obtener el ID del canal de YouTube (@milatoluca).")
+        )
+      }
+
+      val xmlText =
+        withContext(Dispatchers.IO) {
+          fetchUrlText("https://www.youtube.com/feeds/videos.xml?channel_id=$channelId")
+        }
+      val parsed = YouTubeRssParser.parseFeedXml(xmlText)
+      if (parsed.isNotEmpty()) {
+        appContext.sermonesDataStore.edit { prefs ->
+          prefs[keyYoutubeRssSermonsCache] = encodeSermons(parsed)
+        }
+        syncYoutubeSermonsToFirestore(parsed, existingCloudSermons)
+      }
+      Result.success(parsed)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      Result.failure(e)
+    }
+  }
+
+  private suspend fun resolveOrFetchYoutubeChannelId(overrideChannelId: String): String {
+    val cleanOverride = normalizeYoutubeChannelId(overrideChannelId)
+    if (cleanOverride.isNotBlank() && isValidYoutubeChannelId(cleanOverride)) {
+      appContext.sermonesDataStore.edit { prefs ->
+        prefs[keyYoutubeChannelId] = cleanOverride
+      }
+      return cleanOverride
+    }
+
+    val cached =
+      runCatching { appContext.sermonesDataStore.data.first()[keyYoutubeChannelId].orEmpty() }
+        .getOrDefault("")
+    if (cached.isNotBlank() && isValidYoutubeChannelId(cached)) {
+      return cached
+    }
+
+    val html = withContext(Dispatchers.IO) { fetchUrlText(OFFICIAL_YOUTUBE_HANDLE_URL) }
+    val discovered =
+      extractChannelIdFromYoutubeHtml(html)
+        ?: error("No se encontró el channelId UC... en $OFFICIAL_YOUTUBE_HANDLE_URL.")
+    appContext.sermonesDataStore.edit { prefs ->
+      prefs[keyYoutubeChannelId] = discovered
+    }
+    return discovered
+  }
+
+  private fun fetchUrlText(urlString: String): String {
+    val endpoint = URL(urlString)
+    val conn =
+      (endpoint.openConnection() as HttpURLConnection).apply {
+        requestMethod = "GET"
+        instanceFollowRedirects = true
+        connectTimeout = 12_000
+        readTimeout = 12_000
+        setRequestProperty(
+          "User-Agent",
+          "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Mobile Safari/537.36",
+        )
+        setRequestProperty("Accept-Language", "es-MX,es;q=0.9,en;q=0.8")
+      }
+    return try {
+      val code = conn.responseCode
+      if (code !in 200..299) {
+        error("No se pudo conectar con YouTube (HTTP $code).")
+      }
+      conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+    } finally {
+      conn.disconnect()
+    }
+  }
+
+  private suspend fun syncYoutubeSermonsToFirestore(
+    rssItems: List<SermonItem>,
+    existingCloudSermons: List<SermonItem>,
+  ) {
+    if (rssItems.isEmpty() || ComunicadoRepository.isPlaceholderFirebaseConfig(appContext)) return
+    val firestore = db ?: ComunicadoRepository.resolveFirestore(appContext) ?: return
+    val firebaseAuth = auth ?: ComunicadoRepository.resolveAuth(appContext)
+    val uid = firebaseAuth?.currentUser?.uid ?: "youtube_rss"
+
+    val existingVideoIds =
+      existingCloudSermons
+        .flatMap { sermon ->
+          listOfNotNull(
+            sermon.id.takeIf { it.isNotBlank() },
+            extraerIdYoutube(sermon.urlOriginal),
+            extraerIdYoutube(sermon.urlEmbed),
+          )
+        }
+        .toHashSet()
+
+    val nowMillis = System.currentTimeMillis()
+    runCatching { firestore.enableNetwork() }
+
+    for (item in rssItems) {
+      val videoId = extraerIdYoutube(item.urlOriginal)?.trim().orEmpty()
+      if (videoId.isBlank() || videoId in existingVideoIds) continue
+
+      val alreadyExistsInServer =
+        runCatching {
+          firestore.collection(COLLECTION_PREDICAS).document(videoId).get().await().exists()
+        }.getOrNull()
+      if (alreadyExistsInServer == true) continue
+
+      val fechaValue = Timestamp(Date(minOf(item.fechaMillis, nowMillis)))
+      val payload =
+        hashMapOf<String, Any>(
+          "titulo" to item.titulo.take(MAX_TITLE_LENGTH),
+          "predicador" to item.predicador.ifBlank { "Lazos de amor" }.take(MAX_PREACHER_LENGTH),
+          "serie" to item.serie.take(MAX_SERIES_LENGTH),
+          "fecha" to fechaValue,
+          "plataforma" to "youtube",
+          "url_original" to item.urlOriginal.take(MAX_URL_LENGTH),
+          "url_embed" to item.urlEmbed.take(MAX_URL_LENGTH),
+          "es_en_vivo" to false,
+          "notas" to item.notas.take(MAX_NOTES_LENGTH),
+          "authorId" to uid,
+          "updatedAt" to FieldValue.serverTimestamp(),
+        )
+
+      val writeResult =
+        runCatching {
+          suspendCancellableCoroutine<Unit> { cont ->
+            firestore
+              .collection(COLLECTION_PREDICAS)
+              .document(videoId)
+              .set(payload, SetOptions.merge())
+              .addOnSuccessListener { if (cont.isActive) cont.resume(Unit) }
+              .addOnFailureListener { err -> if (cont.isActive) cont.resumeWithException(err) }
+          }
+        }
+      // Si un congregante sin sesión admin recibe PERMISSION_DENIED, conservamos los videos en DataStore sin bloquear la pantalla.
+      if (writeResult.isFailure) {
+        val err = writeResult.exceptionOrNull()
+        val isPermDenied =
+          err is com.google.firebase.firestore.FirebaseFirestoreException &&
+            err.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED
+        if (isPermDenied) break
+      }
     }
   }
 
@@ -489,12 +693,15 @@ class SermonRepository(
     urlOriginal: String,
     notas: String,
     esEnVivo: Boolean,
+    fechaMillis: Long = System.currentTimeMillis(),
   ): Result<Pair<SermonItem, String>> {
     val cleanTitle = titulo.trim()
     val cleanPreacher = predicador.trim()
     val cleanSeries = serie.trim()
     val cleanNotes = notas.trim()
     val embedInfo = buildEmbeddedVideoInfo(urlOriginal)
+    val nowMillis = System.currentTimeMillis()
+    val resolvedFechaMillis = if (fechaMillis > 0L) fechaMillis else nowMillis
 
     return try {
       require(cleanTitle.isNotEmpty() && cleanTitle.length <= MAX_TITLE_LENGTH) {
@@ -507,7 +714,7 @@ class SermonRepository(
         "La serie no puede exceder $MAX_SERIES_LENGTH caracteres."
       }
       require(embedInfo.isValid && embedInfo.urlOriginal.length <= MAX_URL_LENGTH) {
-        "Ingresa una URL válida de YouTube o Facebook Live."
+        "Ingresa un enlace válido de YouTube, Facebook o audio (https://...)."
       }
       require(cleanNotes.length <= MAX_NOTES_LENGTH) {
         "Las notas no pueden exceder $MAX_NOTES_LENGTH caracteres."
@@ -527,12 +734,19 @@ class SermonRepository(
       val firebaseAuth = auth ?: ComunicadoRepository.resolveAuth(appContext)
       val uid = firebaseAuth?.currentUser?.uid ?: "admin_pin"
 
+      val fechaFirestoreValue: Any =
+        if (abs(nowMillis - resolvedFechaMillis) <= 300_000L) {
+          FieldValue.serverTimestamp()
+        } else {
+          Timestamp(Date(minOf(resolvedFechaMillis, nowMillis)))
+        }
+
       val payload =
         mapOf(
           "titulo" to cleanTitle,
           "predicador" to cleanPreacher,
           "serie" to cleanSeries,
-          "fecha" to FieldValue.serverTimestamp(),
+          "fecha" to fechaFirestoreValue,
           "plataforma" to embedInfo.plataforma,
           "url_original" to embedInfo.urlOriginal,
           "url_embed" to embedInfo.urlEmbed,
@@ -562,7 +776,7 @@ class SermonRepository(
           titulo = cleanTitle,
           predicador = cleanPreacher,
           serie = cleanSeries,
-          fechaMillis = System.currentTimeMillis(),
+          fechaMillis = resolvedFechaMillis,
           plataforma = embedInfo.plataforma,
           urlOriginal = embedInfo.urlOriginal,
           urlEmbed = embedInfo.urlEmbed,
@@ -646,7 +860,7 @@ class SermonRepository(
         "La serie no puede exceder $MAX_SERIES_LENGTH caracteres."
       }
       require(embedInfo.isValid && embedInfo.urlOriginal.length <= MAX_URL_LENGTH) {
-        "Ingresa una URL válida de YouTube o Facebook."
+        "Ingresa una URL válida de YouTube, Facebook o audio."
       }
       require(cleanNotes.length <= MAX_NOTES_LENGTH) {
         "Las notas no pueden exceder $MAX_NOTES_LENGTH caracteres."
@@ -897,6 +1111,7 @@ class SermonRepository(
           .put("esEnVivo", item.esEnVivo)
           .put("notas", item.notas)
           .put("authorId", item.authorId)
+          .put("thumbnailUrl", item.thumbnailUrl)
       )
     }
     return array.toString()
@@ -921,6 +1136,7 @@ class SermonRepository(
             esEnVivo = obj.optBoolean("esEnVivo", false),
             notas = obj.optString("notas", ""),
             authorId = obj.optString("authorId", ""),
+            thumbnailUrl = obj.optString("thumbnailUrl", ""),
           )
         )
       }
@@ -955,6 +1171,7 @@ class SermonRepository(
     }.getOrDefault(OfrendasConfig())
 
   companion object {
+    const val OFFICIAL_YOUTUBE_HANDLE_URL = "https://www.youtube.com/@milatoluca"
     const val COLLECTION_PREDICAS = "predicas"
     const val COLLECTION_PETICIONES = "peticiones_oracion"
     const val COLLECTION_CONFIGURACION = "configuracion"

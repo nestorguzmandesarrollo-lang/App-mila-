@@ -289,4 +289,60 @@ class ExampleUnitTest {
     assertEquals("Hace 30 s", com.example.model.formatPresenceElapsed(now - 30_000L, now))
     assertEquals("Hace 1 min", com.example.model.formatPresenceElapsed(now - 75_000L, now))
   }
+
+  @Test
+  fun youtubeRssAndChannelExtraction_parseVideosThumbnailsAndDeduplicate() {
+    val sampleHtml =
+      """<html><head><meta itemprop="identifier" content="UCabcdefghij123456789012"></head><body>{"channelId":"UCabcdefghij123456789012"}</body></html>"""
+    assertEquals(
+      "UCabcdefghij123456789012",
+      com.example.model.extractChannelIdFromYoutubeHtml(sampleHtml),
+    )
+
+    val xml =
+      """
+      <?xml version="1.0" encoding="UTF-8"?>
+      <feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/" xmlns="http://www.w3.org/2005/Atom">
+        <title>Mila Toluca</title>
+        <entry>
+          <id>yt:video:dQw4w9WgXcQ</id>
+          <yt:videoId>dQw4w9WgXcQ</yt:videoId>
+          <title>Culto Dominical — La Gracia de Dios</title>
+          <link rel="alternate" href="https://www.youtube.com/watch?v=dQw4w9WgXcQ"/>
+          <author><name>Lazos de amor</name></author>
+          <published>2026-12-10T16:00:00Z</published>
+          <media:group><media:description>Romanos 8:1</media:description></media:group>
+        </entry>
+      </feed>
+      """.trimIndent()
+
+    val parsed = com.example.model.YouTubeRssParser.parseFeedXml(xml)
+    assertEquals(1, parsed.size)
+    val rssItem = parsed.first()
+    assertEquals("Culto Dominical — La Gracia de Dios", rssItem.titulo)
+    assertEquals("https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg", rssItem.resolvedThumbnailUrl)
+    assertEquals(
+      "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=1&rel=0",
+      rssItem.integratedEmbedUrl(autoplay = true),
+    )
+    assertEquals(
+      "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=0&rel=0",
+      rssItem.integratedEmbedUrl(autoplay = false),
+    )
+
+    val cloudItem =
+      rssItem.copy(
+        id = "dQw4w9WgXcQ",
+        titulo = "Culto Dominical (Editado)",
+        authorId = "pastor_uid",
+      )
+    val merged = com.example.model.mergeVideotecaSermons(listOf(cloudItem), parsed)
+    assertEquals(1, merged.size)
+    assertEquals("Culto Dominical (Editado)", merged.first().titulo)
+
+    val audioInfo =
+      com.example.model.buildEmbeddedVideoInfo("https://cdn.iglesia.org/audio/sermon1.mp3")
+    assertTrue(audioInfo.isValid)
+    assertEquals("audio", audioInfo.plataforma)
+  }
 }
