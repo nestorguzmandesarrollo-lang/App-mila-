@@ -420,11 +420,6 @@ fun EventAdminSection(
       Button(
         onClick = {
           when {
-            !isSignedInWithGoogle -> {
-              val msg = "Conecta tu cuenta Google de administrador arriba."
-              onFeedback(true, msg)
-              Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
-            }
             titulo.isBlank() -> {
               val msg = "Escribe el título del evento."
               onFeedback(true, msg)
@@ -458,7 +453,7 @@ fun EventAdminSection(
                   statusDialogIsError = false
                   statusDialogTitle = "¡Evento publicado!"
                   statusDialogBody =
-                    "\"$savedTitle\" se guardó en Firestore y ya aparece en el calendario de toda la congregación.\n\n$msg"
+                    "\"$savedTitle\" se guardó en Firestore para toda la congregación.\n\n$msg"
                 } else {
                   statusDialogIsError = true
                   statusDialogTitle = "Error al publicar en Firestore"
@@ -687,7 +682,9 @@ fun EventAdminSection(
         statusDialogTitle = null
         statusDialogBody = null
       },
-      containerColor = MaterialTheme.colorScheme.surface,
+      containerColor =
+        if (statusDialogIsError) MaterialTheme.colorScheme.errorContainer
+        else MaterialTheme.colorScheme.surface,
       icon = {
         Icon(
           imageVector =
@@ -703,9 +700,20 @@ fun EventAdminSection(
         Text(
           text = alertTitle,
           fontWeight = FontWeight.Bold,
+          color =
+            if (statusDialogIsError) MaterialTheme.colorScheme.error
+            else MaterialTheme.colorScheme.onSurface,
         )
       },
-      text = { Text(alertBody) },
+      text = {
+        Text(
+          text = alertBody,
+          color =
+            if (statusDialogIsError) MaterialTheme.colorScheme.error
+            else MaterialTheme.colorScheme.onSurfaceVariant,
+          fontWeight = if (statusDialogIsError) FontWeight.SemiBold else FontWeight.Normal,
+        )
+      },
       confirmButton = {
         Button(
           onClick = {
@@ -714,8 +722,12 @@ fun EventAdminSection(
           },
           colors =
             ButtonDefaults.buttonColors(
-              containerColor = MaterialTheme.colorScheme.primary,
-              contentColor = MaterialTheme.colorScheme.onPrimary,
+              containerColor =
+                if (statusDialogIsError) MaterialTheme.colorScheme.error
+                else MaterialTheme.colorScheme.primary,
+              contentColor =
+                if (statusDialogIsError) MaterialTheme.colorScheme.onError
+                else MaterialTheme.colorScheme.onPrimary,
             ),
         ) {
           Text("Aceptar")

@@ -672,8 +672,6 @@ fun AdminPanelScreen(
               val cleanTitle = comunicadoTitle.trim()
               val cleanBody = comunicadoBody.trim()
               when {
-                !isSignedInWithGoogle ->
-                  comunicadoValidationError = "Primero inicia sesión con Google arriba."
                 cleanTitle.isEmpty() ->
                   comunicadoValidationError = "Escribe un título para el comunicado."
                 cleanBody.isEmpty() ->

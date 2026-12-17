@@ -346,6 +346,195 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
           }
         }
 
+        launch {
+          comunicadoRepository
+            .observeCloudComunicado()
+            .map<ComunicadoUi?, ComunicadoSyncEvent> { cloud ->
+              ComunicadoSyncEvent.Synced(cloud)
+            }
+            .catch { error ->
+              val firestoreError = unwrapFirestoreException(error)
+              if (firestoreError == null && error is CancellationException) throw error
+              val rootError = firestoreError ?: error
+              if (!isFirestoreOfflineOrTransientError(rootError)) {
+                emit(
+                  ComunicadoSyncEvent.Error(
+                    rootError.localizedMessage ?: "No se pudo sincronizar con la nube"
+                  )
+                )
+              }
+            }
+            .collect { event ->
+              when (event) {
+                is ComunicadoSyncEvent.Synced -> {
+                  _uiState.update { state ->
+                    state.copy(
+                      comunicado = event.comunicado ?: state.comunicado,
+                      isCloudSyncActive = true,
+                      cloudSyncError = null,
+                    )
+                  }
+                }
+                is ComunicadoSyncEvent.Error -> {
+                  _uiState.update { state ->
+                    state.copy(
+                      isCloudSyncActive = false,
+                      cloudSyncError = event.message,
+                    )
+                  }
+                }
+              }
+            }
+        }
+
+        launch {
+          sermonRepository
+            .observeCloudSermons()
+            .map<List<SermonItem>, SermonsSyncEvent> { items ->
+              SermonsSyncEvent.Synced(items)
+            }
+            .catch { error ->
+              val firestoreError = unwrapFirestoreException(error)
+              if (firestoreError == null && error is CancellationException) throw error
+              val rootError = firestoreError ?: error
+              if (!isFirestoreOfflineOrTransientError(rootError)) {
+                emit(
+                  SermonsSyncEvent.Error(
+                    rootError.localizedMessage ?: "No se pudieron sincronizar las prédicas"
+                  )
+                )
+              }
+            }
+            .collect { event ->
+              when (event) {
+                is SermonsSyncEvent.Synced -> {
+                  _uiState.update { state ->
+                    state.copy(
+                      sermons = event.items,
+                      isSermonsSyncActive = true,
+                      sermonsSyncError = null,
+                    )
+                  }
+                  val newlyAdded = sermonRepository.claimUnnotifiedSermons(event.items)
+                  val app = getApplication<Application>()
+                  newlyAdded.forEach { newSermon ->
+                    EventNotificationManager.notifyNewSermon(app, newSermon)
+                  }
+                }
+                is SermonsSyncEvent.Error -> {
+                  _uiState.update { state ->
+                    state.copy(
+                      isSermonsSyncActive = false,
+                      sermonsSyncError = event.message,
+                    )
+                  }
+                }
+              }
+            }
+        }
+
+        launch {
+          eventRepository
+            .observeCloudEvents()
+            .map<List<ChurchEventItem>, EventsSyncEvent> { items ->
+              EventsSyncEvent.Synced(items)
+            }
+            .catch { error ->
+              val firestoreError = unwrapFirestoreException(error)
+              if (firestoreError == null && error is CancellationException) throw error
+              val rootError = firestoreError ?: error
+              if (!isFirestoreOfflineOrTransientError(rootError)) {
+                emit(
+                  EventsSyncEvent.Error(
+                    rootError.localizedMessage ?: "No se pudieron sincronizar los eventos"
+                  )
+                )
+              }
+            }
+            .collect { event ->
+              when (event) {
+                is EventsSyncEvent.Synced -> {
+                  _uiState.update { state ->
+                    state.copy(
+                      events = event.items,
+                      isEventsSyncActive = true,
+                      eventsSyncError = null,
+                    )
+                  }
+                  val newlyAdded = eventRepository.claimUnnotifiedEvents(event.items)
+                  val app = getApplication<Application>()
+                  val now = System.currentTimeMillis()
+                  newlyAdded.forEach { newEvent ->
+                    if (newEvent.fechaMillis > now - 86_400_000L) {
+                      EventNotificationManager.notifyNewEvent(app, newEvent)
+                    }
+                  }
+                  event.items.forEach { item ->
+                    if (item.fechaMillis > now) {
+                      EventNotificationManager.scheduleRemindersForEvent(app, item, now)
+                    }
+                  }
+                }
+                is EventsSyncEvent.Error -> {
+                  _uiState.update { state ->
+                    state.copy(
+                      isEventsSyncActive = false,
+                      eventsSyncError = event.message,
+                    )
+                  }
+                }
+              }
+            }
+        }
+
+        launch {
+          discipuladoRepository
+            .observeCloudDiscipulados()
+            .map<List<DiscipuladoItem>, DiscipuladosSyncEvent> { items ->
+              DiscipuladosSyncEvent.Synced(items)
+            }
+            .catch { error ->
+              val firestoreError = unwrapFirestoreException(error)
+              if (firestoreError == null && error is CancellationException) throw error
+              val rootError = firestoreError ?: error
+              if (!isFirestoreOfflineOrTransientError(rootError)) {
+                emit(
+                  DiscipuladosSyncEvent.Error(
+                    rootError.localizedMessage
+                      ?: "No se pudieron sincronizar los discipulados"
+                  )
+                )
+              }
+            }
+            .collect { event ->
+              when (event) {
+                is DiscipuladosSyncEvent.Synced -> {
+                  _uiState.update { state ->
+                    state.copy(
+                      discipulados = event.items,
+                      isDiscipuladosSyncActive = true,
+                      discipuladosSyncError = null,
+                    )
+                  }
+                  val newlyAdded =
+                    discipuladoRepository.claimUnnotifiedDiscipulados(event.items)
+                  val app = getApplication<Application>()
+                  newlyAdded.forEach { newItem ->
+                    EventNotificationManager.notifyNewDiscipulado(app, newItem)
+                  }
+                }
+                is DiscipuladosSyncEvent.Error -> {
+                  _uiState.update { state ->
+                    state.copy(
+                      isDiscipuladosSyncActive = false,
+                      discipuladosSyncError = event.message,
+                    )
+                  }
+                }
+              }
+            }
+        }
+
         val firebaseAuth =
           runCatching {
             val app = getApplication<Application>()
@@ -364,19 +553,11 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
                 it.copy(
                   isSignedInWithGoogle = user != null,
                   currentUserEmail = user?.email,
-                  cloudSyncError = null,
-                  sermonsSyncError = null,
-                  eventsSyncError = null,
-                  discipuladosSyncError = null,
                 )
               }
               if (user == null) {
                 _uiState.update {
                   it.copy(
-                    isCloudSyncActive = false,
-                    isSermonsSyncActive = false,
-                    isEventsSyncActive = false,
-                    isDiscipuladosSyncActive = false,
                     congregantChatThread = null,
                     congregantChatMessages = emptyList(),
                     pastoralChatError = null,
@@ -481,195 +662,6 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
                         }
                       }
                   }
-                }
-
-                launch {
-                  comunicadoRepository
-                    .observeCloudComunicado()
-                    .map<ComunicadoUi?, ComunicadoSyncEvent> { cloud ->
-                      ComunicadoSyncEvent.Synced(cloud)
-                    }
-                    .catch { error ->
-                      val firestoreError = unwrapFirestoreException(error)
-                      if (firestoreError == null && error is CancellationException) throw error
-                      val rootError = firestoreError ?: error
-                      if (!isFirestoreOfflineOrTransientError(rootError)) {
-                        emit(
-                          ComunicadoSyncEvent.Error(
-                            rootError.localizedMessage ?: "No se pudo sincronizar con la nube"
-                          )
-                        )
-                      }
-                    }
-                    .collect { event ->
-                      when (event) {
-                        is ComunicadoSyncEvent.Synced -> {
-                          _uiState.update { state ->
-                            state.copy(
-                              comunicado = event.comunicado ?: state.comunicado,
-                              isCloudSyncActive = true,
-                              cloudSyncError = null,
-                            )
-                          }
-                        }
-                        is ComunicadoSyncEvent.Error -> {
-                          _uiState.update { state ->
-                            state.copy(
-                              isCloudSyncActive = false,
-                              cloudSyncError = event.message,
-                            )
-                          }
-                        }
-                      }
-                    }
-                }
-
-                launch {
-                  sermonRepository
-                    .observeCloudSermons()
-                    .map<List<SermonItem>, SermonsSyncEvent> { items ->
-                      SermonsSyncEvent.Synced(items)
-                    }
-                    .catch { error ->
-                      val firestoreError = unwrapFirestoreException(error)
-                      if (firestoreError == null && error is CancellationException) throw error
-                      val rootError = firestoreError ?: error
-                      if (!isFirestoreOfflineOrTransientError(rootError)) {
-                        emit(
-                          SermonsSyncEvent.Error(
-                            rootError.localizedMessage ?: "No se pudieron sincronizar las prédicas"
-                          )
-                        )
-                      }
-                    }
-                    .collect { event ->
-                      when (event) {
-                        is SermonsSyncEvent.Synced -> {
-                          _uiState.update { state ->
-                            state.copy(
-                              sermons = event.items,
-                              isSermonsSyncActive = true,
-                              sermonsSyncError = null,
-                            )
-                          }
-                          val newlyAdded = sermonRepository.claimUnnotifiedSermons(event.items)
-                          val app = getApplication<Application>()
-                          newlyAdded.forEach { newSermon ->
-                            EventNotificationManager.notifyNewSermon(app, newSermon)
-                          }
-                        }
-                        is SermonsSyncEvent.Error -> {
-                          _uiState.update { state ->
-                            state.copy(
-                              isSermonsSyncActive = false,
-                              sermonsSyncError = event.message,
-                            )
-                          }
-                        }
-                      }
-                    }
-                }
-
-                launch {
-                  eventRepository
-                    .observeCloudEvents()
-                    .map<List<ChurchEventItem>, EventsSyncEvent> { items ->
-                      EventsSyncEvent.Synced(items)
-                    }
-                    .catch { error ->
-                      val firestoreError = unwrapFirestoreException(error)
-                      if (firestoreError == null && error is CancellationException) throw error
-                      val rootError = firestoreError ?: error
-                      if (!isFirestoreOfflineOrTransientError(rootError)) {
-                        emit(
-                          EventsSyncEvent.Error(
-                            rootError.localizedMessage ?: "No se pudieron sincronizar los eventos"
-                          )
-                        )
-                      }
-                    }
-                    .collect { event ->
-                      when (event) {
-                        is EventsSyncEvent.Synced -> {
-                          _uiState.update { state ->
-                            state.copy(
-                              events = event.items,
-                              isEventsSyncActive = true,
-                              eventsSyncError = null,
-                            )
-                          }
-                          val newlyAdded = eventRepository.claimUnnotifiedEvents(event.items)
-                          val app = getApplication<Application>()
-                          val now = System.currentTimeMillis()
-                          newlyAdded.forEach { newEvent ->
-                            if (newEvent.fechaMillis > now - 86_400_000L) {
-                              EventNotificationManager.notifyNewEvent(app, newEvent)
-                            }
-                          }
-                          event.items.forEach { item ->
-                            if (item.fechaMillis > now) {
-                              EventNotificationManager.scheduleRemindersForEvent(app, item, now)
-                            }
-                          }
-                        }
-                        is EventsSyncEvent.Error -> {
-                          _uiState.update { state ->
-                            state.copy(
-                              isEventsSyncActive = false,
-                              eventsSyncError = event.message,
-                            )
-                          }
-                        }
-                      }
-                    }
-                }
-
-                launch {
-                  discipuladoRepository
-                    .observeCloudDiscipulados()
-                    .map<List<DiscipuladoItem>, DiscipuladosSyncEvent> { items ->
-                      DiscipuladosSyncEvent.Synced(items)
-                    }
-                    .catch { error ->
-                      val firestoreError = unwrapFirestoreException(error)
-                      if (firestoreError == null && error is CancellationException) throw error
-                      val rootError = firestoreError ?: error
-                      if (!isFirestoreOfflineOrTransientError(rootError)) {
-                        emit(
-                          DiscipuladosSyncEvent.Error(
-                            rootError.localizedMessage
-                              ?: "No se pudieron sincronizar los discipulados"
-                          )
-                        )
-                      }
-                    }
-                    .collect { event ->
-                      when (event) {
-                        is DiscipuladosSyncEvent.Synced -> {
-                          _uiState.update { state ->
-                            state.copy(
-                              discipulados = event.items,
-                              isDiscipuladosSyncActive = true,
-                              discipuladosSyncError = null,
-                            )
-                          }
-                          val newlyAdded =
-                            discipuladoRepository.claimUnnotifiedDiscipulados(event.items)
-                          val app = getApplication<Application>()
-                          newlyAdded.forEach { newItem ->
-                            EventNotificationManager.notifyNewDiscipulado(app, newItem)
-                          }
-                        }
-                        is DiscipuladosSyncEvent.Error -> {
-                          _uiState.update { state ->
-                            state.copy(
-                              isDiscipuladosSyncActive = false,
-                              discipuladosSyncError = event.message,
-                            )
-                          }
-                        }
-                      }
-                    }
                 }
               }
             }
@@ -1206,35 +1198,29 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
       horaTexto = horaTexto,
       lugar = lugar,
       imagenBase64 = imagenBase64,
-      onBackgroundError = { err ->
-        val msg = mapFirestoreWriteError(err, "No se pudo sincronizar el evento.")
-        _uiState.update { it.copy(eventsSyncError = msg) }
-      },
-      onSuccess = { created ->
+      onSuccess = { created, projectId ->
+        val app = getApplication<Application>()
         if (created.id.isNotBlank()) {
-          val app = getApplication<Application>()
           runCatching { EventNotificationManager.scheduleRemindersForEvent(app, created) }
         }
         _uiState.update { state ->
           val merged =
-            if (created.id.isNotBlank()) {
-              (listOf(created) + state.events.filterNot { it.id == created.id })
-                .sortedBy { it.fechaMillis }
-            } else {
-              state.events
-            }
+            (listOf(created) + state.events.filterNot { it.id == created.id })
+              .sortedBy { it.fechaMillis }
           state.copy(events = merged, isMutatingEvent = false, eventsSyncError = null)
         }
-        val detail =
-          created.id.takeIf { it.isNotBlank() }?.let { "ID: $it" }
-            ?: "Sincronizando en segundo plano con la nube."
-        onResult(true, "✅ Guardado en Firebase\n$detail")
+        onResult(
+          true,
+          "✅ Guardado en Firebase\nProyecto: $projectId\nID documento: ${created.id}",
+        )
       },
       onFailure = { err ->
-        _uiState.update { it.copy(isMutatingEvent = false) }
+        val projectId = ComunicadoRepository.resolveActiveProjectId(getApplication())
+        val errorDetail = mapFirestoreWriteError(err, "No se pudo publicar el evento.")
+        _uiState.update { it.copy(isMutatingEvent = false, eventsSyncError = errorDetail) }
         onResult(
           false,
-          "❌ Error Firebase: ${mapFirestoreWriteError(err, "No se pudo publicar el evento.")}",
+          "❌ Error Firebase (Proyecto: $projectId): $errorDetail",
         )
       },
     )
@@ -1245,10 +1231,6 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
     _uiState.update { it.copy(isMutatingEvent = true) }
     eventRepository.deleteEvent(
       eventoId = eventoId,
-      onBackgroundError = { err ->
-        val msg = mapFirestoreWriteError(err, "No se pudo sincronizar la eliminación del evento.")
-        _uiState.update { it.copy(eventsSyncError = msg) }
-      },
       onSuccess = {
         EventNotificationManager.cancelRemindersForEvent(getApplication(), eventoId)
         _uiState.update { state ->
@@ -1257,13 +1239,15 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
             isMutatingEvent = false,
           )
         }
-        onResult(true, "Evento eliminado del calendario.")
+        onResult(true, "Evento eliminado del calendario en Firebase.")
       },
       onFailure = { err ->
+        val projectId = ComunicadoRepository.resolveActiveProjectId(getApplication())
+        val errorDetail = mapFirestoreWriteError(err, "No se pudo eliminar el evento.")
         _uiState.update { it.copy(isMutatingEvent = false) }
         onResult(
           false,
-          "❌ Error Firebase: ${mapFirestoreWriteError(err, "No se pudo eliminar el evento.")}",
+          "❌ Error Firebase (Proyecto: $projectId): $errorDetail",
         )
       },
     )
@@ -1291,35 +1275,31 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
       contenido = contenido,
       preguntas = preguntas,
       versiculos = versiculos,
-      onBackgroundError = { err ->
-        val msg = mapFirestoreWriteError(err, "No se pudo sincronizar el discipulado.")
-        _uiState.update { it.copy(discipuladosSyncError = msg) }
-      },
-      onSuccess = { created ->
+      onSuccess = { created, projectId ->
         _uiState.update { state ->
           val merged =
-            if (created.id.isNotBlank()) {
-              (listOf(created) + state.discipulados.filterNot { it.id == created.id })
-                .sortedByDescending { it.effectiveFechaMillis }
-            } else {
-              state.discipulados
-            }
+            (listOf(created) + state.discipulados.filterNot { it.id == created.id })
+              .sortedByDescending { it.effectiveFechaMillis }
           state.copy(
             discipulados = merged,
             isMutatingDiscipulado = false,
             discipuladosSyncError = null,
           )
         }
-        val detail =
-          created.id.takeIf { it.isNotBlank() }?.let { "ID: $it" }
-            ?: "Sincronizando en segundo plano con la nube."
-        onResult(true, "✅ Guardado en Firebase\n$detail")
+        onResult(
+          true,
+          "✅ Guardado en Firebase\nProyecto: $projectId\nID documento: ${created.id}",
+        )
       },
       onFailure = { err ->
-        _uiState.update { it.copy(isMutatingDiscipulado = false) }
+        val projectId = ComunicadoRepository.resolveActiveProjectId(getApplication())
+        val errorDetail = mapFirestoreWriteError(err, "No se pudo publicar el discipulado.")
+        _uiState.update {
+          it.copy(isMutatingDiscipulado = false, discipuladosSyncError = errorDetail)
+        }
         onResult(
           false,
-          "❌ Error Firebase: ${mapFirestoreWriteError(err, "No se pudo publicar el discipulado.")}",
+          "❌ Error Firebase (Proyecto: $projectId): $errorDetail",
         )
       },
     )
@@ -1349,12 +1329,7 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
       contenido = contenido,
       preguntas = preguntas,
       versiculos = versiculos,
-      onBackgroundError = { err ->
-        val msg =
-          mapFirestoreWriteError(err, "No se pudo sincronizar la actualización del discipulado.")
-        _uiState.update { it.copy(discipuladosSyncError = msg) }
-      },
-      onSuccess = { updated ->
+      onSuccess = { updated, projectId ->
         _uiState.update { state ->
           val merged =
             (listOf(updated) + state.discipulados.filterNot { it.id == updated.id })
@@ -1365,13 +1340,18 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
             discipuladosSyncError = null,
           )
         }
-        onResult(true, "✅ Guardado en Firebase")
+        onResult(
+          true,
+          "✅ Guardado en Firebase\nProyecto: $projectId\nID documento: ${updated.id}",
+        )
       },
       onFailure = { err ->
+        val projectId = ComunicadoRepository.resolveActiveProjectId(getApplication())
+        val errorDetail = mapFirestoreWriteError(err, "No se pudo actualizar el discipulado.")
         _uiState.update { it.copy(isMutatingDiscipulado = false) }
         onResult(
           false,
-          "❌ Error Firebase: ${mapFirestoreWriteError(err, "No se pudo actualizar el discipulado.")}",
+          "❌ Error Firebase (Proyecto: $projectId): $errorDetail",
         )
       },
     )
@@ -1382,11 +1362,6 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
     _uiState.update { it.copy(isMutatingDiscipulado = true) }
     discipuladoRepository.deleteDiscipulado(
       discipuladoId = discipuladoId,
-      onBackgroundError = { err ->
-        val msg =
-          mapFirestoreWriteError(err, "No se pudo sincronizar la eliminación del discipulado.")
-        _uiState.update { it.copy(discipuladosSyncError = msg) }
-      },
       onSuccess = {
         _uiState.update { state ->
           state.copy(
@@ -1397,10 +1372,12 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
         onResult(true, "Discipulado eliminado de Firestore.")
       },
       onFailure = { err ->
+        val projectId = ComunicadoRepository.resolveActiveProjectId(getApplication())
+        val errorDetail = mapFirestoreWriteError(err, "No se pudo eliminar el discipulado.")
         _uiState.update { it.copy(isMutatingDiscipulado = false) }
         onResult(
           false,
-          "❌ Error Firebase: ${mapFirestoreWriteError(err, "No se pudo eliminar el discipulado.")}",
+          "❌ Error Firebase (Proyecto: $projectId): $errorDetail",
         )
       },
     )
@@ -1428,19 +1405,24 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
           esEnVivo = esEnVivo,
         )
       result.fold(
-        onSuccess = { created ->
+        onSuccess = { (created, projectId) ->
           _uiState.update { state ->
             val merged = (listOf(created) + state.sermons.filterNot { it.id == created.id })
             state.copy(isMutatingSermon = false, sermons = merged)
           }
           onResult(
             true,
-            if (esEnVivo) "Transmisión en vivo publicada." else "Prédica guardada en la videoteca.",
+            "✅ Guardado en Firebase\nProyecto: $projectId\nID documento: ${created.id}",
           )
         },
         onFailure = { err ->
+          val projectId = ComunicadoRepository.resolveActiveProjectId(getApplication())
+          val errorDetail = mapFirestoreWriteError(err, "No se pudo guardar la prédica.")
           _uiState.update { it.copy(isMutatingSermon = false) }
-          onResult(false, mapFirestoreWriteError(err, "No se pudo guardar la prédica."))
+          onResult(
+            false,
+            "❌ Error Firebase (Proyecto: $projectId): $errorDetail",
+          )
         },
       )
     }

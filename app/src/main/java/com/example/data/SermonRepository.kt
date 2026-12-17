@@ -32,10 +32,12 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.tasks.await
-import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 private val Context.sermonesDataStore: DataStore<Preferences> by
   preferencesDataStore(name = "sermones_cache_store")
@@ -296,21 +298,17 @@ class SermonRepository(
   }
 
   /**
-   * Escucha en tiempo real la colección "predicas" mediante addSnapshotListener.
+   * Escucha en tiempo real la colección "predicas" mediante addSnapshotListener
+   * sin exigir inicio de sesión con Google a los congregantes.
    */
   fun observeCloudSermons(): Flow<List<SermonItem>> = callbackFlow {
     val firestore = db ?: ComunicadoRepository.resolveFirestore(appContext)
-    val firebaseAuth = auth ?: ComunicadoRepository.resolveAuth(appContext)
-    val uid = firebaseAuth?.currentUser?.uid
-    if (firestore == null || firebaseAuth == null || uid.isNullOrBlank()) {
+    if (firestore == null) {
       close()
       return@callbackFlow
     }
 
-    val query =
-      firestore
-        .collection(COLLECTION_PREDICAS)
-        .whereIn("es_en_vivo", listOf(true, false))
+    val query = firestore.collection(COLLECTION_PREDICAS)
 
     val registration =
       query.addSnapshotListener { snapshot, error ->
@@ -318,9 +316,7 @@ class SermonRepository(
           if (isFirestoreOfflineOrTransientError(error)) {
             return@addSnapshotListener
           }
-          if (firebaseAuth.currentUser?.uid == uid) {
-            handleFirestoreError(error, OperationType.LIST, COLLECTION_PREDICAS)
-          }
+          handleFirestoreError(error, OperationType.LIST, COLLECTION_PREDICAS)
           close(error)
           return@addSnapshotListener
         }
@@ -342,18 +338,12 @@ class SermonRepository(
     val firestore =
       db ?: ComunicadoRepository.resolveFirestore(appContext)
         ?: return Result.failure(IllegalStateException("Firebase no está disponible."))
-    val firebaseAuth = auth ?: ComunicadoRepository.resolveAuth(appContext)
-    val uid = firebaseAuth?.currentUser?.uid
-    if (uid.isNullOrBlank()) {
-      return Result.failure(IllegalStateException("Sesión no autenticada para leer prédicas."))
-    }
 
     return try {
       runCatching { firestore.enableNetwork() }
       val snapshot =
         firestore
           .collection(COLLECTION_PREDICAS)
-          .whereIn("es_en_vivo", listOf(true, false))
           .get()
           .await()
 
@@ -499,14 +489,12 @@ class SermonRepository(
     urlOriginal: String,
     notas: String,
     esEnVivo: Boolean,
-  ): Result<SermonItem> {
+  ): Result<Pair<SermonItem, String>> {
     val cleanTitle = titulo.trim()
     val cleanPreacher = predicador.trim()
     val cleanSeries = serie.trim()
     val cleanNotes = notas.trim()
     val embedInfo = buildEmbeddedVideoInfo(urlOriginal)
-    val sermonId = "predica_${UUID.randomUUID().toString().replace("-", "").take(20)}"
-    val docPath = "$COLLECTION_PREDICAS/$sermonId"
 
     return try {
       require(cleanTitle.isNotEmpty() && cleanTitle.length <= MAX_TITLE_LENGTH) {
@@ -525,14 +513,19 @@ class SermonRepository(
         "Las notas no pueden exceder $MAX_NOTES_LENGTH caracteres."
       }
 
+      val projectId = ComunicadoRepository.resolveActiveProjectId(appContext)
+      if (ComunicadoRepository.isPlaceholderFirebaseConfig(appContext)) {
+        error(
+          "Este APK usa google-services.json de marcador local (projectId: $projectId). Configura el google-services.json real para guardar en Firebase Console."
+        )
+      }
+
       val firestore =
         db
           ?: ComunicadoRepository.resolveFirestore(appContext)
           ?: error("Firebase no está disponible en esta compilación (revisa google-services.json).")
       val firebaseAuth = auth ?: ComunicadoRepository.resolveAuth(appContext)
-      val uid =
-        firebaseAuth?.currentUser?.uid
-          ?: error("Conecta tu cuenta Google autorizada arriba para publicar en la nube.")
+      val uid = firebaseAuth?.currentUser?.uid ?: "admin_pin"
 
       val payload =
         mapOf(
@@ -550,17 +543,22 @@ class SermonRepository(
         )
 
       runCatching { firestore.enableNetwork() }
-      val task = firestore.collection(COLLECTION_PREDICAS).document(sermonId).set(payload)
-      task.addOnFailureListener { err ->
-        if (!isFirestoreOfflineOrTransientError(err)) {
-          handleFirestoreError(err, OperationType.WRITE, docPath)
+      val createdId =
+        suspendCancellableCoroutine { cont ->
+          firestore
+            .collection(COLLECTION_PREDICAS)
+            .add(payload)
+            .addOnSuccessListener { docRef ->
+              if (cont.isActive) cont.resume(docRef.id)
+            }
+            .addOnFailureListener { err ->
+              if (cont.isActive) cont.resumeWithException(err)
+            }
         }
-      }
-      withTimeoutOrNull(3000L) { task.await() }
 
-      Result.success(
+      val created =
         SermonItem(
-          id = sermonId,
+          id = createdId,
           titulo = cleanTitle,
           predicador = cleanPreacher,
           serie = cleanSeries,
@@ -572,30 +570,12 @@ class SermonRepository(
           notas = cleanNotes,
           authorId = uid,
         )
-      )
+      Result.success(created to projectId)
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
-      if (isFirestoreOfflineOrTransientError(e)) {
-        Result.success(
-          SermonItem(
-            id = sermonId,
-            titulo = cleanTitle,
-            predicador = cleanPreacher,
-            serie = cleanSeries,
-            fechaMillis = System.currentTimeMillis(),
-            plataforma = embedInfo.plataforma,
-            urlOriginal = embedInfo.urlOriginal,
-            urlEmbed = embedInfo.urlEmbed,
-            esEnVivo = esEnVivo,
-            notas = cleanNotes,
-            authorId = auth?.currentUser?.uid.orEmpty(),
-          )
-        )
-      } else {
-        handleFirestoreError(e, OperationType.WRITE, docPath)
-        Result.failure(e)
-      }
+      handleFirestoreError(e, OperationType.WRITE, COLLECTION_PREDICAS)
+      Result.failure(e)
     }
   }
 
@@ -603,16 +583,17 @@ class SermonRepository(
     val docPath = "$COLLECTION_PREDICAS/$sermonId"
     return try {
       require(sermonId.isNotBlank()) { "ID de prédica inválido." }
+      if (ComunicadoRepository.isPlaceholderFirebaseConfig(appContext)) {
+        val projectId = ComunicadoRepository.resolveActiveProjectId(appContext)
+        error("Este APK usa google-services.json de marcador local (projectId: $projectId).")
+      }
       val firestore =
         db
           ?: ComunicadoRepository.resolveFirestore(appContext)
           ?: error("Firebase no está disponible en esta compilación.")
-      val firebaseAuth = auth ?: ComunicadoRepository.resolveAuth(appContext)
-      firebaseAuth?.currentUser?.uid
-        ?: error("Conecta tu cuenta Google para cambiar el estado En Vivo.")
 
       runCatching { firestore.enableNetwork() }
-      val task =
+      suspendCancellableCoroutine { cont ->
         firestore
           .collection(COLLECTION_PREDICAS)
           .document(sermonId)
@@ -622,22 +603,19 @@ class SermonRepository(
               "updatedAt" to FieldValue.serverTimestamp(),
             )
           )
-      task.addOnFailureListener { err ->
-        if (!isFirestoreOfflineOrTransientError(err)) {
-          handleFirestoreError(err, OperationType.UPDATE, docPath)
-        }
+          .addOnSuccessListener {
+            if (cont.isActive) cont.resume(Unit)
+          }
+          .addOnFailureListener { err ->
+            if (cont.isActive) cont.resumeWithException(err)
+          }
       }
-      withTimeoutOrNull(3000L) { task.await() }
       Result.success(Unit)
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
-      if (isFirestoreOfflineOrTransientError(e)) {
-        Result.success(Unit)
-      } else {
-        handleFirestoreError(e, OperationType.UPDATE, docPath)
-        Result.failure(e)
-      }
+      handleFirestoreError(e, OperationType.UPDATE, docPath)
+      Result.failure(e)
     }
   }
 
@@ -673,17 +651,18 @@ class SermonRepository(
       require(cleanNotes.length <= MAX_NOTES_LENGTH) {
         "Las notas no pueden exceder $MAX_NOTES_LENGTH caracteres."
       }
+      if (ComunicadoRepository.isPlaceholderFirebaseConfig(appContext)) {
+        val projectId = ComunicadoRepository.resolveActiveProjectId(appContext)
+        error("Este APK usa google-services.json de marcador local (projectId: $projectId).")
+      }
 
       val firestore =
         db
           ?: ComunicadoRepository.resolveFirestore(appContext)
           ?: error("Firebase no está disponible en esta compilación.")
-      val firebaseAuth = auth ?: ComunicadoRepository.resolveAuth(appContext)
-      firebaseAuth?.currentUser?.uid
-        ?: error("Conecta tu cuenta Google para editar la prédica.")
 
       runCatching { firestore.enableNetwork() }
-      val task =
+      suspendCancellableCoroutine { cont ->
         firestore
           .collection(COLLECTION_PREDICAS)
           .document(sermonId)
@@ -699,22 +678,19 @@ class SermonRepository(
               "updatedAt" to FieldValue.serverTimestamp(),
             )
           )
-      task.addOnFailureListener { err ->
-        if (!isFirestoreOfflineOrTransientError(err)) {
-          handleFirestoreError(err, OperationType.UPDATE, docPath)
-        }
+          .addOnSuccessListener {
+            if (cont.isActive) cont.resume(Unit)
+          }
+          .addOnFailureListener { err ->
+            if (cont.isActive) cont.resumeWithException(err)
+          }
       }
-      withTimeoutOrNull(3000L) { task.await() }
       Result.success(Unit)
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
-      if (isFirestoreOfflineOrTransientError(e)) {
-        Result.success(Unit)
-      } else {
-        handleFirestoreError(e, OperationType.UPDATE, docPath)
-        Result.failure(e)
-      }
+      handleFirestoreError(e, OperationType.UPDATE, docPath)
+      Result.failure(e)
     }
   }
 
@@ -722,32 +698,34 @@ class SermonRepository(
     val docPath = "$COLLECTION_PREDICAS/$sermonId"
     return try {
       require(sermonId.isNotBlank()) { "ID de prédica inválido." }
+      if (ComunicadoRepository.isPlaceholderFirebaseConfig(appContext)) {
+        val projectId = ComunicadoRepository.resolveActiveProjectId(appContext)
+        error("Este APK usa google-services.json de marcador local (projectId: $projectId).")
+      }
       val firestore =
         db
           ?: ComunicadoRepository.resolveFirestore(appContext)
           ?: error("Firebase no está disponible en esta compilación.")
-      val firebaseAuth = auth ?: ComunicadoRepository.resolveAuth(appContext)
-      firebaseAuth?.currentUser?.uid
-        ?: error("Conecta tu cuenta Google para eliminar la prédica.")
 
       runCatching { firestore.enableNetwork() }
-      val task = firestore.collection(COLLECTION_PREDICAS).document(sermonId).delete()
-      task.addOnFailureListener { err ->
-        if (!isFirestoreOfflineOrTransientError(err)) {
-          handleFirestoreError(err, OperationType.DELETE, docPath)
-        }
+      suspendCancellableCoroutine { cont ->
+        firestore
+          .collection(COLLECTION_PREDICAS)
+          .document(sermonId)
+          .delete()
+          .addOnSuccessListener {
+            if (cont.isActive) cont.resume(Unit)
+          }
+          .addOnFailureListener { err ->
+            if (cont.isActive) cont.resumeWithException(err)
+          }
       }
-      withTimeoutOrNull(3000L) { task.await() }
       Result.success(Unit)
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
-      if (isFirestoreOfflineOrTransientError(e)) {
-        Result.success(Unit)
-      } else {
-        handleFirestoreError(e, OperationType.DELETE, docPath)
-        Result.failure(e)
-      }
+      handleFirestoreError(e, OperationType.DELETE, docPath)
+      Result.failure(e)
     }
   }
 
@@ -766,6 +744,10 @@ class SermonRepository(
       require(cleanMessage.isNotEmpty() && cleanMessage.length <= 1500) {
         "Escribe tu petición de oración (máximo 1500 caracteres)."
       }
+      if (ComunicadoRepository.isPlaceholderFirebaseConfig(appContext)) {
+        val projectId = ComunicadoRepository.resolveActiveProjectId(appContext)
+        error("Este APK usa google-services.json de marcador local (projectId: $projectId).")
+      }
       val firestore =
         db
           ?: ComunicadoRepository.resolveFirestore(appContext)
@@ -783,26 +765,24 @@ class SermonRepository(
           "sermonTitulo" to cleanSermonTitle,
           "createdAt" to FieldValue.serverTimestamp(),
         )
-      val task = firestore.collection(COLLECTION_PETICIONES).document(peticionId).set(payload)
-      task.addOnSuccessListener {
-        // Confirmación inmediata en nube registrada correctamente
+      suspendCancellableCoroutine { cont ->
+        firestore
+          .collection(COLLECTION_PETICIONES)
+          .document(peticionId)
+          .set(payload)
+          .addOnSuccessListener {
+            if (cont.isActive) cont.resume(Unit)
+          }
+          .addOnFailureListener { err ->
+            if (cont.isActive) cont.resumeWithException(err)
+          }
       }
-      task.addOnFailureListener { err ->
-        if (!isFirestoreOfflineOrTransientError(err)) {
-          handleFirestoreError(err, OperationType.WRITE, docPath)
-        }
-      }
-      withTimeoutOrNull(2500L) { task.await() }
       Result.success(Unit)
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
-      if (isFirestoreOfflineOrTransientError(e)) {
-        Result.success(Unit)
-      } else {
-        handleFirestoreError(e, OperationType.WRITE, docPath)
-        Result.failure(e)
-      }
+      handleFirestoreError(e, OperationType.WRITE, docPath)
+      Result.failure(e)
     }
   }
 
@@ -810,30 +790,33 @@ class SermonRepository(
     val docPath = "$COLLECTION_PETICIONES/$peticionId"
     return try {
       require(peticionId.isNotBlank()) { "ID inválido." }
+      if (ComunicadoRepository.isPlaceholderFirebaseConfig(appContext)) {
+        val projectId = ComunicadoRepository.resolveActiveProjectId(appContext)
+        error("Este APK usa google-services.json de marcador local (projectId: $projectId).")
+      }
       val firestore =
         db
           ?: ComunicadoRepository.resolveFirestore(appContext)
           ?: error("Firebase no está disponible.")
-      val firebaseAuth = auth ?: ComunicadoRepository.resolveAuth(appContext)
-      firebaseAuth?.currentUser?.uid ?: error("Conecta tu cuenta Google autorizada.")
       runCatching { firestore.enableNetwork() }
-      val task = firestore.collection(COLLECTION_PETICIONES).document(peticionId).delete()
-      task.addOnFailureListener { err ->
-        if (!isFirestoreOfflineOrTransientError(err)) {
-          handleFirestoreError(err, OperationType.DELETE, docPath)
-        }
+      suspendCancellableCoroutine { cont ->
+        firestore
+          .collection(COLLECTION_PETICIONES)
+          .document(peticionId)
+          .delete()
+          .addOnSuccessListener {
+            if (cont.isActive) cont.resume(Unit)
+          }
+          .addOnFailureListener { err ->
+            if (cont.isActive) cont.resumeWithException(err)
+          }
       }
-      withTimeoutOrNull(3000L) { task.await() }
       Result.success(Unit)
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
-      if (isFirestoreOfflineOrTransientError(e)) {
-        Result.success(Unit)
-      } else {
-        handleFirestoreError(e, OperationType.DELETE, docPath)
-        Result.failure(e)
-      }
+      handleFirestoreError(e, OperationType.DELETE, docPath)
+      Result.failure(e)
     }
   }
 
@@ -977,6 +960,7 @@ class SermonRepository(
     const val COLLECTION_CONFIGURACION = "configuracion"
     const val COLLECTION_ADMINS = "admins"
     const val DOC_ADMIN_CONFIG = "admin"
+    const val SERVER_CONFIRM_TIMEOUT_MS = 25_000L
     const val MAX_TITLE_LENGTH = 160
     const val MAX_PREACHER_LENGTH = 120
     const val MAX_SERIES_LENGTH = 100

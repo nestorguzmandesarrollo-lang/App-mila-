@@ -495,11 +495,6 @@ fun DiscipuladoAdminSection(
             }
 
           when {
-            !isSignedInWithGoogle -> {
-              val msg = "Conecta tu cuenta Google de administrador arriba para publicar en Firestore."
-              onFeedback(true, msg)
-              Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
-            }
             titulo.isBlank() -> {
               val msg = "Escribe el título o tema del discipulado."
               onFeedback(true, msg)
@@ -547,10 +542,10 @@ fun DiscipuladoAdminSection(
                     statusDialogIsError = false
                     statusDialogTitle = "¡Cambios guardados!"
                     statusDialogBody =
-                      "El discipulado \"$savedTitle\" se actualizó en Firestore para toda la congregación."
+                      "El discipulado \"$savedTitle\" se actualizó en Firestore.\n\n$msg"
                   } else {
                     statusDialogIsError = true
-                    statusDialogTitle = "No se pudo actualizar"
+                    statusDialogTitle = "Error al actualizar en Firestore"
                     statusDialogBody = msg
                   }
                 }
@@ -577,7 +572,7 @@ fun DiscipuladoAdminSection(
                     statusDialogIsError = false
                     statusDialogTitle = "¡Discipulado publicado!"
                     statusDialogBody =
-                      "\"$savedTitle\" se guardó en Firestore y ya aparece en tiempo real para toda la congregación.\n\n$msg"
+                      "\"$savedTitle\" se guardó en Firestore para toda la congregación.\n\n$msg"
                   } else {
                     statusDialogIsError = true
                     statusDialogTitle = "Error al publicar en Firestore"
@@ -817,7 +812,9 @@ fun DiscipuladoAdminSection(
         statusDialogTitle = null
         statusDialogBody = null
       },
-      containerColor = MaterialTheme.colorScheme.surface,
+      containerColor =
+        if (statusDialogIsError) MaterialTheme.colorScheme.errorContainer
+        else MaterialTheme.colorScheme.surface,
       icon = {
         Icon(
           imageVector =
@@ -833,9 +830,20 @@ fun DiscipuladoAdminSection(
         Text(
           text = alertTitle,
           fontWeight = FontWeight.Bold,
+          color =
+            if (statusDialogIsError) MaterialTheme.colorScheme.error
+            else MaterialTheme.colorScheme.onSurface,
         )
       },
-      text = { Text(alertBody) },
+      text = {
+        Text(
+          text = alertBody,
+          color =
+            if (statusDialogIsError) MaterialTheme.colorScheme.error
+            else MaterialTheme.colorScheme.onSurfaceVariant,
+          fontWeight = if (statusDialogIsError) FontWeight.SemiBold else FontWeight.Normal,
+        )
+      },
       confirmButton = {
         Button(
           onClick = {
@@ -844,8 +852,12 @@ fun DiscipuladoAdminSection(
           },
           colors =
             ButtonDefaults.buttonColors(
-              containerColor = MaterialTheme.colorScheme.primary,
-              contentColor = MaterialTheme.colorScheme.onPrimary,
+              containerColor =
+                if (statusDialogIsError) MaterialTheme.colorScheme.error
+                else MaterialTheme.colorScheme.primary,
+              contentColor =
+                if (statusDialogIsError) MaterialTheme.colorScheme.onError
+                else MaterialTheme.colorScheme.onPrimary,
             ),
         ) {
           Text("Aceptar")

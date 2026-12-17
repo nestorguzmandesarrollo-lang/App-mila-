@@ -231,7 +231,7 @@ fun EventsScreen(
         contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
       ) {
-        if (!isSignedInWithGoogle) {
+        if (!isCloudSyncActive && !isSignedInWithGoogle) {
           item {
             Surface(
               modifier = Modifier.fillMaxWidth(),

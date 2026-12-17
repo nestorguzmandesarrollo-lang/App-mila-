@@ -36,3 +36,9 @@ val WarmGoldAccent = Color(0xFFD4AF37)
 val DarkGoldTint = Color(0x2AD4AF37)
 val DarkHeroBannerStart = Color(0xFF8C1D2E)
 val DarkHeroBannerEnd = Color(0xFF4B0F1A)
+
+val SemanticErrorLight = Color(0xFFD32F2F)
+val SemanticErrorContainerLight = Color(0xFFFFEBEE)
+val SemanticErrorDark = Color(0xFFFF5252)
+val SemanticErrorContainerDark = Color(0xFF3A1214)
+

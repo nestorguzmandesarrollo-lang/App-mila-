@@ -405,7 +405,7 @@ fun ServicesScreen(
       }
 
       if (selectedSection == ServicesSectionTab.PREDICAS) {
-        if (!isSignedInWithGoogle) {
+        if (!isSermonsSyncActive && !isSignedInWithGoogle) {
           item {
             Surface(
               modifier = Modifier.fillMaxWidth(),

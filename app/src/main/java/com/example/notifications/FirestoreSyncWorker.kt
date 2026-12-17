@@ -34,12 +34,6 @@ class FirestoreSyncWorker(
 
     EventNotificationManager.ensureChannel(applicationContext)
 
-    val auth = ComunicadoRepository.resolveAuth(applicationContext)
-    val uid = auth?.currentUser?.uid
-    if (uid.isNullOrBlank()) {
-      return Result.success()
-    }
-
     ComunicadoRepository.enableFirestoreNetwork(applicationContext)
 
     val discipuladoRepo = DiscipuladoRepository(applicationContext)

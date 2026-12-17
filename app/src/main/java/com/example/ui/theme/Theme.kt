@@ -41,6 +41,10 @@ private val CasaDePazLightColorScheme =
     surfaceContainerHigh = CrimsonTint,
     outline = SubtleBorder,
     outlineVariant = SubtleBorder,
+    error = SemanticErrorLight,
+    onError = PureWhite,
+    errorContainer = SemanticErrorContainerLight,
+    onErrorContainer = SemanticErrorLight,
   )
 
 private val CasaDePazDarkColorScheme =
@@ -67,6 +71,10 @@ private val CasaDePazDarkColorScheme =
     surfaceContainerHigh = DarkElevatedSurface,
     outline = DarkSubtleBorder,
     outlineVariant = DarkSubtleBorder,
+    error = SemanticErrorDark,
+    onError = DarkCharcoalCanvas,
+    errorContainer = SemanticErrorContainerDark,
+    onErrorContainer = SemanticErrorDark,
   )
 
 @Composable
@@ -105,6 +113,10 @@ private fun ColorScheme.animateTo(target: ColorScheme): ColorScheme =
     surfaceContainerHigh = animateThemeColor(target.surfaceContainerHigh, "surfaceContainerHigh"),
     outline = animateThemeColor(target.outline, "outline"),
     outlineVariant = animateThemeColor(target.outlineVariant, "outlineVariant"),
+    error = animateThemeColor(target.error, "error"),
+    onError = animateThemeColor(target.onError, "onError"),
+    errorContainer = animateThemeColor(target.errorContainer, "errorContainer"),
+    onErrorContainer = animateThemeColor(target.onErrorContainer, "onErrorContainer"),
   )
 
 @Composable

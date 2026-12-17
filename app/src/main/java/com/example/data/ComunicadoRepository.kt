@@ -22,14 +22,16 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreSettings
 import com.google.firebase.firestore.PersistentCacheSettings
 import com.google.firebase.firestore.Source
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.tasks.await
-import kotlinx.coroutines.withTimeoutOrNull
 
 private val Context.comunicadoDataStore: DataStore<Preferences> by
   preferencesDataStore(name = "avisos_comunicado_store")
@@ -75,13 +77,10 @@ class ComunicadoRepository(
 
   /**
    * Listener en tiempo real (addSnapshotListener) sobre iglesia/comunicado_principal.
-   * Debe suscribirse únicamente cuando existe un usuario autenticado.
    */
   fun observeCloudComunicado(): Flow<ComunicadoUi?> = callbackFlow {
-    val firestore = db
-    val firebaseAuth = auth
-    val uid = firebaseAuth?.currentUser?.uid
-    if (firestore == null || firebaseAuth == null || uid.isNullOrBlank()) {
+    val firestore = db ?: resolveFirestore(appContext)
+    if (firestore == null) {
       trySend(null)
       close()
       return@callbackFlow
@@ -94,9 +93,7 @@ class ComunicadoRepository(
           if (isFirestoreOfflineOrTransientError(error)) {
             return@addSnapshotListener
           }
-          if (firebaseAuth.currentUser?.uid == uid) {
-            handleFirestoreError(error, OperationType.GET, docRef.path)
-          }
+          handleFirestoreError(error, OperationType.GET, docRef.path)
           close(error)
           return@addSnapshotListener
         }
@@ -151,11 +148,18 @@ class ComunicadoRepository(
         "El nombre del autor no puede exceder $MAX_AUTHOR_LENGTH caracteres."
       }
 
+      val projectId = resolveActiveProjectId(appContext)
+      if (isPlaceholderFirebaseConfig(appContext)) {
+        error(
+          "Este APK usa google-services.json de marcador local (projectId: $projectId). Configura el google-services.json real para guardar en Firebase Console."
+        )
+      }
+
       val firestore =
-        db ?: error("Firebase no está configurado en esta compilación (falta google-services.json).")
-      val uid =
-        auth?.currentUser?.uid
-          ?: error("Inicia sesión con tu cuenta de administrador de Google para publicar.")
+        db
+          ?: resolveFirestore(appContext)
+          ?: error("Firebase no está disponible en esta compilación (revisa google-services.json).")
+      val uid = (auth ?: resolveAuth(appContext))?.currentUser?.uid ?: "admin_pin"
 
       val docRef = firestore.collection(COLLECTION_IGLESIA).document(DOC_COMUNICADO_PRINCIPAL)
       runCatching { firestore.enableNetwork() }
@@ -185,16 +189,15 @@ class ComunicadoRepository(
             )
           docRef.update(updatePayload)
         }
-      writeTask
-        .addOnSuccessListener {
-          // Confirmado en servidor; PersistentCacheSettings mantiene sincronización.
-        }
-        .addOnFailureListener { err ->
-          if (!isFirestoreOfflineOrTransientError(err)) {
-            handleFirestoreError(err, OperationType.WRITE, docPath)
+      suspendCancellableCoroutine { cont ->
+        writeTask
+          .addOnSuccessListener {
+            if (cont.isActive) cont.resume(Unit)
           }
-        }
-      withTimeoutOrNull(FAST_ACK_WAIT_MS) { writeTask.await() }
+          .addOnFailureListener { err ->
+            if (cont.isActive) cont.resumeWithException(err)
+          }
+      }
 
       val published =
         ComunicadoUi(
@@ -209,21 +212,8 @@ class ComunicadoRepository(
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
-      if (isFirestoreOfflineOrTransientError(e)) {
-        val queued =
-          ComunicadoUi(
-            titulo = cleanTitle,
-            contenido = cleanBody,
-            autorNombre = cleanAuthor,
-            updatedAtMillis = System.currentTimeMillis(),
-            isFromCloud = true,
-          )
-        saveLocalCache(queued)
-        Result.success(queued)
-      } else {
-        handleFirestoreError(e, OperationType.WRITE, docPath)
-        Result.failure(e)
-      }
+      handleFirestoreError(e, OperationType.WRITE, docPath)
+      Result.failure(e)
     }
   }
 
@@ -240,8 +230,6 @@ class ComunicadoRepository(
   companion object {
     const val COLLECTION_IGLESIA = "iglesia"
     const val DOC_COMUNICADO_PRINCIPAL = "comunicado_principal"
-    const val WRITE_TIMEOUT_MS = 45_000L
-    const val FAST_ACK_WAIT_MS = 3_000L
     const val MAX_TITLE_LENGTH = 160
     const val MAX_BODY_LENGTH = 10000
     const val MAX_AUTHOR_LENGTH = 120
@@ -262,8 +250,7 @@ class ComunicadoRepository(
       synchronized(this) {
         configuredFirestore?.let { return it }
         return runCatching {
-          val dbId = context.getString(R.string.firestore_database_id)
-          val instance = FirebaseFirestore.getInstance(dbId)
+          val instance = FirebaseFirestore.getInstance()
           runCatching {
             val settings =
               FirebaseFirestoreSettings.Builder()
@@ -286,6 +273,24 @@ class ComunicadoRepository(
           }
         }
       }
+    }
+
+    fun resolveActiveProjectId(context: Context): String {
+      if (!ensureFirebaseInitialized(context)) return "no-inicializado"
+      return runCatching { FirebaseApp.getInstance().options.projectId }
+        .getOrNull()
+        ?.trim()
+        ?.takeIf { it.isNotBlank() }
+        ?: "sin-project-id"
+    }
+
+    fun resolveDatabaseId(@Suppress("UNUSED_PARAMETER") context: Context): String = "(default)"
+
+    fun isPlaceholderFirebaseConfig(context: Context): Boolean {
+      if (!ensureFirebaseInitialized(context)) return false
+      val options = runCatching { FirebaseApp.getInstance().options }.getOrNull() ?: return false
+      return options.projectId == "mila-toluca-local-marker" ||
+        options.apiKey == "local-build-marker-key"
     }
 
     fun resolveAuth(context: Context): FirebaseAuth? {

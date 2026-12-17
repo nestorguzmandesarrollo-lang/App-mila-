@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.LiveTv
@@ -227,6 +228,9 @@ fun PredicasAdminScreen(
   var isSigningInGoogle by remember { mutableStateOf(false) }
   var feedbackMessage by remember { mutableStateOf<String?>(null) }
   var isFeedbackError by remember { mutableStateOf(false) }
+  var statusDialogTitle by remember { mutableStateOf<String?>(null) }
+  var statusDialogBody by remember { mutableStateOf<String?>(null) }
+  var statusDialogIsError by remember { mutableStateOf(false) }
 
   var titulo by remember { mutableStateOf("") }
   var predicador by remember { mutableStateOf("") }
@@ -482,14 +486,21 @@ fun PredicasAdminScreen(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(14.dp),
             color =
-              if (isFeedbackError) MaterialTheme.colorScheme.surface
+              if (isFeedbackError) MaterialTheme.colorScheme.errorContainer
               else MaterialTheme.colorScheme.primaryContainer,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+            border =
+              BorderStroke(
+                1.dp,
+                if (isFeedbackError) MaterialTheme.colorScheme.error
+                else MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
+              ),
           ) {
             Text(
               text = feedbackMessage!!,
               style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.primary,
+              color =
+                if (isFeedbackError) MaterialTheme.colorScheme.error
+                else MaterialTheme.colorScheme.primary,
               fontWeight = FontWeight.SemiBold,
               modifier = Modifier.padding(12.dp),
             )
@@ -663,10 +674,6 @@ fun PredicasAdminScreen(
                 Button(
                   onClick = {
                     when {
-                      !isSignedInWithGoogle -> {
-                        isFeedbackError = true
-                        feedbackMessage = "Conecta tu cuenta Google de administrador arriba."
-                      }
                       titulo.isBlank() -> {
                         isFeedbackError = true
                         feedbackMessage = "Escribe un título para la prédica."
@@ -691,6 +698,10 @@ fun PredicasAdminScreen(
                         ) { ok, msg ->
                           isFeedbackError = !ok
                           feedbackMessage = msg
+                          statusDialogIsError = !ok
+                          statusDialogTitle =
+                            if (ok) "¡Prédica publicada!" else "Error al publicar en Firestore"
+                          statusDialogBody = msg
                           if (ok) {
                             titulo = ""
                             predicador = ""
@@ -1404,6 +1415,68 @@ fun PredicasAdminScreen(
       },
       dismissButton = {
         TextButton(onClick = { deletingSermon = null }) { Text("Cancelar") }
+      },
+    )
+  }
+
+  val alertTitle = statusDialogTitle
+  val alertBody = statusDialogBody
+  if (alertTitle != null && alertBody != null) {
+    AlertDialog(
+      onDismissRequest = {
+        statusDialogTitle = null
+        statusDialogBody = null
+      },
+      containerColor =
+        if (statusDialogIsError) MaterialTheme.colorScheme.errorContainer
+        else MaterialTheme.colorScheme.surface,
+      icon = {
+        Icon(
+          imageVector =
+            if (statusDialogIsError) Icons.Filled.ErrorOutline else Icons.Filled.CheckCircle,
+          contentDescription = null,
+          tint =
+            if (statusDialogIsError) MaterialTheme.colorScheme.error
+            else MaterialTheme.colorScheme.primary,
+          modifier = Modifier.size(32.dp),
+        )
+      },
+      title = {
+        Text(
+          text = alertTitle,
+          fontWeight = FontWeight.Bold,
+          color =
+            if (statusDialogIsError) MaterialTheme.colorScheme.error
+            else MaterialTheme.colorScheme.onSurface,
+        )
+      },
+      text = {
+        Text(
+          text = alertBody,
+          color =
+            if (statusDialogIsError) MaterialTheme.colorScheme.error
+            else MaterialTheme.colorScheme.onSurfaceVariant,
+          fontWeight = if (statusDialogIsError) FontWeight.SemiBold else FontWeight.Normal,
+        )
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            statusDialogTitle = null
+            statusDialogBody = null
+          },
+          colors =
+            ButtonDefaults.buttonColors(
+              containerColor =
+                if (statusDialogIsError) MaterialTheme.colorScheme.error
+                else MaterialTheme.colorScheme.primary,
+              contentColor =
+                if (statusDialogIsError) MaterialTheme.colorScheme.onError
+                else MaterialTheme.colorScheme.onPrimary,
+            ),
+        ) {
+          Text("Aceptar")
+        }
       },
     )
   }

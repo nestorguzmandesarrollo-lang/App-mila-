@@ -354,7 +354,7 @@ private fun DiscipuladoListContent(
         )
       }
 
-      if (!isSignedInWithGoogle) {
+      if (!isCloudSyncActive && !isSignedInWithGoogle) {
         item {
           Surface(
             modifier = Modifier.fillMaxWidth(),
