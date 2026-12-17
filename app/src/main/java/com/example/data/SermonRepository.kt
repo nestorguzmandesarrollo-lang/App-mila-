@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.AdminConfigData
 import com.example.model.AdminConfigFirestoreDto
@@ -23,6 +24,7 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -56,6 +58,10 @@ class SermonRepository(
   private val keyAdminEmail = stringPreferencesKey("admin_session_email")
   private val keyAdminMethod = stringPreferencesKey("admin_session_method")
   private val keyCachedMasterPin = stringPreferencesKey("admin_cached_pin_6d")
+  private val keyNotifiedSermonIds = stringSetPreferencesKey("notified_sermon_ids")
+  private val keySermonsBaselineSeeded = booleanPreferencesKey("sermons_notif_baseline_seeded")
+  private val keyNotifiedPrayerIds = stringSetPreferencesKey("notified_prayer_ids")
+  private val keyPrayersBaselineSeeded = booleanPreferencesKey("prayers_notif_baseline_seeded")
 
   fun observeLocalSermons(): Flow<List<SermonItem>> =
     appContext.sermonesDataStore.data.map { prefs ->
@@ -139,8 +145,9 @@ class SermonRepository(
   }
 
   private suspend fun resolveCurrentMasterPin(): String {
-    val firestore = db
-    val currentUid = auth?.currentUser?.uid
+    val firestore = db ?: ComunicadoRepository.resolveFirestore(appContext)
+    val firebaseAuth = auth ?: ComunicadoRepository.resolveAuth(appContext)
+    val currentUid = firebaseAuth?.currentUser?.uid
     if (firestore != null && !currentUid.isNullOrBlank()) {
       val cloudPin =
         runCatching {
@@ -164,8 +171,9 @@ class SermonRepository(
    * 3) configuracion/admin -> correosAutorizados.
    */
   suspend fun verifyCurrentGoogleUserAsAdmin(): Result<AdminSessionState> {
+    val firebaseAuth = auth ?: ComunicadoRepository.resolveAuth(appContext)
     val user =
-      auth?.currentUser
+      firebaseAuth?.currentUser
         ?: return Result.failure(IllegalStateException("Primero inicia sesión con Google."))
     val email =
       user.email?.trim()?.lowercase(Locale.ROOT)
@@ -182,7 +190,7 @@ class SermonRepository(
       return Result.success(session)
     }
 
-    val firestore = db
+    val firestore = db ?: ComunicadoRepository.resolveFirestore(appContext)
     if (firestore != null) {
       val inAdminsCollection =
         runCatching {
@@ -226,8 +234,9 @@ class SermonRepository(
   }
 
   suspend fun fetchAdminConfig(): AdminConfigData {
-    val firestore = db
-    val currentUid = auth?.currentUser?.uid
+    val firestore = db ?: ComunicadoRepository.resolveFirestore(appContext)
+    val firebaseAuth = auth ?: ComunicadoRepository.resolveAuth(appContext)
+    val currentUid = firebaseAuth?.currentUser?.uid
     if (firestore != null && !currentUid.isNullOrBlank()) {
       val cloud =
         runCatching {
@@ -261,8 +270,9 @@ class SermonRepository(
         "El PIN maestro debe tener exactamente 6 dígitos numéricos."
       }
       appContext.sermonesDataStore.edit { it[keyCachedMasterPin] = cleanPin }
-      val firestore = db
-      val uid = auth?.currentUser?.uid
+      val firestore = db ?: ComunicadoRepository.resolveFirestore(appContext)
+      val firebaseAuth = auth ?: ComunicadoRepository.resolveAuth(appContext)
+      val uid = firebaseAuth?.currentUser?.uid
       if (firestore != null && !uid.isNullOrBlank()) {
         firestore
           .collection(COLLECTION_CONFIGURACION)
@@ -289,8 +299,8 @@ class SermonRepository(
    * Escucha en tiempo real la colección "predicas" mediante addSnapshotListener.
    */
   fun observeCloudSermons(): Flow<List<SermonItem>> = callbackFlow {
-    val firestore = db
-    val firebaseAuth = auth
+    val firestore = db ?: ComunicadoRepository.resolveFirestore(appContext)
+    val firebaseAuth = auth ?: ComunicadoRepository.resolveAuth(appContext)
     val uid = firebaseAuth?.currentUser?.uid
     if (firestore == null || firebaseAuth == null || uid.isNullOrBlank()) {
       close()
@@ -328,13 +338,129 @@ class SermonRepository(
     awaitClose { registration.remove() }
   }
 
+  suspend fun fetchCloudSermonsOnce(): Result<List<SermonItem>> {
+    val firestore =
+      db ?: ComunicadoRepository.resolveFirestore(appContext)
+        ?: return Result.failure(IllegalStateException("Firebase no está disponible."))
+    val firebaseAuth = auth ?: ComunicadoRepository.resolveAuth(appContext)
+    val uid = firebaseAuth?.currentUser?.uid
+    if (uid.isNullOrBlank()) {
+      return Result.failure(IllegalStateException("Sesión no autenticada para leer prédicas."))
+    }
+
+    return try {
+      runCatching { firestore.enableNetwork() }
+      val snapshot =
+        firestore
+          .collection(COLLECTION_PREDICAS)
+          .whereIn("es_en_vivo", listOf(true, false))
+          .get()
+          .await()
+
+      val items =
+        snapshot.documents
+          .mapNotNull { doc -> mapDocumentToSermon(doc) }
+          .sortedByDescending { it.fechaMillis }
+
+      saveLocalSermons(items)
+      Result.success(items)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      if (!isFirestoreOfflineOrTransientError(e)) {
+        handleFirestoreError(e, OperationType.LIST, COLLECTION_PREDICAS)
+      }
+      Result.failure(e)
+    }
+  }
+
+  suspend fun claimUnnotifiedSermons(
+    items: List<SermonItem>,
+    nowMillis: Long = System.currentTimeMillis(),
+  ): List<SermonItem> {
+    val newlyDetected = mutableListOf<SermonItem>()
+    appContext.sermonesDataStore.edit { prefs ->
+      val hasBaseline = prefs[keySermonsBaselineSeeded] ?: false
+      val alreadyNotified = prefs[keyNotifiedSermonIds].orEmpty()
+      val updatedSet = alreadyNotified.toMutableSet()
+
+      if (!hasBaseline) {
+        prefs[keySermonsBaselineSeeded] = true
+        if (items.isNotEmpty()) {
+          val sorted = items.sortedByDescending { it.fechaMillis }
+          val newest = sorted.first()
+          val oneDayMs = TimeUnit.DAYS.toMillis(1)
+          if (newest.id.isNotBlank() &&
+            newest.id !in alreadyNotified &&
+            newest.fechaMillis >= nowMillis - oneDayMs
+          ) {
+            newlyDetected.add(newest)
+          }
+          sorted.forEach { if (it.id.isNotBlank()) updatedSet.add(it.id) }
+          prefs[keyNotifiedSermonIds] = updatedSet.toList().takeLast(200).toSet()
+        }
+      } else {
+        items.forEach { item ->
+          if (item.id.isNotBlank() && item.id !in alreadyNotified) {
+            newlyDetected.add(item)
+            updatedSet.add(item.id)
+          }
+        }
+        if (newlyDetected.isNotEmpty()) {
+          prefs[keyNotifiedSermonIds] = updatedSet.toList().takeLast(200).toSet()
+        }
+      }
+    }
+    return newlyDetected
+  }
+
+  suspend fun claimUnnotifiedPrayerRequests(
+    items: List<PrayerRequestItem>,
+    nowMillis: Long = System.currentTimeMillis(),
+  ): List<PrayerRequestItem> {
+    val newlyDetected = mutableListOf<PrayerRequestItem>()
+    appContext.sermonesDataStore.edit { prefs ->
+      val hasBaseline = prefs[keyPrayersBaselineSeeded] ?: false
+      val alreadyNotified = prefs[keyNotifiedPrayerIds].orEmpty()
+      val updatedSet = alreadyNotified.toMutableSet()
+
+      if (!hasBaseline) {
+        prefs[keyPrayersBaselineSeeded] = true
+        if (items.isNotEmpty()) {
+          val sorted = items.sortedByDescending { it.createdAtMillis }
+          val newest = sorted.first()
+          val oneHourMs = TimeUnit.HOURS.toMillis(1)
+          if (newest.id.isNotBlank() &&
+            newest.id !in alreadyNotified &&
+            newest.createdAtMillis >= nowMillis - oneHourMs
+          ) {
+            newlyDetected.add(newest)
+          }
+          sorted.forEach { if (it.id.isNotBlank()) updatedSet.add(it.id) }
+          prefs[keyNotifiedPrayerIds] = updatedSet.toList().takeLast(200).toSet()
+        }
+      } else {
+        items.forEach { item ->
+          if (item.id.isNotBlank() && item.id !in alreadyNotified) {
+            newlyDetected.add(item)
+            updatedSet.add(item.id)
+          }
+        }
+        if (newlyDetected.isNotEmpty()) {
+          prefs[keyNotifiedPrayerIds] = updatedSet.toList().takeLast(200).toSet()
+        }
+      }
+    }
+    return newlyDetected
+  }
+
   /**
    * Escucha en tiempo real todas las peticiones de oración enviadas por los congregantes
    * para el Panel Pastoral.
    */
   fun observeAllPrayerRequests(): Flow<List<PrayerRequestItem>> = callbackFlow {
-    val firestore = db
-    val firebaseAuth = auth
+    val firestore = db ?: ComunicadoRepository.resolveFirestore(appContext)
+    val firebaseAuth = auth ?: ComunicadoRepository.resolveAuth(appContext)
     val uid = firebaseAuth?.currentUser?.uid
     if (firestore == null || firebaseAuth == null || uid.isNullOrBlank()) {
       close()
@@ -400,9 +526,12 @@ class SermonRepository(
       }
 
       val firestore =
-        db ?: error("Firebase no está disponible en esta compilación (revisa google-services.json).")
+        db
+          ?: ComunicadoRepository.resolveFirestore(appContext)
+          ?: error("Firebase no está disponible en esta compilación (revisa google-services.json).")
+      val firebaseAuth = auth ?: ComunicadoRepository.resolveAuth(appContext)
       val uid =
-        auth?.currentUser?.uid
+        firebaseAuth?.currentUser?.uid
           ?: error("Conecta tu cuenta Google autorizada arriba para publicar en la nube.")
 
       val payload =
@@ -474,8 +603,12 @@ class SermonRepository(
     val docPath = "$COLLECTION_PREDICAS/$sermonId"
     return try {
       require(sermonId.isNotBlank()) { "ID de prédica inválido." }
-      val firestore = db ?: error("Firebase no está disponible en esta compilación.")
-      auth?.currentUser?.uid
+      val firestore =
+        db
+          ?: ComunicadoRepository.resolveFirestore(appContext)
+          ?: error("Firebase no está disponible en esta compilación.")
+      val firebaseAuth = auth ?: ComunicadoRepository.resolveAuth(appContext)
+      firebaseAuth?.currentUser?.uid
         ?: error("Conecta tu cuenta Google para cambiar el estado En Vivo.")
 
       runCatching { firestore.enableNetwork() }
@@ -541,8 +674,12 @@ class SermonRepository(
         "Las notas no pueden exceder $MAX_NOTES_LENGTH caracteres."
       }
 
-      val firestore = db ?: error("Firebase no está disponible en esta compilación.")
-      auth?.currentUser?.uid
+      val firestore =
+        db
+          ?: ComunicadoRepository.resolveFirestore(appContext)
+          ?: error("Firebase no está disponible en esta compilación.")
+      val firebaseAuth = auth ?: ComunicadoRepository.resolveAuth(appContext)
+      firebaseAuth?.currentUser?.uid
         ?: error("Conecta tu cuenta Google para editar la prédica.")
 
       runCatching { firestore.enableNetwork() }
@@ -585,8 +722,12 @@ class SermonRepository(
     val docPath = "$COLLECTION_PREDICAS/$sermonId"
     return try {
       require(sermonId.isNotBlank()) { "ID de prédica inválido." }
-      val firestore = db ?: error("Firebase no está disponible en esta compilación.")
-      auth?.currentUser?.uid
+      val firestore =
+        db
+          ?: ComunicadoRepository.resolveFirestore(appContext)
+          ?: error("Firebase no está disponible en esta compilación.")
+      val firebaseAuth = auth ?: ComunicadoRepository.resolveAuth(appContext)
+      firebaseAuth?.currentUser?.uid
         ?: error("Conecta tu cuenta Google para eliminar la prédica.")
 
       runCatching { firestore.enableNetwork() }
@@ -625,11 +766,17 @@ class SermonRepository(
       require(cleanMessage.isNotEmpty() && cleanMessage.length <= 1500) {
         "Escribe tu petición de oración (máximo 1500 caracteres)."
       }
-      val firestore = db ?: error("Sin conexión con Firebase.")
-      val uid = auth?.currentUser?.uid ?: error("Usuario no autenticado en la nube.")
+      val firestore =
+        db
+          ?: ComunicadoRepository.resolveFirestore(appContext)
+          ?: error("Sin conexión con Firebase.")
+      val firebaseAuth = auth ?: ComunicadoRepository.resolveAuth(appContext)
+      val uid =
+        firebaseAuth?.currentUser?.uid ?: error("Usuario no autenticado en la nube.")
 
+      runCatching { firestore.enableNetwork() }
       val payload =
-        mapOf(
+        hashMapOf<String, Any>(
           "userId" to uid,
           "nombre" to cleanName,
           "mensaje" to cleanMessage,
@@ -637,6 +784,9 @@ class SermonRepository(
           "createdAt" to FieldValue.serverTimestamp(),
         )
       val task = firestore.collection(COLLECTION_PETICIONES).document(peticionId).set(payload)
+      task.addOnSuccessListener {
+        // Confirmación inmediata en nube registrada correctamente
+      }
       task.addOnFailureListener { err ->
         if (!isFirestoreOfflineOrTransientError(err)) {
           handleFirestoreError(err, OperationType.WRITE, docPath)
@@ -660,8 +810,12 @@ class SermonRepository(
     val docPath = "$COLLECTION_PETICIONES/$peticionId"
     return try {
       require(peticionId.isNotBlank()) { "ID inválido." }
-      val firestore = db ?: error("Firebase no disponible.")
-      auth?.currentUser?.uid ?: error("Conecta tu cuenta Google autorizada.")
+      val firestore =
+        db
+          ?: ComunicadoRepository.resolveFirestore(appContext)
+          ?: error("Firebase no está disponible.")
+      val firebaseAuth = auth ?: ComunicadoRepository.resolveAuth(appContext)
+      firebaseAuth?.currentUser?.uid ?: error("Conecta tu cuenta Google autorizada.")
       runCatching { firestore.enableNetwork() }
       val task = firestore.collection(COLLECTION_PETICIONES).document(peticionId).delete()
       task.addOnFailureListener { err ->

@@ -605,7 +605,7 @@ fun DiscipuladoAdminSection(
             strokeWidth = 2.dp,
           )
           Spacer(modifier = Modifier.width(8.dp))
-          Text(if (isEditing) "Guardando en Firestore..." else "Publicando en Firestore...")
+          Text(if (isEditing) "Guardando en Firebase..." else "Publicando en Firebase...")
         } else {
           Icon(
             imageVector = Icons.Filled.CloudUpload,

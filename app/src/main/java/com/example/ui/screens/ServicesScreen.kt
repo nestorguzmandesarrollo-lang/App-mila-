@@ -517,13 +517,45 @@ fun ServicesScreen(
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.Bold,
               )
-              if (isSermonsSyncActive) {
-                Text(
-                  text = "Sincronizado en tiempo real",
-                  style = MaterialTheme.typography.labelSmall,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            val sermonsCountLabel =
+              if (sermons.size == 1) "1 prédica" else "${sermons.size} prédicas"
+            val syncStatusLabel =
+              when {
+                isSermonsSyncActive ->
+                  "☁️ Videoteca sincronizada · $sermonsCountLabel en la nube"
+                isSignedInWithGoogle && sermonsSyncError == null ->
+                  "☁️ Conectando videoteca en vivo..."
+                else ->
+                  "☁️ Respaldo local · $sermonsCountLabel guardadas"
               }
+
+            Surface(
+              modifier = Modifier.fillMaxWidth().testTag("sermons_sync_status_indicator"),
+              shape = RoundedCornerShape(10.dp),
+              color =
+                if (isSermonsSyncActive) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                else MaterialTheme.colorScheme.surface,
+              border =
+                BorderStroke(
+                  width = 1.dp,
+                  color =
+                    if (isSermonsSyncActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                    else MaterialTheme.colorScheme.outline,
+                ),
+            ) {
+              Text(
+                text = syncStatusLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color =
+                  if (isSermonsSyncActive) MaterialTheme.colorScheme.primary
+                  else MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = if (isSermonsSyncActive) FontWeight.SemiBold else FontWeight.Normal,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+              )
             }
 
             Spacer(modifier = Modifier.height(8.dp))

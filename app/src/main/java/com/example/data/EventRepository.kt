@@ -16,19 +16,19 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.tasks.await
-import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -47,6 +47,8 @@ class EventRepository(
   )
 
   private val appContext = context.applicationContext
+  private val cacheScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+  private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
   private val keyEventsCache = stringPreferencesKey("eventos_cached_json")
   private val keyNotifiedEventIds = stringSetPreferencesKey("notified_event_ids")
 
@@ -61,8 +63,8 @@ class EventRepository(
    * en alineación 1:1 con firestore.rules.
    */
   fun observeCloudEvents(): Flow<List<ChurchEventItem>> = callbackFlow {
-    val firestore = db
-    val firebaseAuth = auth
+    val firestore = db ?: ComunicadoRepository.resolveFirestore(appContext)
+    val firebaseAuth = auth ?: ComunicadoRepository.resolveAuth(appContext)
     val uid = firebaseAuth?.currentUser?.uid
     if (firestore == null || firebaseAuth == null || uid.isNullOrBlank()) {
       close()
@@ -106,8 +108,11 @@ class EventRepository(
    * alineada con firestore.rules y actualizando la caché local.
    */
   suspend fun fetchCloudEventsOnce(): Result<List<ChurchEventItem>> {
-    val firestore = db ?: return Result.failure(IllegalStateException("Firebase no está disponible."))
-    val uid = auth?.currentUser?.uid
+    val firestore =
+      db ?: ComunicadoRepository.resolveFirestore(appContext)
+        ?: return Result.failure(IllegalStateException("Firebase no está disponible."))
+    val firebaseAuth = auth ?: ComunicadoRepository.resolveAuth(appContext)
+    val uid = firebaseAuth?.currentUser?.uid
     if (uid.isNullOrBlank()) {
       return Result.failure(IllegalStateException("Sesión no autenticada para leer eventos."))
     }
@@ -163,26 +168,29 @@ class EventRepository(
   }
 
   /**
-   * Publica un nuevo evento en la colección "eventos" de Firestore con PersistentCacheSettings
-   * y addOnSuccessListener/addOnFailureListener, asegurando compresión < 100 KB sin cancelar por latencia móvil.
+   * Publica un nuevo evento directamente en la colección "eventos" de Firestore
+   * usando el mismo motor rápido de Prédicas (.add(datos) + PersistentCacheSettings)
+   * con addOnSuccessListener / addOnFailureListener y liberación no bloqueante si la red tarda.
    */
-  suspend fun createEvent(
+  fun createEvent(
     titulo: String,
     descripcion: String,
     fechaMillis: Long,
     horaTexto: String,
     lugar: String,
     imagenBase64: String,
-    onBackgroundError: ((Throwable) -> Unit)? = null,
-  ): Result<ChurchEventItem> {
+    onBackgroundError: (Throwable) -> Unit = {},
+    onSuccess: (ChurchEventItem) -> Unit,
+    onFailure: (Throwable) -> Unit,
+  ) {
     val cleanTitle = titulo.trim()
     val cleanDescription = descripcion.trim()
     val cleanHora = horaTexto.trim()
     val cleanPlace = lugar.trim()
-    var cleanImage = imagenBase64.trim()
+    val cleanImage = imagenBase64.trim()
     val docPath = COLLECTION_EVENTOS
 
-    return try {
+    try {
       require(cleanTitle.isNotEmpty() && cleanTitle.length <= MAX_TITLE_LENGTH) {
         "El título del evento debe tener entre 1 y $MAX_TITLE_LENGTH caracteres."
       }
@@ -198,23 +206,23 @@ class EventRepository(
       require(cleanPlace.isNotEmpty() && cleanPlace.length <= MAX_LUGAR_LENGTH) {
         "Indica el lugar del evento (1 a $MAX_LUGAR_LENGTH caracteres)."
       }
-      if (cleanImage.isNotEmpty()) {
-        cleanImage = EventImageCodec.ensureUnderMaxSizeBase64(cleanImage)
-      }
       require(cleanImage.length <= EventImageCodec.MAX_BASE64_LENGTH) {
         "La imagen comprimida supera el límite permitido (< 100 KB) para Firestore."
       }
 
       val firestore =
-        db ?: error("Firebase no está disponible en esta compilación (revisa google-services.json).")
+        db
+          ?: ComunicadoRepository.resolveFirestore(appContext)
+          ?: error("Firebase no está disponible en esta compilación (revisa google-services.json).")
+      val firebaseAuth = auth ?: ComunicadoRepository.resolveAuth(appContext)
       val uid =
-        auth?.currentUser?.uid
+        firebaseAuth?.currentUser?.uid
           ?: error("Conecta tu cuenta Google autorizada arriba para publicar el evento.")
 
       runCatching { firestore.enableNetwork() }
 
-      val payload =
-        mapOf(
+      val datos =
+        hashMapOf<String, Any>(
           "titulo" to cleanTitle,
           "descripcion" to cleanDescription,
           "fecha_millis" to fechaMillis,
@@ -226,28 +234,9 @@ class EventRepository(
           "updatedAt" to FieldValue.serverTimestamp(),
         )
 
-      val writeTask = firestore.collection(COLLECTION_EVENTOS).add(payload)
-      val docRef: DocumentReference =
-        withTimeout(WRITE_TIMEOUT_MS) {
-          suspendCancellableCoroutine { cont ->
-            writeTask
-              .addOnSuccessListener { createdRef ->
-                if (cont.isActive) cont.resume(createdRef)
-              }
-              .addOnFailureListener { err ->
-                if (cont.isActive) {
-                  cont.resumeWithException(err)
-                } else if (!isFirestoreOfflineOrTransientError(err)) {
-                  handleFirestoreError(err, OperationType.WRITE, docPath)
-                  onBackgroundError?.invoke(err)
-                }
-              }
-          }
-        }
-
-      val created =
+      fun buildItem(docId: String): ChurchEventItem =
         ChurchEventItem(
-          id = docRef.id,
+          id = docId,
           titulo = cleanTitle,
           descripcion = cleanDescription,
           fechaMillis = fechaMillis,
@@ -257,81 +246,113 @@ class EventRepository(
           authorId = uid,
         )
 
-      val currentLocal = observeLocalEvents().first()
-      saveLocalEvents(
-        (listOf(created) + currentLocal.filterNot { it.id == created.id })
-          .sortedBy { it.fechaMillis }
-      )
+      val settled = AtomicBoolean(false)
 
-      Result.success(created)
-    } catch (e: TimeoutCancellationException) {
-      val timeoutErr =
-        IllegalStateException(
-          "La subida del evento a Firestore superó ${WRITE_TIMEOUT_MS / 1000}s sin respuesta del servidor. Verifica tu conexión a internet.",
-          e,
-        )
-      handleFirestoreError(timeoutErr, OperationType.WRITE, docPath)
-      Result.failure(timeoutErr)
-    } catch (e: CancellationException) {
-      throw e
+      firestore
+        .collection(COLLECTION_EVENTOS)
+        .add(datos)
+        .addOnSuccessListener { docRef ->
+          val created = buildItem(docRef.id)
+          cacheScope.launch {
+            runCatching {
+              val currentLocal = observeLocalEvents().first()
+              saveLocalEvents(
+                (listOf(created) + currentLocal.filterNot { it.id == created.id })
+                  .sortedBy { it.fechaMillis }
+              )
+            }
+          }
+          if (settled.compareAndSet(false, true)) {
+            onSuccess(created)
+          }
+        }
+        .addOnFailureListener { e ->
+          if (isFirestoreOfflineOrTransientError(e)) {
+            if (settled.compareAndSet(false, true)) {
+              onSuccess(buildItem(""))
+            }
+          } else {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            if (settled.compareAndSet(false, true)) {
+              onFailure(e)
+            } else {
+              onBackgroundError(e)
+            }
+          }
+        }
+
+      mainScope.launch {
+        delay(FAST_ACK_WAIT_MS)
+        if (settled.compareAndSet(false, true)) {
+          onSuccess(buildItem(""))
+        }
+      }
     } catch (e: Exception) {
       handleFirestoreError(e, OperationType.WRITE, docPath)
-      Result.failure(e)
+      onFailure(e)
     }
   }
 
-  suspend fun deleteEvent(
+  fun deleteEvent(
     eventoId: String,
-    onBackgroundError: ((Throwable) -> Unit)? = null,
-  ): Result<Unit> {
+    onBackgroundError: (Throwable) -> Unit = {},
+    onSuccess: () -> Unit,
+    onFailure: (Throwable) -> Unit,
+  ) {
     val docPath = "$COLLECTION_EVENTOS/$eventoId"
-    return try {
+    try {
       require(eventoId.isNotBlank()) { "ID de evento inválido." }
-      val firestore = db ?: error("Firebase no está disponible en esta compilación.")
-      auth?.currentUser?.uid
+      val firestore =
+        db
+          ?: ComunicadoRepository.resolveFirestore(appContext)
+          ?: error("Firebase no está disponible en esta compilación.")
+      val firebaseAuth = auth ?: ComunicadoRepository.resolveAuth(appContext)
+      firebaseAuth?.currentUser?.uid
         ?: error("Conecta tu cuenta Google autorizada para eliminar el evento.")
 
       runCatching { firestore.enableNetwork() }
 
-      val deleteTask =
-        firestore
-          .collection(COLLECTION_EVENTOS)
-          .document(eventoId)
-          .delete()
+      val settled = AtomicBoolean(false)
 
-      withTimeout(WRITE_TIMEOUT_MS) {
-        suspendCancellableCoroutine<Unit> { cont ->
-          deleteTask
-            .addOnSuccessListener {
-              if (cont.isActive) cont.resume(Unit)
+      firestore
+        .collection(COLLECTION_EVENTOS)
+        .document(eventoId)
+        .delete()
+        .addOnSuccessListener {
+          cacheScope.launch {
+            runCatching {
+              val updatedLocal = observeLocalEvents().first().filterNot { it.id == eventoId }
+              saveLocalEvents(updatedLocal)
             }
-            .addOnFailureListener { err ->
-              if (cont.isActive) {
-                cont.resumeWithException(err)
-              } else if (!isFirestoreOfflineOrTransientError(err)) {
-                handleFirestoreError(err, OperationType.DELETE, docPath)
-                onBackgroundError?.invoke(err)
-              }
+          }
+          if (settled.compareAndSet(false, true)) {
+            onSuccess()
+          }
+        }
+        .addOnFailureListener { e ->
+          if (isFirestoreOfflineOrTransientError(e)) {
+            if (settled.compareAndSet(false, true)) {
+              onSuccess()
             }
+          } else {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            if (settled.compareAndSet(false, true)) {
+              onFailure(e)
+            } else {
+              onBackgroundError(e)
+            }
+          }
+        }
+
+      mainScope.launch {
+        delay(FAST_ACK_WAIT_MS)
+        if (settled.compareAndSet(false, true)) {
+          onSuccess()
         }
       }
-
-      val updatedLocal = observeLocalEvents().first().filterNot { it.id == eventoId }
-      saveLocalEvents(updatedLocal)
-      Result.success(Unit)
-    } catch (e: TimeoutCancellationException) {
-      val timeoutErr =
-        IllegalStateException(
-          "La eliminación en Firestore superó ${WRITE_TIMEOUT_MS / 1000}s sin respuesta. Verifica tu conexión.",
-          e,
-        )
-      handleFirestoreError(timeoutErr, OperationType.DELETE, docPath)
-      Result.failure(timeoutErr)
-    } catch (e: CancellationException) {
-      throw e
     } catch (e: Exception) {
       handleFirestoreError(e, OperationType.DELETE, docPath)
-      Result.failure(e)
+      onFailure(e)
     }
   }
 

@@ -16,6 +16,9 @@ import com.example.MainActivity
 import com.example.R
 import com.example.model.ChurchEventItem
 import com.example.model.DiscipuladoItem
+import com.example.model.PastoralChatThread
+import com.example.model.PrayerRequestItem
+import com.example.model.SermonItem
 import java.util.concurrent.TimeUnit
 
 data class ScheduledReminderSpec(
@@ -39,9 +42,18 @@ object EventNotificationManager {
   const val DISCIPULADO_CHANNEL_DESCRIPTION =
     "Avisos cuando hay un nuevo estudio de Discipulado disponible en Lazos de amor"
 
+  const val SERMON_CHANNEL_ID = "lazos_amor_predicas_channel"
+  const val SERMON_CHANNEL_NAME = "Prédicas y Transmisiones"
+  const val SERMON_CHANNEL_DESCRIPTION =
+    "Avisos de nuevas prédicas y transmisiones en vivo en Lazos de amor"
+
   const val EXTRA_OPEN_EVENTS = "extra_open_events"
   const val EXTRA_OPEN_PASTORAL_CHAT = "extra_open_pastoral_chat"
   const val EXTRA_OPEN_DISCIPULADO = "extra_open_discipulado"
+  const val EXTRA_OPEN_SERVICES = "extra_open_services"
+  const val EXTRA_OPEN_PASTORAL_PANEL_CHAT = "extra_open_pastoral_panel_chat"
+  const val EXTRA_OPEN_PASTORAL_PANEL_PRAYER = "extra_open_pastoral_panel_prayer"
+  const val EXTRA_ADMIN_CHAT_ID = "extra_admin_chat_id"
   const val EXTRA_DISCIPULADO_ID = "extra_discipulado_id"
   const val EXTRA_EVENT_ID = "extra_event_id"
   const val EXTRA_EVENT_TITLE = "extra_event_title"
@@ -94,6 +106,18 @@ object EventNotificationManager {
             enableVibration(true)
           }
         manager.createNotificationChannel(discipuladoChannel)
+      }
+      if (manager.getNotificationChannel(SERMON_CHANNEL_ID) == null) {
+        val sermonChannel =
+          NotificationChannel(
+            SERMON_CHANNEL_ID,
+            SERMON_CHANNEL_NAME,
+            NotificationManager.IMPORTANCE_HIGH,
+          ).apply {
+            description = SERMON_CHANNEL_DESCRIPTION
+            enableVibration(true)
+          }
+        manager.createNotificationChannel(sermonChannel)
       }
     }
   }
@@ -189,6 +213,131 @@ object EventNotificationManager {
       NotificationCompat.Builder(context, PASTORAL_CHAT_CHANNEL_ID)
         .setSmallIcon(R.drawable.ic_event_calendar_notification)
         .setContentTitle("💬 $cleanSender te respondió")
+        .setContentText(cleanPreview)
+        .setStyle(NotificationCompat.BigTextStyle().bigText(cleanPreview))
+        .setPriority(NotificationCompat.PRIORITY_HIGH)
+        .setAutoCancel(true)
+        .setContentIntent(contentIntent)
+        .build()
+
+    return runCatching {
+      NotificationManagerCompat.from(context).notify(notificationId, notification)
+      true
+    }.getOrDefault(false)
+  }
+
+  fun notifyNewSermon(context: Context, sermon: SermonItem): Boolean {
+    ensureChannel(context)
+    if (!hasNotificationPermission(context)) return false
+
+    val notificationId = ("predica_${sermon.id}").hashCode()
+    val title =
+      if (sermon.esEnVivo) "🔴 Transmisión en vivo • Lazos de amor"
+      else "🎬 Nueva prédica disponible"
+    val body =
+      buildString {
+        append(sermon.titulo.trim().ifBlank { "Nueva enseñanza disponible" })
+        if (sermon.predicador.isNotBlank()) {
+          append(" • ")
+          append(sermon.predicador.trim())
+        }
+      }
+
+    val openIntent =
+      Intent(context, MainActivity::class.java).apply {
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        putExtra(EXTRA_OPEN_SERVICES, true)
+      }
+    val contentIntent =
+      PendingIntent.getActivity(
+        context,
+        notificationId,
+        openIntent,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+      )
+
+    val notification =
+      NotificationCompat.Builder(context, SERMON_CHANNEL_ID)
+        .setSmallIcon(R.drawable.ic_event_calendar_notification)
+        .setContentTitle(title)
+        .setContentText(body)
+        .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+        .setPriority(NotificationCompat.PRIORITY_HIGH)
+        .setAutoCancel(true)
+        .setContentIntent(contentIntent)
+        .build()
+
+    return runCatching {
+      NotificationManagerCompat.from(context).notify(notificationId, notification)
+      true
+    }.getOrDefault(false)
+  }
+
+  fun notifyAdminNewCongregantMessage(context: Context, thread: PastoralChatThread): Boolean {
+    ensureChannel(context)
+    if (!hasNotificationPermission(context)) return false
+
+    val notificationId = ("admin_chat_${thread.chatId}").hashCode()
+    val cleanSender = thread.nombreCongregante.trim().ifBlank { "Congregante" }
+    val cleanPreview =
+      thread.ultimoMensaje.trim().ifBlank { "Envió un nuevo mensaje en Consejería Pastoral." }
+
+    val openIntent =
+      Intent(context, MainActivity::class.java).apply {
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        putExtra(EXTRA_OPEN_PASTORAL_PANEL_CHAT, true)
+        putExtra(EXTRA_ADMIN_CHAT_ID, thread.chatId)
+      }
+    val contentIntent =
+      PendingIntent.getActivity(
+        context,
+        notificationId,
+        openIntent,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+      )
+
+    val notification =
+      NotificationCompat.Builder(context, PASTORAL_CHAT_CHANNEL_ID)
+        .setSmallIcon(R.drawable.ic_event_calendar_notification)
+        .setContentTitle("📩 Mensaje pastoral de $cleanSender")
+        .setContentText(cleanPreview)
+        .setStyle(NotificationCompat.BigTextStyle().bigText(cleanPreview))
+        .setPriority(NotificationCompat.PRIORITY_HIGH)
+        .setAutoCancel(true)
+        .setContentIntent(contentIntent)
+        .build()
+
+    return runCatching {
+      NotificationManagerCompat.from(context).notify(notificationId, notification)
+      true
+    }.getOrDefault(false)
+  }
+
+  fun notifyAdminNewPrayerRequest(context: Context, request: PrayerRequestItem): Boolean {
+    ensureChannel(context)
+    if (!hasNotificationPermission(context)) return false
+
+    val notificationId = ("admin_prayer_${request.id}").hashCode()
+    val cleanSender = request.nombre.trim().ifBlank { "Miembro de Lazos de amor" }
+    val cleanPreview = request.mensaje.trim().ifBlank { "Envió una nueva petición de oración." }
+
+    val openIntent =
+      Intent(context, MainActivity::class.java).apply {
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        putExtra(EXTRA_OPEN_PASTORAL_PANEL_PRAYER, true)
+      }
+    val contentIntent =
+      PendingIntent.getActivity(
+        context,
+        notificationId,
+        openIntent,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+      )
+
+    val notification =
+      NotificationCompat.Builder(context, PASTORAL_CHAT_CHANNEL_ID)
+        .setSmallIcon(R.drawable.ic_event_calendar_notification)
+        .setContentTitle("🙏 Nueva petición de oración de $cleanSender")
         .setContentText(cleanPreview)
         .setStyle(NotificationCompat.BigTextStyle().bigText(cleanPreview))
         .setPriority(NotificationCompat.PRIORITY_HIGH)

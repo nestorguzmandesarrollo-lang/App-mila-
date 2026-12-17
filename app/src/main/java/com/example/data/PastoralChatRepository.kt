@@ -3,6 +3,7 @@ package com.example.data
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
@@ -22,6 +23,7 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -49,6 +51,8 @@ class PastoralChatRepository(
   private val keyChatId = stringPreferencesKey("pastoral_chat_id")
   private val keyCongregantName = stringPreferencesKey("pastoral_congregant_name")
   private val keyNotifiedPastorMsgIds = stringSetPreferencesKey("notified_pastor_msg_ids")
+  private val keyNotifiedAdminThreadEvents = stringSetPreferencesKey("notified_admin_thread_events")
+  private val keyAdminInboxBaselineSeeded = booleanPreferencesKey("admin_inbox_notif_baseline_seeded")
 
   fun observeLocalIdentity(): Flow<PastoralChatIdentity> =
     appContext.pastoralChatDataStore.data.map { prefs ->
@@ -141,9 +145,76 @@ class PastoralChatRepository(
     }
   }
 
+  /**
+   * Registra en DataStore los hilos con mensajes nuevos del congregante ya notificados
+   * para dispositivos con sesión pastoral activa y evita alertas duplicadas.
+   */
+  suspend fun claimUnnotifiedAdminThreads(
+    threads: List<PastoralChatThread>,
+    nowMillis: Long = System.currentTimeMillis(),
+  ): List<PastoralChatThread> {
+    val unreadThreads =
+      threads.filter {
+        it.noLeidoAdmin &&
+          !it.archivado &&
+          it.chatId.isNotBlank() &&
+          it.ultimoMensaje.isNotBlank()
+      }
+    val newlyDetected = mutableListOf<PastoralChatThread>()
+    appContext.pastoralChatDataStore.edit { prefs ->
+      val hasBaseline = prefs[keyAdminInboxBaselineSeeded] ?: false
+      val seen = prefs[keyNotifiedAdminThreadEvents].orEmpty()
+      val updated = seen.toMutableSet()
+
+      if (!hasBaseline) {
+        prefs[keyAdminInboxBaselineSeeded] = true
+        if (unreadThreads.isNotEmpty()) {
+          val sorted = unreadThreads.sortedByDescending { it.fechaActualizacionMillis }
+          val newest = sorted.first()
+          val newestKey = adminThreadEventKey(newest)
+          val oneHourMs = TimeUnit.HOURS.toMillis(1)
+          if (newestKey !in seen && newest.fechaActualizacionMillis >= nowMillis - oneHourMs) {
+            newlyDetected.add(newest)
+          }
+          sorted.forEach { updated.add(adminThreadEventKey(it)) }
+          prefs[keyNotifiedAdminThreadEvents] = updated.toList().takeLast(200).toSet()
+        }
+      } else {
+        unreadThreads.forEach { thread ->
+          val key = adminThreadEventKey(thread)
+          if (key !in seen) {
+            newlyDetected.add(thread)
+            updated.add(key)
+          }
+        }
+        if (newlyDetected.isNotEmpty()) {
+          prefs[keyNotifiedAdminThreadEvents] = updated.toList().takeLast(200).toSet()
+        }
+      }
+    }
+    return newlyDetected
+  }
+
+  suspend fun markAdminThreadsNotified(threads: List<PastoralChatThread>) {
+    val keys =
+      threads
+        .filter { it.noLeidoAdmin && !it.archivado && it.chatId.isNotBlank() && it.ultimoMensaje.isNotBlank() }
+        .map(::adminThreadEventKey)
+    if (keys.isEmpty()) return
+    appContext.pastoralChatDataStore.edit { prefs ->
+      val updated = prefs[keyNotifiedAdminThreadEvents].orEmpty().toMutableSet()
+      if (updated.addAll(keys)) {
+        prefs[keyNotifiedAdminThreadEvents] = updated.toList().takeLast(200).toSet()
+      }
+    }
+  }
+
+  private fun adminThreadEventKey(thread: PastoralChatThread): String =
+    "${thread.chatId}_${thread.fechaActualizacionMillis}_${thread.ultimoMensaje.hashCode()}"
+
   fun observeCongregantThread(chatId: String): Flow<PastoralChatThread?> = callbackFlow {
-    val firestore = db
-    val firebaseAuth = auth
+    val firestore = db ?: ComunicadoRepository.resolveFirestore(appContext)
+    val firebaseAuth = auth ?: ComunicadoRepository.resolveAuth(appContext)
     val uid = firebaseAuth?.currentUser?.uid
     if (firestore == null || firebaseAuth == null || uid.isNullOrBlank() || chatId.isBlank()) {
       trySend(null)
@@ -172,8 +243,8 @@ class PastoralChatRepository(
   }
 
   fun observeCongregantMessages(chatId: String): Flow<List<PastoralChatMessage>> = callbackFlow {
-    val firestore = db
-    val firebaseAuth = auth
+    val firestore = db ?: ComunicadoRepository.resolveFirestore(appContext)
+    val firebaseAuth = auth ?: ComunicadoRepository.resolveAuth(appContext)
     val uid = firebaseAuth?.currentUser?.uid
     if (firestore == null || firebaseAuth == null || uid.isNullOrBlank() || chatId.isBlank()) {
       trySend(emptyList())
@@ -218,8 +289,8 @@ class PastoralChatRepository(
   }
 
   fun observeAdminThreads(): Flow<List<PastoralChatThread>> = callbackFlow {
-    val firestore = db
-    val firebaseAuth = auth
+    val firestore = db ?: ComunicadoRepository.resolveFirestore(appContext)
+    val firebaseAuth = auth ?: ComunicadoRepository.resolveAuth(appContext)
     val uid = firebaseAuth?.currentUser?.uid
     if (firestore == null || firebaseAuth == null || uid.isNullOrBlank()) {
       close()
@@ -256,8 +327,8 @@ class PastoralChatRepository(
   }
 
   fun observeAdminMessages(chatId: String): Flow<List<PastoralChatMessage>> = callbackFlow {
-    val firestore = db
-    val firebaseAuth = auth
+    val firestore = db ?: ComunicadoRepository.resolveFirestore(appContext)
+    val firebaseAuth = auth ?: ComunicadoRepository.resolveAuth(appContext)
     val uid = firebaseAuth?.currentUser?.uid
     if (firestore == null || firebaseAuth == null || uid.isNullOrBlank() || chatId.isBlank()) {
       trySend(emptyList())
@@ -316,10 +387,15 @@ class PastoralChatRepository(
         "Escribe un mensaje de entre 1 y $MAX_MESSAGE_LENGTH caracteres."
       }
 
-      val firestore = db ?: error("Firebase no está disponible en esta compilación.")
+      val firestore =
+        db
+          ?: ComunicadoRepository.resolveFirestore(appContext)
+          ?: error("Firebase no está disponible en esta compilación.")
+      val firebaseAuth = auth ?: ComunicadoRepository.resolveAuth(appContext)
       val uid =
-        auth?.currentUser?.uid
+        firebaseAuth?.currentUser?.uid
           ?: error("Inicia sesión con tu cuenta Google para escribir al equipo pastoral.")
+      runCatching { firestore.enableNetwork() }
 
       val threadRef = firestore.collection(COLLECTION_CHATS).document(chatId)
       val messageId = "msg_${UUID.randomUUID().toString().replace("-", "").take(20)}"
@@ -369,6 +445,9 @@ class PastoralChatRepository(
       // Con PersistentCacheSettings, commit() escribe de inmediato en caché local y sincroniza
       // automáticamente en segundo plano aunque el cliente esté sincronizando o sin conexión.
       val commitTask = batch.commit()
+      commitTask.addOnSuccessListener {
+        // Confirmado en Firestore
+      }
       commitTask.addOnFailureListener { err ->
         if (!isFirestoreOfflineOrTransientError(err)) {
           handleFirestoreError(err, OperationType.WRITE, docPath)
@@ -406,9 +485,14 @@ class PastoralChatRepository(
         "Escribe una respuesta de entre 1 y $MAX_MESSAGE_LENGTH caracteres."
       }
 
-      val firestore = db ?: error("Firebase no está disponible en esta compilación.")
-      auth?.currentUser?.uid
+      val firestore =
+        db
+          ?: ComunicadoRepository.resolveFirestore(appContext)
+          ?: error("Firebase no está disponible en esta compilación.")
+      val firebaseAuth = auth ?: ComunicadoRepository.resolveAuth(appContext)
+      firebaseAuth?.currentUser?.uid
         ?: error("Conecta tu cuenta Google pastoral para responder.")
+      runCatching { firestore.enableNetwork() }
 
       val threadRef = firestore.collection(COLLECTION_CHATS).document(thread.chatId)
       val messageId = "msg_${UUID.randomUUID().toString().replace("-", "").take(20)}"
@@ -437,6 +521,9 @@ class PastoralChatRepository(
         ),
       )
       val commitTask = batch.commit()
+      commitTask.addOnSuccessListener {
+        // Confirmado en Firestore
+      }
       commitTask.addOnFailureListener { err ->
         if (!isFirestoreOfflineOrTransientError(err)) {
           handleFirestoreError(err, OperationType.WRITE, docPath)
@@ -461,8 +548,10 @@ class PastoralChatRepository(
     val docPath = "$COLLECTION_CHATS/$chatId"
     return try {
       if (chatId.isBlank()) return Result.success(Unit)
-      val firestore = db ?: return Result.success(Unit)
-      if (auth?.currentUser?.uid.isNullOrBlank()) return Result.success(Unit)
+      val firestore = db ?: ComunicadoRepository.resolveFirestore(appContext) ?: return Result.success(Unit)
+      val firebaseAuth = auth ?: ComunicadoRepository.resolveAuth(appContext)
+      if (firebaseAuth?.currentUser?.uid.isNullOrBlank()) return Result.success(Unit)
+      runCatching { firestore.enableNetwork() }
       val task =
         firestore
           .collection(COLLECTION_CHATS)
@@ -491,8 +580,10 @@ class PastoralChatRepository(
     val docPath = "$COLLECTION_CHATS/$chatId"
     return try {
       if (chatId.isBlank()) return Result.success(Unit)
-      val firestore = db ?: return Result.success(Unit)
-      if (auth?.currentUser?.uid.isNullOrBlank()) return Result.success(Unit)
+      val firestore = db ?: ComunicadoRepository.resolveFirestore(appContext) ?: return Result.success(Unit)
+      val firebaseAuth = auth ?: ComunicadoRepository.resolveAuth(appContext)
+      if (firebaseAuth?.currentUser?.uid.isNullOrBlank()) return Result.success(Unit)
+      runCatching { firestore.enableNetwork() }
       val task =
         firestore
           .collection(COLLECTION_CHATS)
@@ -521,8 +612,13 @@ class PastoralChatRepository(
     val docPath = "$COLLECTION_CHATS/$chatId"
     return try {
       require(chatId.isNotBlank()) { "Conversación inválida." }
-      val firestore = db ?: error("Firebase no está disponible en esta compilación.")
-      auth?.currentUser?.uid ?: error("Conecta tu cuenta Google pastoral.")
+      val firestore =
+        db
+          ?: ComunicadoRepository.resolveFirestore(appContext)
+          ?: error("Firebase no está disponible en esta compilación.")
+      val firebaseAuth = auth ?: ComunicadoRepository.resolveAuth(appContext)
+      firebaseAuth?.currentUser?.uid ?: error("Conecta tu cuenta Google pastoral.")
+      runCatching { firestore.enableNetwork() }
 
       val task =
         firestore

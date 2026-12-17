@@ -484,7 +484,7 @@ fun EventAdminSection(
             strokeWidth = 2.dp,
           )
           Spacer(modifier = Modifier.width(8.dp))
-          Text("Publicando evento...")
+          Text("Publicando en Firebase...")
         } else {
           Icon(
             imageVector = Icons.Filled.CloudUpload,

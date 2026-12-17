@@ -11,13 +11,14 @@ import androidx.work.WorkerParameters
 import com.example.data.ComunicadoRepository
 import com.example.data.DiscipuladoRepository
 import com.example.data.EventRepository
+import com.example.data.SermonRepository
 import com.example.data.isFirestoreOfflineOrTransientError
 import com.google.firebase.FirebaseApp
 import java.util.concurrent.TimeUnit
 
 /**
- * Trabajador periódico (cada 15 min) de respaldo para sincronizar "discipulados" y "eventos"
- * desde Firebase Firestore cuando la app no está en primer plano y notificar novedades sin repetir.
+ * Trabajador periódico (cada 15 min) de respaldo para sincronizar "discipulados", "eventos"
+ * y "predicas" desde Firebase Firestore cuando la app no está en primer plano y notificar novedades sin repetir.
  */
 class FirestoreSyncWorker(
   appContext: Context,
@@ -43,6 +44,7 @@ class FirestoreSyncWorker(
 
     val discipuladoRepo = DiscipuladoRepository(applicationContext)
     val eventRepo = EventRepository(applicationContext)
+    val sermonRepo = SermonRepository(applicationContext)
 
     var transientFailure = false
     val now = System.currentTimeMillis()
@@ -84,9 +86,25 @@ class FirestoreSyncWorker(
       },
     )
 
+    val sermonsResult = sermonRepo.fetchCloudSermonsOnce()
+    sermonsResult.fold(
+      onSuccess = { sermons ->
+        val newlyAdded = sermonRepo.claimUnnotifiedSermons(sermons, nowMillis = now)
+        newlyAdded.forEach { newSermon ->
+          EventNotificationManager.notifyNewSermon(applicationContext, newSermon)
+        }
+      },
+      onFailure = { err ->
+        if (isFirestoreOfflineOrTransientError(err)) {
+          transientFailure = true
+        }
+      },
+    )
+
     return if (transientFailure &&
       discipuladosResult.isFailure &&
       eventsResult.isFailure &&
+      sermonsResult.isFailure &&
       runAttemptCount < 3
     ) {
       Result.retry()

@@ -215,6 +215,23 @@ fun CasaDePazApp(
       val discipuladoId = activityIntent.getStringExtra(EventNotificationManager.EXTRA_DISCIPULADO_ID)
       viewModel.openDiscipulado(focusedDiscipuladoId = discipuladoId)
       activityIntent.removeExtra(EventNotificationManager.EXTRA_OPEN_DISCIPULADO)
+    } else if (
+      activityIntent?.getBooleanExtra(EventNotificationManager.EXTRA_OPEN_SERVICES, false) == true
+    ) {
+      viewModel.selectDestination(AppDestination.SERVICIOS)
+      activityIntent.removeExtra(EventNotificationManager.EXTRA_OPEN_SERVICES)
+    } else if (
+      activityIntent?.getBooleanExtra(EventNotificationManager.EXTRA_OPEN_PASTORAL_PANEL_CHAT, false) == true
+    ) {
+      val chatId = activityIntent.getStringExtra(EventNotificationManager.EXTRA_ADMIN_CHAT_ID)
+      viewModel.openPanelPastoralFromNotification(targetTab = "CONSEJERIA", chatId = chatId)
+      activityIntent.removeExtra(EventNotificationManager.EXTRA_OPEN_PASTORAL_PANEL_CHAT)
+      activityIntent.removeExtra(EventNotificationManager.EXTRA_ADMIN_CHAT_ID)
+    } else if (
+      activityIntent?.getBooleanExtra(EventNotificationManager.EXTRA_OPEN_PASTORAL_PANEL_PRAYER, false) == true
+    ) {
+      viewModel.openPanelPastoralFromNotification(targetTab = "ORACION", chatId = null)
+      activityIntent.removeExtra(EventNotificationManager.EXTRA_OPEN_PASTORAL_PANEL_PRAYER)
     }
     if (launchIntent != null) {
       onConsumeLaunchIntent()
@@ -344,6 +361,8 @@ fun CasaDePazApp(
             adminChatMessages = uiState.adminChatMessages,
             adminChatsError = uiState.adminChatsError,
             isSendingChatReply = uiState.isSendingChatMessage,
+            isSermonsSyncActive = uiState.isSermonsSyncActive,
+            initialPastoralTabKey = uiState.panelPastoralInitialTabKey,
             ofrendasConfig = uiState.ofrendasConfig,
             adminSession = uiState.adminSession,
             adminConfig = uiState.adminConfig,

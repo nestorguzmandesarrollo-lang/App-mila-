@@ -122,6 +122,8 @@ fun PredicasAdminScreen(
   adminChatMessages: List<PastoralChatMessage> = emptyList(),
   adminChatsError: String? = null,
   isSendingChatReply: Boolean = false,
+  isSermonsSyncActive: Boolean = false,
+  initialPastoralTabKey: String = "PREDICAS",
   ofrendasConfig: OfrendasConfig,
   adminSession: AdminSessionState,
   adminConfig: AdminConfigData,
@@ -195,7 +197,16 @@ fun PredicasAdminScreen(
   onSignOutAdmin: () -> Unit,
   onClose: () -> Unit,
 ) {
-  var activeTab by rememberSaveable { mutableStateOf(PastoralTab.PREDICAS) }
+  var activeTab by rememberSaveable {
+    mutableStateOf(
+      PastoralTab.entries.firstOrNull { it.name == initialPastoralTabKey } ?: PastoralTab.PREDICAS
+    )
+  }
+  LaunchedEffect(initialPastoralTabKey) {
+    PastoralTab.entries.firstOrNull { it.name == initialPastoralTabKey }?.let { requested ->
+      activeTab = requested
+    }
+  }
   val mainScrollState = rememberScrollState()
   BackHandler {
     if (activeTab == PastoralTab.CONSEJERIA && selectedAdminChatId != null) {
@@ -208,6 +219,7 @@ fun PredicasAdminScreen(
   val context = LocalContext.current
   LaunchedEffect(Unit) {
     ComunicadoRepository.enableFirestoreNetwork(context)
+    onGoogleAuthChanged()
   }
   val coroutineScope = rememberCoroutineScope()
   val credentialManager = remember(context) { CredentialManager.create(context) }
@@ -755,9 +767,16 @@ fun PredicasAdminScreen(
                   )
                 }
                 Text(
-                  text = "Enciende o apaga el interruptor En Vivo al iniciar o terminar el servicio.",
+                  text =
+                    if (isSermonsSyncActive) {
+                      "☁️ Videoteca sincronizada en vivo (${sermons.size} en la nube). Enciende o apaga En Vivo al iniciar o terminar."
+                    } else {
+                      "Enciende o apaga el interruptor En Vivo al iniciar o terminar el servicio."
+                    },
                   style = MaterialTheme.typography.bodySmall,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  color =
+                    if (isSermonsSyncActive) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 

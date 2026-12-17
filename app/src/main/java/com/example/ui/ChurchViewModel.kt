@@ -110,6 +110,7 @@ data class ChurchUiState(
   val selectedAdminChatId: String? = null,
   val adminChatMessages: List<PastoralChatMessage> = emptyList(),
   val adminChatsError: String? = null,
+  val panelPastoralInitialTabKey: String = "PREDICAS",
   val discipulados: List<DiscipuladoItem> = emptyList(),
   val isDiscipuladosSyncActive: Boolean = false,
   val discipuladosSyncError: String? = null,
@@ -551,6 +552,11 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
                               sermonsSyncError = null,
                             )
                           }
+                          val newlyAdded = sermonRepository.claimUnnotifiedSermons(event.items)
+                          val app = getApplication<Application>()
+                          newlyAdded.forEach { newSermon ->
+                            EventNotificationManager.notifyNewSermon(app, newSermon)
+                          }
                         }
                         is SermonsSyncEvent.Error -> {
                           _uiState.update { state ->
@@ -694,10 +700,20 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
           }
           .collect { event ->
             when (event) {
-              is PrayerSyncEvent.Synced ->
+              is PrayerSyncEvent.Synced -> {
                 _uiState.update {
                   it.copy(prayerRequests = event.items, prayerRequestsError = null)
                 }
+                if (_uiState.value.adminSession.isAdminAuthenticated) {
+                  val newlyAdded = sermonRepository.claimUnnotifiedPrayerRequests(event.items)
+                  if (!_uiState.value.isPanelPastoralOpen) {
+                    val app = getApplication<Application>()
+                    newlyAdded.lastOrNull()?.let { latestRequest ->
+                      EventNotificationManager.notifyAdminNewPrayerRequest(app, latestRequest)
+                    }
+                  }
+                }
+              }
               is PrayerSyncEvent.Error ->
                 _uiState.update { it.copy(prayerRequestsError = event.message) }
             }
@@ -730,10 +746,33 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
           }
           .collect { event ->
             when (event) {
-              is AdminChatsSyncEvent.Synced ->
+              is AdminChatsSyncEvent.Synced -> {
                 _uiState.update {
                   it.copy(adminChatThreads = event.items, adminChatsError = null)
                 }
+                if (_uiState.value.adminSession.isAdminAuthenticated) {
+                  val openChatId =
+                    if (_uiState.value.isPanelPastoralOpen) _uiState.value.selectedAdminChatId
+                    else null
+                  if (!openChatId.isNullOrBlank()) {
+                    val openThreads = event.items.filter { it.chatId == openChatId }
+                    if (openThreads.isNotEmpty()) {
+                      pastoralChatRepository.markAdminThreadsNotified(openThreads)
+                    }
+                  }
+                  val remaining =
+                    if (!openChatId.isNullOrBlank()) {
+                      event.items.filterNot { it.chatId == openChatId }
+                    } else {
+                      event.items
+                    }
+                  val newlyAdded = pastoralChatRepository.claimUnnotifiedAdminThreads(remaining)
+                  val app = getApplication<Application>()
+                  newlyAdded.lastOrNull()?.let { latestThread ->
+                    EventNotificationManager.notifyAdminNewCongregantMessage(app, latestThread)
+                  }
+                }
+              }
               is AdminChatsSyncEvent.Error ->
                 _uiState.update { it.copy(adminChatsError = event.message) }
             }
@@ -893,10 +932,23 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
   }
 
   fun openPanelPastoral() {
+    refreshAuthState()
     ensurePanelPastoralNetworkReady()
     _uiState.update { it.copy(isPanelPastoralOpen = true) }
     observePrayerRequestsIfAuthorized()
     observeAdminChatsIfAuthorized()
+  }
+
+  fun openPanelPastoralFromNotification(targetTab: String, chatId: String?) {
+    if (_uiState.value.adminSession.isAdminAuthenticated) {
+      _uiState.update { it.copy(panelPastoralInitialTabKey = targetTab) }
+      openPanelPastoral()
+      if (!chatId.isNullOrBlank()) {
+        selectAdminChatThread(chatId)
+      }
+    } else {
+      openAdminAuthOrPastoralPanel()
+    }
   }
 
   fun closePanelPastoral() {
@@ -904,6 +956,7 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
     _uiState.update {
       it.copy(
         isPanelPastoralOpen = false,
+        panelPastoralInitialTabKey = "PREDICAS",
         selectedAdminChatId = null,
         adminChatMessages = emptyList(),
       )
@@ -1145,97 +1198,75 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
     onResult: (Boolean, String) -> Unit,
   ) {
     if (_uiState.value.isMutatingEvent) return
-    viewModelScope.launch {
-      _uiState.update { it.copy(isMutatingEvent = true) }
-      try {
-        val result =
-          eventRepository.createEvent(
-            titulo = titulo,
-            descripcion = descripcion,
-            fechaMillis = fechaMillis,
-            horaTexto = horaTexto,
-            lugar = lugar,
-            imagenBase64 = imagenBase64,
-            onBackgroundError = { err ->
-              val msg = mapFirestoreWriteError(err, "No se pudo sincronizar el evento.")
-              _uiState.update { it.copy(eventsSyncError = msg) }
-            },
-          )
-        result.fold(
-          onSuccess = { created ->
+    _uiState.update { it.copy(isMutatingEvent = true) }
+    eventRepository.createEvent(
+      titulo = titulo,
+      descripcion = descripcion,
+      fechaMillis = fechaMillis,
+      horaTexto = horaTexto,
+      lugar = lugar,
+      imagenBase64 = imagenBase64,
+      onBackgroundError = { err ->
+        val msg = mapFirestoreWriteError(err, "No se pudo sincronizar el evento.")
+        _uiState.update { it.copy(eventsSyncError = msg) }
+      },
+      onSuccess = { created ->
+        if (created.id.isNotBlank()) {
+          val app = getApplication<Application>()
+          runCatching { EventNotificationManager.scheduleRemindersForEvent(app, created) }
+        }
+        _uiState.update { state ->
+          val merged =
             if (created.id.isNotBlank()) {
-              val app = getApplication<Application>()
-              runCatching { EventNotificationManager.scheduleRemindersForEvent(app, created) }
+              (listOf(created) + state.events.filterNot { it.id == created.id })
+                .sortedBy { it.fechaMillis }
+            } else {
+              state.events
             }
-            _uiState.update { state ->
-              val merged =
-                if (created.id.isNotBlank()) {
-                  (listOf(created) + state.events.filterNot { it.id == created.id })
-                    .sortedBy { it.fechaMillis }
-                } else {
-                  state.events
-                }
-              state.copy(events = merged, isMutatingEvent = false)
-            }
-            val docIdLine =
-              created.id.takeIf { it.isNotBlank() }?.let { "ID del documento: $it" }
-                ?: "Documento sincronizado en Firestore."
-            onResult(true, "✅ Evento publicado en Firestore (eventos).\n$docIdLine")
-          },
-          onFailure = { err ->
-            _uiState.update { it.copy(isMutatingEvent = false) }
-            onResult(false, mapFirestoreWriteError(err, "No se pudo publicar el evento."))
-          },
+          state.copy(events = merged, isMutatingEvent = false, eventsSyncError = null)
+        }
+        val detail =
+          created.id.takeIf { it.isNotBlank() }?.let { "ID: $it" }
+            ?: "Sincronizando en segundo plano con la nube."
+        onResult(true, "✅ Guardado en Firebase\n$detail")
+      },
+      onFailure = { err ->
+        _uiState.update { it.copy(isMutatingEvent = false) }
+        onResult(
+          false,
+          "❌ Error Firebase: ${mapFirestoreWriteError(err, "No se pudo publicar el evento.")}",
         )
-      } catch (e: CancellationException) {
-        throw e
-      } catch (e: Exception) {
-        _uiState.update { it.copy(isMutatingEvent = false) }
-        onResult(false, mapFirestoreWriteError(e, "No se pudo publicar el evento."))
-      } finally {
-        _uiState.update { it.copy(isMutatingEvent = false) }
-      }
-    }
+      },
+    )
   }
 
   fun deleteEvent(eventoId: String, onResult: (Boolean, String) -> Unit) {
     if (_uiState.value.isMutatingEvent) return
-    viewModelScope.launch {
-      _uiState.update { it.copy(isMutatingEvent = true) }
-      try {
-        val result =
-          eventRepository.deleteEvent(
-            eventoId = eventoId,
-            onBackgroundError = { err ->
-              val msg = mapFirestoreWriteError(err, "No se pudo sincronizar la eliminación del evento.")
-              _uiState.update { it.copy(eventsSyncError = msg) }
-            },
+    _uiState.update { it.copy(isMutatingEvent = true) }
+    eventRepository.deleteEvent(
+      eventoId = eventoId,
+      onBackgroundError = { err ->
+        val msg = mapFirestoreWriteError(err, "No se pudo sincronizar la eliminación del evento.")
+        _uiState.update { it.copy(eventsSyncError = msg) }
+      },
+      onSuccess = {
+        EventNotificationManager.cancelRemindersForEvent(getApplication(), eventoId)
+        _uiState.update { state ->
+          state.copy(
+            events = state.events.filterNot { it.id == eventoId },
+            isMutatingEvent = false,
           )
-        result.fold(
-          onSuccess = {
-            EventNotificationManager.cancelRemindersForEvent(getApplication(), eventoId)
-            _uiState.update { state ->
-              state.copy(
-                events = state.events.filterNot { it.id == eventoId },
-                isMutatingEvent = false,
-              )
-            }
-            onResult(true, "Evento eliminado del calendario.")
-          },
-          onFailure = { err ->
-            _uiState.update { it.copy(isMutatingEvent = false) }
-            onResult(false, mapFirestoreWriteError(err, "No se pudo eliminar el evento."))
-          },
+        }
+        onResult(true, "Evento eliminado del calendario.")
+      },
+      onFailure = { err ->
+        _uiState.update { it.copy(isMutatingEvent = false) }
+        onResult(
+          false,
+          "❌ Error Firebase: ${mapFirestoreWriteError(err, "No se pudo eliminar el evento.")}",
         )
-      } catch (e: CancellationException) {
-        throw e
-      } catch (e: Exception) {
-        _uiState.update { it.copy(isMutatingEvent = false) }
-        onResult(false, mapFirestoreWriteError(e, "No se pudo eliminar el evento."))
-      } finally {
-        _uiState.update { it.copy(isMutatingEvent = false) }
-      }
-    }
+      },
+    )
   }
 
   fun createDiscipulado(
@@ -1250,55 +1281,48 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
     onResult: (Boolean, String) -> Unit,
   ) {
     if (_uiState.value.isMutatingDiscipulado) return
-    viewModelScope.launch {
-      _uiState.update { it.copy(isMutatingDiscipulado = true) }
-      try {
-        val result =
-          discipuladoRepository.createDiscipulado(
-            titulo = titulo,
-            pasaje = pasaje,
-            fecha = fecha,
-            fechaMillis = fechaMillis,
-            resumen = resumen,
-            contenido = contenido,
-            preguntas = preguntas,
-            versiculos = versiculos,
-            onBackgroundError = { err ->
-              val msg = mapFirestoreWriteError(err, "No se pudo sincronizar el discipulado.")
-              _uiState.update { it.copy(discipuladosSyncError = msg) }
-            },
-          )
-        result.fold(
-          onSuccess = { created ->
-            _uiState.update { state ->
-              val merged =
-                if (created.id.isNotBlank()) {
-                  (listOf(created) + state.discipulados.filterNot { it.id == created.id })
-                    .sortedByDescending { it.effectiveFechaMillis }
-                } else {
-                  state.discipulados
-                }
-              state.copy(discipulados = merged, isMutatingDiscipulado = false)
+    _uiState.update { it.copy(isMutatingDiscipulado = true) }
+    discipuladoRepository.createDiscipulado(
+      titulo = titulo,
+      pasaje = pasaje,
+      fecha = fecha,
+      fechaMillis = fechaMillis,
+      resumen = resumen,
+      contenido = contenido,
+      preguntas = preguntas,
+      versiculos = versiculos,
+      onBackgroundError = { err ->
+        val msg = mapFirestoreWriteError(err, "No se pudo sincronizar el discipulado.")
+        _uiState.update { it.copy(discipuladosSyncError = msg) }
+      },
+      onSuccess = { created ->
+        _uiState.update { state ->
+          val merged =
+            if (created.id.isNotBlank()) {
+              (listOf(created) + state.discipulados.filterNot { it.id == created.id })
+                .sortedByDescending { it.effectiveFechaMillis }
+            } else {
+              state.discipulados
             }
-            val docIdLine =
-              created.id.takeIf { it.isNotBlank() }?.let { "ID del documento: $it" }
-                ?: "Documento sincronizado en Firestore."
-            onResult(true, "✅ Discipulado publicado en Firestore (discipulados).\n$docIdLine")
-          },
-          onFailure = { err ->
-            _uiState.update { it.copy(isMutatingDiscipulado = false) }
-            onResult(false, mapFirestoreWriteError(err, "No se pudo publicar el discipulado."))
-          },
+          state.copy(
+            discipulados = merged,
+            isMutatingDiscipulado = false,
+            discipuladosSyncError = null,
+          )
+        }
+        val detail =
+          created.id.takeIf { it.isNotBlank() }?.let { "ID: $it" }
+            ?: "Sincronizando en segundo plano con la nube."
+        onResult(true, "✅ Guardado en Firebase\n$detail")
+      },
+      onFailure = { err ->
+        _uiState.update { it.copy(isMutatingDiscipulado = false) }
+        onResult(
+          false,
+          "❌ Error Firebase: ${mapFirestoreWriteError(err, "No se pudo publicar el discipulado.")}",
         )
-      } catch (e: CancellationException) {
-        throw e
-      } catch (e: Exception) {
-        _uiState.update { it.copy(isMutatingDiscipulado = false) }
-        onResult(false, mapFirestoreWriteError(e, "No se pudo publicar el discipulado."))
-      } finally {
-        _uiState.update { it.copy(isMutatingDiscipulado = false) }
-      }
-    }
+      },
+    )
   }
 
   fun updateDiscipulado(
@@ -1314,81 +1338,72 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
     onResult: (Boolean, String) -> Unit,
   ) {
     if (_uiState.value.isMutatingDiscipulado) return
-    viewModelScope.launch {
-      _uiState.update { it.copy(isMutatingDiscipulado = true) }
-      try {
-        val result =
-          discipuladoRepository.updateDiscipulado(
-            discipuladoId = discipuladoId,
-            titulo = titulo,
-            pasaje = pasaje,
-            fecha = fecha,
-            fechaMillis = fechaMillis,
-            resumen = resumen,
-            contenido = contenido,
-            preguntas = preguntas,
-            versiculos = versiculos,
-            onBackgroundError = { err ->
-              val msg = mapFirestoreWriteError(err, "No se pudo sincronizar la actualización del discipulado.")
-              _uiState.update { it.copy(discipuladosSyncError = msg) }
-            },
+    _uiState.update { it.copy(isMutatingDiscipulado = true) }
+    discipuladoRepository.updateDiscipulado(
+      discipuladoId = discipuladoId,
+      titulo = titulo,
+      pasaje = pasaje,
+      fecha = fecha,
+      fechaMillis = fechaMillis,
+      resumen = resumen,
+      contenido = contenido,
+      preguntas = preguntas,
+      versiculos = versiculos,
+      onBackgroundError = { err ->
+        val msg =
+          mapFirestoreWriteError(err, "No se pudo sincronizar la actualización del discipulado.")
+        _uiState.update { it.copy(discipuladosSyncError = msg) }
+      },
+      onSuccess = { updated ->
+        _uiState.update { state ->
+          val merged =
+            (listOf(updated) + state.discipulados.filterNot { it.id == updated.id })
+              .sortedByDescending { it.effectiveFechaMillis }
+          state.copy(
+            discipulados = merged,
+            isMutatingDiscipulado = false,
+            discipuladosSyncError = null,
           )
-        result.fold(
-          onSuccess = { updated ->
-            _uiState.update { state ->
-              val merged =
-                (listOf(updated) + state.discipulados.filterNot { it.id == updated.id })
-                  .sortedByDescending { it.effectiveFechaMillis }
-              state.copy(discipulados = merged)
-            }
-            onResult(true, "✅ Discipulado actualizado en Firestore")
-          },
-          onFailure = { err ->
-            onResult(false, mapFirestoreWriteError(err, "No se pudo actualizar el discipulado."))
-          },
-        )
-      } catch (e: CancellationException) {
-        throw e
-      } catch (e: Exception) {
-        onResult(false, mapFirestoreWriteError(e, "No se pudo actualizar el discipulado."))
-      } finally {
+        }
+        onResult(true, "✅ Guardado en Firebase")
+      },
+      onFailure = { err ->
         _uiState.update { it.copy(isMutatingDiscipulado = false) }
-      }
-    }
+        onResult(
+          false,
+          "❌ Error Firebase: ${mapFirestoreWriteError(err, "No se pudo actualizar el discipulado.")}",
+        )
+      },
+    )
   }
 
   fun deleteDiscipulado(discipuladoId: String, onResult: (Boolean, String) -> Unit) {
     if (_uiState.value.isMutatingDiscipulado) return
-    viewModelScope.launch {
-      _uiState.update { it.copy(isMutatingDiscipulado = true) }
-      try {
-        val result =
-          discipuladoRepository.deleteDiscipulado(
-            discipuladoId = discipuladoId,
-            onBackgroundError = { err ->
-              val msg = mapFirestoreWriteError(err, "No se pudo sincronizar la eliminación del discipulado.")
-              _uiState.update { it.copy(discipuladosSyncError = msg) }
-            },
+    _uiState.update { it.copy(isMutatingDiscipulado = true) }
+    discipuladoRepository.deleteDiscipulado(
+      discipuladoId = discipuladoId,
+      onBackgroundError = { err ->
+        val msg =
+          mapFirestoreWriteError(err, "No se pudo sincronizar la eliminación del discipulado.")
+        _uiState.update { it.copy(discipuladosSyncError = msg) }
+      },
+      onSuccess = {
+        _uiState.update { state ->
+          state.copy(
+            discipulados = state.discipulados.filterNot { it.id == discipuladoId },
+            isMutatingDiscipulado = false,
           )
-        result.fold(
-          onSuccess = {
-            _uiState.update { state ->
-              state.copy(discipulados = state.discipulados.filterNot { it.id == discipuladoId })
-            }
-            onResult(true, "Discipulado eliminado de Firestore.")
-          },
-          onFailure = { err ->
-            onResult(false, mapFirestoreWriteError(err, "No se pudo eliminar el discipulado."))
-          },
-        )
-      } catch (e: CancellationException) {
-        throw e
-      } catch (e: Exception) {
-        onResult(false, mapFirestoreWriteError(e, "No se pudo eliminar el discipulado."))
-      } finally {
+        }
+        onResult(true, "Discipulado eliminado de Firestore.")
+      },
+      onFailure = { err ->
         _uiState.update { it.copy(isMutatingDiscipulado = false) }
-      }
-    }
+        onResult(
+          false,
+          "❌ Error Firebase: ${mapFirestoreWriteError(err, "No se pudo eliminar el discipulado.")}",
+        )
+      },
+    )
   }
 
   fun createSermon(
