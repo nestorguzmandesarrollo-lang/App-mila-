@@ -55,7 +55,8 @@ service cloud.firestore {
       return data.titulo is string && data.titulo.size() >= 1 && data.titulo.size() <= 160 &&
              data.predicador is string && data.predicador.size() >= 1 && data.predicador.size() <= 120 &&
              data.serie is string && data.serie.size() <= 100 &&
-             data.plataforma is string && data.plataforma in ['youtube', 'facebook'] &&
+             data.plataforma is string && data.plataforma in ['youtube', 'facebook', 'audio', 'spotify_audio'] &&
+             (!('tipo' in data) || (data.tipo is string && data.tipo.size() <= 40)) &&
              data.url_original is string && data.url_original.size() >= 1 && data.url_original.size() <= 1000 &&
              data.url_embed is string && data.url_embed.size() >= 1 && data.url_embed.size() <= 1200 &&
              data.es_en_vivo is bool &&
@@ -73,7 +74,8 @@ service cloud.firestore {
     function isValidConfigAdmin(data) {
       return data.pinMaestro is string && data.pinMaestro.matches('^[0-9]{6}$') &&
              data.correosAutorizados is list && data.correosAutorizados.size() <= 20 &&
-             (!('youtubeChannelId' in data) || (data.youtubeChannelId is string && data.youtubeChannelId.size() <= 80));
+             (!('youtubeChannelId' in data) || (data.youtubeChannelId is string && data.youtubeChannelId.size() <= 80)) &&
+             (!('spotifyRssUrl' in data) || (data.spotifyRssUrl is string && data.spotifyRssUrl.size() <= 500));
     }
 
     function isValidEvento(data) {
@@ -136,7 +138,7 @@ service cloud.firestore {
                                isValidId(configId) &&
                                configId == 'admin' &&
                                incoming().keys().hasAll(['pinMaestro', 'correosAutorizados', 'updatedAt']) &&
-                               incoming().keys().hasOnly(['pinMaestro', 'correosAutorizados', 'youtubeChannelId', 'updatedAt']) &&
+                               incoming().keys().hasOnly(['pinMaestro', 'correosAutorizados', 'youtubeChannelId', 'spotifyRssUrl', 'updatedAt']) &&
                                incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
                                isValidConfigAdmin(incoming());
       allow delete: if false;
@@ -178,7 +180,7 @@ service cloud.firestore {
                        isValidId(predicaId) &&
                        incoming().authorId == request.auth.uid &&
                        incoming().keys().hasAll(['titulo', 'predicador', 'serie', 'fecha', 'plataforma', 'url_original', 'url_embed', 'es_en_vivo', 'notas', 'authorId', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['titulo', 'predicador', 'serie', 'fecha', 'plataforma', 'url_original', 'url_embed', 'es_en_vivo', 'notas', 'authorId', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['titulo', 'predicador', 'serie', 'fecha', 'plataforma', 'tipo', 'url_original', 'url_embed', 'es_en_vivo', 'notas', 'authorId', 'updatedAt']) &&
                        incoming().fecha is timestamp && incoming().fecha <= request.time &&
                        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
                        isValidSermon(incoming()) &&
@@ -190,7 +192,7 @@ service cloud.firestore {
                        incoming().authorId == existing().authorId &&
                        incoming().fecha == existing().fecha &&
                        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['titulo', 'predicador', 'serie', 'plataforma', 'url_original', 'url_embed', 'es_en_vivo', 'notas', 'updatedAt']) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['titulo', 'predicador', 'serie', 'plataforma', 'tipo', 'url_original', 'url_embed', 'es_en_vivo', 'notas', 'updatedAt']) &&
                        isAdmin();
 
       allow delete: if isSignedIn() && isValidId(predicaId) && isAdmin();

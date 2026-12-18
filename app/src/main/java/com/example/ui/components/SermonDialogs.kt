@@ -538,11 +538,22 @@ fun SermonDetailDialog(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        VideoPlayerEmbed(
-          urlEmbed = sermon.integratedEmbedUrl(autoplay = true),
-          urlOriginal = sermon.urlOriginal,
-          showExternalLink = false,
-        )
+        if (sermon.isNativeAudioPlayable) {
+          NativeAudioPlayer(
+            audioUrl = sermon.resolvedAudioStreamUrl,
+            spotifyUrl = sermon.urlOriginal,
+            title = sermon.titulo,
+            preacher = sermon.predicador,
+            thumbnailUrl = sermon.resolvedThumbnailUrl,
+            isSpotifyAudio = sermon.isSpotifyAudio,
+          )
+        } else {
+          VideoPlayerEmbed(
+            urlEmbed = sermon.integratedEmbedUrl(autoplay = true),
+            urlOriginal = sermon.urlOriginal,
+            showExternalLink = false,
+          )
+        }
 
         Spacer(modifier = Modifier.height(12.dp))
 
@@ -589,7 +600,7 @@ fun SermonDetailDialog(
             )
           }
 
-          if (externalUrl.isNotBlank()) {
+          if (externalUrl.isNotBlank() && !sermon.isSpotifyAudio) {
             val externalLabel =
               when {
                 extraerIdYoutube(externalUrl) != null -> "Abrir en YouTube"

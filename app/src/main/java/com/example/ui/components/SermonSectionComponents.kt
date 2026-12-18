@@ -35,6 +35,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.VideoLibrary
@@ -153,10 +154,21 @@ fun LiveSermonHighlightCard(
 
       Spacer(modifier = Modifier.height(12.dp))
 
-      VideoPlayerEmbed(
-        urlEmbed = sermon.integratedEmbedUrl(autoplay = false),
-        urlOriginal = sermon.urlOriginal,
-      )
+      if (sermon.isNativeAudioPlayable) {
+        NativeAudioPlayer(
+          audioUrl = sermon.resolvedAudioStreamUrl,
+          spotifyUrl = sermon.urlOriginal,
+          title = sermon.titulo,
+          preacher = sermon.predicador,
+          thumbnailUrl = sermon.resolvedThumbnailUrl,
+          isSpotifyAudio = sermon.isSpotifyAudio,
+        )
+      } else {
+        VideoPlayerEmbed(
+          urlEmbed = sermon.integratedEmbedUrl(autoplay = false),
+          urlOriginal = sermon.urlOriginal,
+        )
+      }
 
       Spacer(modifier = Modifier.height(8.dp))
 
@@ -317,9 +329,12 @@ fun SermonArchiveCard(
       verticalAlignment = Alignment.CenterVertically,
     ) {
       val thumbUrl = sermon.resolvedThumbnailUrl
+      val isAudioCard = sermon.isSpotifyAudio || sermon.resolvedPlataforma == "audio"
       if (thumbUrl.isNotBlank()) {
         Surface(
-          modifier = Modifier.width(112.dp).aspectRatio(16f / 9f),
+          modifier =
+            if (isAudioCard) Modifier.size(72.dp)
+            else Modifier.width(112.dp).aspectRatio(16f / 9f),
           shape = RoundedCornerShape(12.dp),
           color = MaterialTheme.colorScheme.surfaceVariant,
           border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
@@ -342,10 +357,10 @@ fun SermonArchiveCard(
               contentAlignment = Alignment.Center,
             ) {
               Icon(
-                imageVector = Icons.Filled.PlayArrow,
-                contentDescription = "Reproducir prédica",
+                imageVector = if (isAudioCard) Icons.Filled.Headphones else Icons.Filled.PlayArrow,
+                contentDescription = if (isAudioCard) "Escuchar audio" else "Reproducir prédica",
                 tint = Color.White,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(19.dp),
               )
             }
           }
@@ -359,9 +374,9 @@ fun SermonArchiveCard(
         ) {
           Box(contentAlignment = Alignment.Center) {
             Icon(
-              imageVector = Icons.Filled.PlayArrow,
-              contentDescription = "Reproducir prédica",
-              modifier = Modifier.size(26.dp),
+              imageVector = if (isAudioCard) Icons.Filled.Headphones else Icons.Filled.PlayArrow,
+              contentDescription = if (isAudioCard) "Escuchar audio" else "Reproducir prédica",
+              modifier = Modifier.size(24.dp),
             )
           }
         }
@@ -376,7 +391,7 @@ fun SermonArchiveCard(
         ) {
           InfoBadgePill(
             text = sermon.platformDisplayName,
-            icon = Icons.Filled.VideoLibrary,
+            icon = if (isAudioCard) Icons.Filled.Headphones else Icons.Filled.VideoLibrary,
             containerColor = MaterialTheme.colorScheme.primaryContainer,
             contentColor = MaterialTheme.colorScheme.primary,
           )

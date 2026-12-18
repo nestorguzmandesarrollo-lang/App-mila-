@@ -16,12 +16,16 @@ import com.example.model.PrayerRequestFirestoreDto
 import com.example.model.PrayerRequestItem
 import com.example.model.SermonFirestoreDto
 import com.example.model.SermonItem
+import com.example.model.SpotifyRssParser
 import com.example.model.YouTubeRssParser
 import com.example.model.buildEmbeddedVideoInfo
 import com.example.model.extractChannelIdFromYoutubeHtml
 import com.example.model.extraerIdYoutube
+import com.example.model.isValidSpotifyRssUrl
 import com.example.model.isValidYoutubeChannelId
+import com.example.model.normalizeSpotifyRssUrl
 import com.example.model.normalizeYoutubeChannelId
+import com.example.model.sanitizeFirestoreDocId
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
@@ -74,6 +78,8 @@ class SermonRepository(
   private val keyCachedMasterPin = stringPreferencesKey("admin_cached_pin_6d")
   private val keyYoutubeChannelId = stringPreferencesKey("admin_youtube_channel_id")
   private val keyYoutubeRssSermonsCache = stringPreferencesKey("youtube_rss_sermons_json")
+  private val keySpotifyRssUrl = stringPreferencesKey("admin_spotify_rss_url")
+  private val keySpotifyRssSermonsCache = stringPreferencesKey("spotify_rss_sermons_json")
   private val keyNotifiedSermonIds = stringSetPreferencesKey("notified_sermon_ids")
   private val keySermonsBaselineSeeded = booleanPreferencesKey("sermons_notif_baseline_seeded")
   private val keyNotifiedPrayerIds = stringSetPreferencesKey("notified_prayer_ids")
@@ -87,6 +93,11 @@ class SermonRepository(
   fun observeLocalYoutubeRssSermons(): Flow<List<SermonItem>> =
     appContext.sermonesDataStore.data.map { prefs ->
       prefs[keyYoutubeRssSermonsCache]?.let(::decodeSermons) ?: emptyList()
+    }
+
+  fun observeLocalSpotifyRssSermons(): Flow<List<SermonItem>> =
+    appContext.sermonesDataStore.data.map { prefs ->
+      prefs[keySpotifyRssSermonsCache]?.let(::decodeSermons) ?: emptyList()
     }
 
   fun observeOfrendasConfig(): Flow<OfrendasConfig> =
@@ -260,6 +271,7 @@ class SermonRepository(
       prefs?.get(keyCachedMasterPin)?.takeIf { it.matches(Regex("^[0-9]{6}$")) }
         ?: AdminConfigFirestoreDto.DEFAULT_MASTER_PIN_6_DIGITS
     val cachedYoutubeChannelId = prefs?.get(keyYoutubeChannelId).orEmpty()
+    val cachedSpotifyRssUrl = prefs?.get(keySpotifyRssUrl).orEmpty()
 
     val firestore = db ?: ComunicadoRepository.resolveFirestore(appContext)
     if (firestore != null && !ComunicadoRepository.isPlaceholderFirebaseConfig(appContext)) {
@@ -271,15 +283,18 @@ class SermonRepository(
             val cleanPin =
               dto.pinMaestro.takeIf { it.matches(Regex("^[0-9]{6}$")) } ?: cachedPin
             val cleanChannelId = normalizeYoutubeChannelId(dto.youtubeChannelId)
+            val cleanSpotifyRssUrl = normalizeSpotifyRssUrl(dto.spotifyRssUrl)
             appContext.sermonesDataStore.edit {
               it[keyCachedMasterPin] = cleanPin
               it[keyYoutubeChannelId] = cleanChannelId
+              it[keySpotifyRssUrl] = cleanSpotifyRssUrl
             }
             AdminConfigData(
               pinMaestro = cleanPin,
               correosAutorizados =
                 dto.correosAutorizados.ifEmpty { AdminConfigFirestoreDto.DEFAULT_ADMIN_EMAILS },
               youtubeChannelId = cleanChannelId,
+              spotifyRssUrl = cleanSpotifyRssUrl,
             )
           } else null
         }.getOrNull()
@@ -289,6 +304,7 @@ class SermonRepository(
       pinMaestro = cachedPin,
       correosAutorizados = AdminConfigFirestoreDto.DEFAULT_ADMIN_EMAILS,
       youtubeChannelId = cachedYoutubeChannelId,
+      spotifyRssUrl = cachedSpotifyRssUrl,
     )
   }
 
@@ -296,9 +312,11 @@ class SermonRepository(
     pinMaestro: String,
     correosAutorizados: List<String>,
     youtubeChannelId: String = "",
+    spotifyRssUrl: String = "",
   ): Result<Unit> {
     val cleanPin = pinMaestro.trim()
     val cleanChannelId = normalizeYoutubeChannelId(youtubeChannelId)
+    val cleanSpotifyRssUrl = normalizeSpotifyRssUrl(spotifyRssUrl)
     val cleanEmails =
       correosAutorizados
         .map { it.trim().lowercase(Locale.ROOT) }
@@ -312,9 +330,16 @@ class SermonRepository(
       require(isValidYoutubeChannelId(cleanChannelId)) {
         "El ID del canal de YouTube debe comenzar con UC (ej. UCxxxx...) o quedar vacío."
       }
+      require(isValidSpotifyRssUrl(cleanSpotifyRssUrl)) {
+        "Ingresa un enlace RSS válido de Spotify for Creators (https://...) o déjalo vacío."
+      }
       appContext.sermonesDataStore.edit {
         it[keyCachedMasterPin] = cleanPin
         it[keyYoutubeChannelId] = cleanChannelId
+        it[keySpotifyRssUrl] = cleanSpotifyRssUrl
+        if (cleanSpotifyRssUrl.isBlank()) {
+          it.remove(keySpotifyRssSermonsCache)
+        }
       }
       val firestore = db ?: ComunicadoRepository.resolveFirestore(appContext)
       if (firestore != null && !ComunicadoRepository.isPlaceholderFirebaseConfig(appContext)) {
@@ -324,6 +349,7 @@ class SermonRepository(
             "pinMaestro" to cleanPin,
             "correosAutorizados" to cleanEmails,
             "youtubeChannelId" to cleanChannelId,
+            "spotifyRssUrl" to cleanSpotifyRssUrl,
             "updatedAt" to FieldValue.serverTimestamp(),
           )
         suspendCancellableCoroutine { cont ->
@@ -405,7 +431,7 @@ class SermonRepository(
     return discovered
   }
 
-  private fun fetchUrlText(urlString: String): String {
+  private fun fetchUrlText(urlString: String, sourceName: String = "YouTube"): String {
     val endpoint = URL(urlString)
     val conn =
       (endpoint.openConnection() as HttpURLConnection).apply {
@@ -422,11 +448,122 @@ class SermonRepository(
     return try {
       val code = conn.responseCode
       if (code !in 200..299) {
-        error("No se pudo conectar con YouTube (HTTP $code).")
+        error("No se pudo conectar con $sourceName (HTTP $code).")
       }
       conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
     } finally {
       conn.disconnect()
+    }
+  }
+
+  suspend fun syncSpotifyRssFeed(
+    rssUrlOverride: String = "",
+    existingCloudSermons: List<SermonItem> = emptyList(),
+  ): Result<List<SermonItem>> {
+    return try {
+      val cachedUrl =
+        runCatching { appContext.sermonesDataStore.data.first()[keySpotifyRssUrl].orEmpty() }
+          .getOrDefault("")
+      val resolvedUrl = normalizeSpotifyRssUrl(rssUrlOverride).ifBlank { normalizeSpotifyRssUrl(cachedUrl) }
+      if (resolvedUrl.isBlank()) {
+        appContext.sermonesDataStore.edit { prefs ->
+          prefs.remove(keySpotifyRssSermonsCache)
+        }
+        return Result.success(emptyList())
+      }
+      if (!isValidSpotifyRssUrl(resolvedUrl)) {
+        return Result.failure(
+          IllegalArgumentException("El enlace RSS de Spotify for Creators no es válido.")
+        )
+      }
+
+      val xmlText =
+        withContext(Dispatchers.IO) {
+          fetchUrlText(resolvedUrl, sourceName = "Spotify for Creators RSS")
+        }
+      val parsed = SpotifyRssParser.parseFeedXml(xmlText)
+      appContext.sermonesDataStore.edit { prefs ->
+        prefs[keySpotifyRssUrl] = resolvedUrl
+        prefs[keySpotifyRssSermonsCache] = encodeSermons(parsed)
+      }
+      if (parsed.isNotEmpty()) {
+        syncSpotifySermonsToFirestore(parsed, existingCloudSermons)
+      }
+      Result.success(parsed)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      Result.failure(e)
+    }
+  }
+
+  private suspend fun syncSpotifySermonsToFirestore(
+    rssItems: List<SermonItem>,
+    existingCloudSermons: List<SermonItem>,
+  ) {
+    if (rssItems.isEmpty() || ComunicadoRepository.isPlaceholderFirebaseConfig(appContext)) return
+    val firestore = db ?: ComunicadoRepository.resolveFirestore(appContext) ?: return
+    val firebaseAuth = auth ?: ComunicadoRepository.resolveAuth(appContext)
+    val uid = firebaseAuth?.currentUser?.uid ?: "spotify_rss"
+
+    val existingIds = existingCloudSermons.mapNotNull { it.id.takeIf { id -> id.isNotBlank() } }.toHashSet()
+    val existingAudioUrls =
+      existingCloudSermons
+        .flatMap { listOf(it.urlEmbed.trim().lowercase(Locale.ROOT), it.urlOriginal.trim().lowercase(Locale.ROOT)) }
+        .filter { it.isNotBlank() }
+        .toHashSet()
+
+    val nowMillis = System.currentTimeMillis()
+    runCatching { firestore.enableNetwork() }
+
+    for (item in rssItems) {
+      val docId = item.id.ifBlank { sanitizeFirestoreDocId(item.guid.ifBlank { item.urlEmbed }, prefix = "sp_") }
+      val audioKey = item.urlEmbed.trim().lowercase(Locale.ROOT)
+      if (docId.isBlank() || docId in existingIds || (audioKey.isNotBlank() && audioKey in existingAudioUrls)) {
+        continue
+      }
+
+      val alreadyExistsInServer =
+        runCatching {
+          firestore.collection(COLLECTION_PREDICAS).document(docId).get().await().exists()
+        }.getOrNull()
+      if (alreadyExistsInServer == true) continue
+
+      val fechaValue = Timestamp(Date(minOf(item.fechaMillis, nowMillis)))
+      val payload =
+        hashMapOf<String, Any>(
+          "titulo" to item.titulo.take(MAX_TITLE_LENGTH),
+          "predicador" to item.predicador.ifBlank { "Lazos de amor" }.take(MAX_PREACHER_LENGTH),
+          "serie" to item.serie.take(MAX_SERIES_LENGTH),
+          "fecha" to fechaValue,
+          "plataforma" to "spotify_audio",
+          "tipo" to "spotify_audio",
+          "url_original" to item.urlOriginal.take(MAX_URL_LENGTH),
+          "url_embed" to item.urlEmbed.take(MAX_URL_LENGTH),
+          "es_en_vivo" to false,
+          "notas" to item.notas.take(MAX_NOTES_LENGTH),
+          "authorId" to uid,
+          "updatedAt" to FieldValue.serverTimestamp(),
+        )
+
+      val writeResult =
+        runCatching {
+          suspendCancellableCoroutine<Unit> { cont ->
+            firestore
+              .collection(COLLECTION_PREDICAS)
+              .document(docId)
+              .set(payload, SetOptions.merge())
+              .addOnSuccessListener { if (cont.isActive) cont.resume(Unit) }
+              .addOnFailureListener { err -> if (cont.isActive) cont.resumeWithException(err) }
+          }
+        }
+      if (writeResult.isFailure) {
+        val err = writeResult.exceptionOrNull()
+        val isPermDenied =
+          err is com.google.firebase.firestore.FirebaseFirestoreException &&
+            err.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED
+        if (isPermDenied) break
+      }
     }
   }
 
@@ -1053,13 +1190,21 @@ class SermonRepository(
         null
       }
 
+    val resolvedPlatform =
+      when {
+        dto.tipo.equals("spotify_audio", ignoreCase = true) -> "spotify_audio"
+        dto.plataforma.isNotBlank() -> dto.plataforma
+        else -> info?.plataforma ?: "youtube"
+      }
+
     return SermonItem(
       id = doc.id,
       titulo = dto.titulo,
       predicador = dto.predicador.ifBlank { "Lazos de amor" },
       serie = dto.serie,
       fechaMillis = resolvedMillis,
-      plataforma = dto.plataforma.ifBlank { info?.plataforma ?: "youtube" },
+      plataforma = resolvedPlatform,
+      tipo = dto.tipo,
       urlOriginal = dto.urlOriginal,
       urlEmbed = dto.urlEmbed.ifBlank { info?.urlEmbed.orEmpty() },
       esEnVivo = dto.esEnVivo,
@@ -1106,12 +1251,14 @@ class SermonRepository(
           .put("serie", item.serie)
           .put("fechaMillis", item.fechaMillis)
           .put("plataforma", item.plataforma)
+          .put("tipo", item.tipo)
           .put("urlOriginal", item.urlOriginal)
           .put("urlEmbed", item.urlEmbed)
           .put("esEnVivo", item.esEnVivo)
           .put("notas", item.notas)
           .put("authorId", item.authorId)
           .put("thumbnailUrl", item.thumbnailUrl)
+          .put("guid", item.guid)
       )
     }
     return array.toString()
@@ -1131,12 +1278,14 @@ class SermonRepository(
             serie = obj.optString("serie", ""),
             fechaMillis = obj.optLong("fechaMillis", 0L),
             plataforma = obj.optString("plataforma", "youtube"),
+            tipo = obj.optString("tipo", ""),
             urlOriginal = obj.optString("urlOriginal", ""),
             urlEmbed = obj.optString("urlEmbed", ""),
             esEnVivo = obj.optBoolean("esEnVivo", false),
             notas = obj.optString("notas", ""),
             authorId = obj.optString("authorId", ""),
             thumbnailUrl = obj.optString("thumbnailUrl", ""),
+            guid = obj.optString("guid", ""),
           )
         )
       }

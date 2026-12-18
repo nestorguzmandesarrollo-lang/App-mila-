@@ -322,11 +322,11 @@ class ExampleUnitTest {
     assertEquals("Culto Dominical — La Gracia de Dios", rssItem.titulo)
     assertEquals("https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg", rssItem.resolvedThumbnailUrl)
     assertEquals(
-      "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=1&rel=0",
+      "https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=1&playsinline=1&rel=0&enablejsapi=1",
       rssItem.integratedEmbedUrl(autoplay = true),
     )
     assertEquals(
-      "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=0&rel=0",
+      "https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=0&playsinline=1&rel=0&enablejsapi=1",
       rssItem.integratedEmbedUrl(autoplay = false),
     )
 
@@ -345,4 +345,103 @@ class ExampleUnitTest {
     assertTrue(audioInfo.isValid)
     assertEquals("audio", audioInfo.plataforma)
   }
+
+  @Test
+  fun spotifyRssParser_extractsEpisodesAudioEnclosuresAndDeduplicatesWithCloud() {
+    assertTrue(com.example.model.isValidSpotifyRssUrl(""))
+    assertTrue(com.example.model.isValidSpotifyRssUrl("https://anchor.fm/s/12345abc/podcast/rss"))
+    assertTrue(!com.example.model.isValidSpotifyRssUrl("not-a-url"))
+
+    val rssXml =
+      """
+      <?xml version="1.0" encoding="UTF-8"?>
+      <rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">
+        <channel>
+          <title>Prédicas Lazos de amor</title>
+          <itunes:author>Iglesia Lazos de amor</itunes:author>
+          <itunes:image href="https://cdn.example.com/podcast-cover.jpg" />
+          <item>
+            <title><![CDATA[Caminando en Fe — Domingo]]></title>
+            <description><![CDATA[<p>Basado en <b>Hebreos 11:1</b>. Un mensaje de esperanza.</p>]]></description>
+            <link>https://podcasters.spotify.com/pod/show/lazos/episodes/caminando-en-fe</link>
+            <guid isPermaLink="false">ep-guid-2026/12:01</guid>
+            <pubDate>Sun, 13 Dec 2026 16:00:00 GMT</pubDate>
+            <enclosure url="https://d3ctxlq1ktw2nl.cloudfront.net/staging/audio/fe.mp3" length="12345678" type="audio/mpeg" />
+          </item>
+        </channel>
+      </rss>
+      """.trimIndent()
+
+    val episodes = com.example.model.SpotifyRssParser.parseFeedXml(rssXml)
+    assertEquals(1, episodes.size)
+    val ep = episodes.first()
+    assertEquals("Caminando en Fe — Domingo", ep.titulo)
+    assertEquals("Iglesia Lazos de amor", ep.predicador)
+    assertEquals("spotify_audio", ep.tipo)
+    assertEquals("spotify_audio", ep.plataforma)
+    assertEquals("🎧 Audio Spotify", ep.platformDisplayName)
+    assertTrue(ep.isSpotifyAudio)
+    assertTrue(ep.isNativeAudioPlayable)
+    assertEquals("https://d3ctxlq1ktw2nl.cloudfront.net/staging/audio/fe.mp3", ep.resolvedAudioStreamUrl)
+    assertEquals("https://cdn.example.com/podcast-cover.jpg", ep.resolvedThumbnailUrl)
+    assertTrue(ep.id.matches(Regex("^[a-zA-Z0-9_\\-]+$")))
+    assertTrue(ep.notas.contains("Hebreos 11:1"))
+
+    val cloudCopy = ep.copy(titulo = "Caminando en Fe (Firestore)")
+    val merged =
+      com.example.model.mergeVideotecaSermons(
+        cloudSermons = listOf(cloudCopy),
+        youtubeRssSermons = emptyList(),
+        spotifyRssSermons = episodes,
+      )
+    assertEquals(1, merged.size)
+    assertEquals("Caminando en Fe (Firestore)", merged.first().titulo)
+
+    assertEquals("00:00", com.example.ui.components.formatAudioTime(0L))
+    assertEquals("02:05", com.example.ui.components.formatAudioTime(125_000L))
+    assertEquals("1:01:05", com.example.ui.components.formatAudioTime(3_665_000L))
+  }
+
+  @Test
+  fun nativeYoutubePlayerFallback_detectsRestrictedEmbedErrorsAndWatchUrl() {
+    assertEquals("dQw4w9WgXcQ", com.example.model.extractCleanYouTubeId("dQw4w9WgXcQ"))
+    assertEquals("dQw4w9WgXcQ", com.example.model.extractCleanYouTubeId("dQw4w9WgXcQ?si=abc123&t=42"))
+    assertEquals("dQw4w9WgXcQ", com.example.model.extractCleanYouTubeId("https://youtu.be/dQw4w9WgXcQ?si=xyz987&t=15"))
+    assertEquals("dQw4w9WgXcQ", com.example.model.extractCleanYouTubeId("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=90s&feature=share"))
+    assertEquals("abc123XYZ00", com.example.model.extractCleanYouTubeId("https://www.youtube.com/live/abc123XYZ00?si=999"))
+    assertEquals("Sh0rtS_1234", com.example.model.extractCleanYouTubeId("https://youtube.com/shorts/Sh0rtS_1234?feature=share"))
+    assertEquals("", com.example.model.extractCleanYouTubeId("shortId"))
+    assertEquals("", com.example.model.extractCleanYouTubeId("https://youtu.be/tooLongVideoId12345"))
+
+    assertEquals(
+      "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+      com.example.ui.components.buildYouTubeWatchUrl("https://youtu.be/dQw4w9WgXcQ?si=123"),
+    )
+    assertTrue(
+      com.example.ui.components.shouldFallbackToExternalYouTubeApp(
+        com.pierfrancescosoffritti.androidyoutubeplayer.core.player.PlayerConstants.PlayerError.VIDEO_NOT_PLAYABLE_IN_EMBEDDED_PLAYER
+      )
+    )
+    assertTrue(
+      !com.example.ui.components.shouldFallbackToExternalYouTubeApp(
+        com.pierfrancescosoffritti.androidyoutubeplayer.core.player.PlayerConstants.PlayerError.HTML_5_PLAYER
+      )
+    )
+    assertTrue(
+      com.example.ui.components.isYouTubeStateStalled(
+        com.pierfrancescosoffritti.androidyoutubeplayer.core.player.PlayerConstants.PlayerState.BUFFERING
+      )
+    )
+    assertTrue(
+      com.example.ui.components.isYouTubeStateStalled(
+        com.pierfrancescosoffritti.androidyoutubeplayer.core.player.PlayerConstants.PlayerState.UNKNOWN
+      )
+    )
+    assertTrue(
+      !com.example.ui.components.isYouTubeStateStalled(
+        com.pierfrancescosoffritti.androidyoutubeplayer.core.player.PlayerConstants.PlayerState.PLAYING
+      )
+    )
+  }
 }
+

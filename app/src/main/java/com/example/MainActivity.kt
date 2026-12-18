@@ -623,7 +623,7 @@ fun CasaDePazApp(
               onSelectFilter = viewModel::selectScheduleFilter,
               onToggleExpand = viewModel::toggleScheduleExpanded,
               onGoogleAuthSuccess = viewModel::refreshAuthState,
-              onSyncYoutube = { viewModel.syncYoutubeChannelSermons(manual = true) },
+              onSyncYoutube = { viewModel.syncAllExternalSermonFeeds(manual = true) },
               onSubmitPrayerRequest = viewModel::submitPrayerRequest,
               onShowMessage = { message ->
                 coroutineScope.launch { snackbarHostState.showSnackbar(message) }
@@ -720,7 +720,7 @@ fun CasaDePazApp(
               onSelectFilter = viewModel::selectScheduleFilter,
               onToggleExpand = viewModel::toggleScheduleExpanded,
               onGoogleAuthSuccess = viewModel::refreshAuthState,
-              onSyncYoutube = { viewModel.syncYoutubeChannelSermons(manual = true) },
+              onSyncYoutube = { viewModel.syncAllExternalSermonFeeds(manual = true) },
               onSubmitPrayerRequest = viewModel::submitPrayerRequest,
               onShowMessage = { message ->
                 coroutineScope.launch { snackbarHostState.showSnackbar(message) }
@@ -885,8 +885,8 @@ private fun CasaDePazScreenSwitch(
           isSignedInWithGoogle = uiState.isSignedInWithGoogle,
           isSermonsSyncActive = uiState.isSermonsSyncActive,
           sermonsSyncError = uiState.sermonsSyncError,
-          isSyncingYoutube = uiState.isSyncingYoutubeRss,
-          youtubeSyncStatus = uiState.youtubeSyncFeedback,
+          isSyncingYoutube = uiState.isSyncingExternalFeeds,
+          youtubeSyncStatus = uiState.externalFeedsSyncStatus,
           isSubmittingPrayer = uiState.isSubmittingPrayer,
           isAdminAuthenticated = uiState.adminSession.isAdminAuthenticated,
           eventsCount = uiState.events.size,

@@ -44,6 +44,7 @@ import com.example.model.ScheduleItem
 import com.example.model.SermonItem
 import com.example.model.filterActivePresence
 import com.example.model.mergeVideotecaSermons
+import com.example.model.normalizeSpotifyRssUrl
 import com.example.model.normalizeYoutubeChannelId
 import com.example.model.resolvePresenceDisplayName
 import com.example.notifications.EventNotificationManager
@@ -81,8 +82,11 @@ data class ChurchUiState(
   val isPublishingComunicado: Boolean = false,
   val sermons: List<SermonItem> = emptyList(),
   val youtubeRssSermons: List<SermonItem> = emptyList(),
+  val spotifyRssSermons: List<SermonItem> = emptyList(),
   val isSyncingYoutubeRss: Boolean = false,
+  val isSyncingSpotifyRss: Boolean = false,
   val youtubeSyncFeedback: String? = null,
+  val spotifySyncFeedback: String? = null,
   val ofrendasConfig: OfrendasConfig = OfrendasConfig(),
   val isSermonsSyncActive: Boolean = false,
   val sermonsSyncError: String? = null,
@@ -138,7 +142,22 @@ data class ChurchUiState(
     get() = onlineUsers.size
 
   val videotecaSermons: List<SermonItem>
-    get() = mergeVideotecaSermons(cloudSermons = sermons, youtubeRssSermons = youtubeRssSermons)
+    get() =
+      mergeVideotecaSermons(
+        cloudSermons = sermons,
+        youtubeRssSermons = youtubeRssSermons,
+        spotifyRssSermons = spotifyRssSermons,
+      )
+
+  val isSyncingExternalFeeds: Boolean
+    get() = isSyncingYoutubeRss || isSyncingSpotifyRss
+
+  val externalFeedsSyncStatus: String?
+    get() =
+      listOfNotNull(
+        youtubeSyncFeedback?.takeIf { it.isNotBlank() },
+        spotifySyncFeedback?.takeIf { it.isNotBlank() },
+      ).joinToString(" • ").takeIf { it.isNotBlank() }
 
   val unreadAdminChatsCount: Int
     get() = adminChatThreads.count { it.noLeidoAdmin && !it.archivado }
@@ -362,9 +381,16 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         launch {
+          sermonRepository.observeLocalSpotifyRssSermons().collect { spotifyItems ->
+            _uiState.update { it.copy(spotifyRssSermons = spotifyItems) }
+          }
+        }
+
+        launch {
           val adminConfig = sermonRepository.fetchAdminConfig()
           _uiState.update { it.copy(adminConfig = adminConfig) }
           syncYoutubeChannelSermons(manual = false)
+          syncSpotifyRssSermons(manual = false)
         }
 
         launch {
@@ -636,6 +662,9 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
                   FirestoreSyncScheduler.schedulePeriodicSync(getApplication())
                   val adminConfig = sermonRepository.fetchAdminConfig()
                   _uiState.update { it.copy(adminConfig = adminConfig) }
+                  if (adminConfig.spotifyRssUrl.isNotBlank()) {
+                    syncSpotifyRssSermons(manual = false)
+                  }
                 }
                 if (_uiState.value.adminSession.isAdminAuthenticated) {
                   observePrayerRequestsIfAuthorized()
@@ -1578,6 +1607,74 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
     }
   }
 
+  fun syncSpotifyRssSermons(manual: Boolean = false) {
+    if (_uiState.value.isSyncingSpotifyRss) return
+    viewModelScope.launch {
+      val currentUrl = _uiState.value.adminConfig.spotifyRssUrl
+      if (currentUrl.isBlank()) {
+        val refreshedConfig = sermonRepository.fetchAdminConfig()
+        _uiState.update { it.copy(adminConfig = refreshedConfig) }
+      }
+      val rssUrl = _uiState.value.adminConfig.spotifyRssUrl
+      if (rssUrl.isBlank()) {
+        _uiState.update {
+          it.copy(
+            spotifyRssSermons = emptyList(),
+            isSyncingSpotifyRss = false,
+            spotifySyncFeedback = null,
+          )
+        }
+        return@launch
+      }
+
+      _uiState.update {
+        it.copy(
+          isSyncingSpotifyRss = true,
+          spotifySyncFeedback = if (manual) "Sincronizando audios de Spotify..." else null,
+        )
+      }
+      val result =
+        sermonRepository.syncSpotifyRssFeed(
+          rssUrlOverride = rssUrl,
+          existingCloudSermons = _uiState.value.sermons,
+        )
+      result.fold(
+        onSuccess = { items ->
+          _uiState.update { state ->
+            state.copy(
+              isSyncingSpotifyRss = false,
+              spotifyRssSermons = items,
+              spotifySyncFeedback =
+                if (manual) {
+                  "Spotify sincronizado (${items.size} audios)"
+                } else {
+                  null
+                },
+            )
+          }
+        },
+        onFailure = { err ->
+          _uiState.update { state ->
+            state.copy(
+              isSyncingSpotifyRss = false,
+              spotifySyncFeedback =
+                if (manual) {
+                  err.localizedMessage ?: "No se pudo sincronizar Spotify RSS."
+                } else {
+                  null
+                },
+            )
+          }
+        },
+      )
+    }
+  }
+
+  fun syncAllExternalSermonFeeds(manual: Boolean = false) {
+    syncYoutubeChannelSermons(manual = manual)
+    syncSpotifyRssSermons(manual = manual)
+  }
+
   fun createSermon(
     titulo: String,
     predicador: String,
@@ -1717,15 +1814,18 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
     pinMaestro: String,
     correosAutorizados: List<String>,
     youtubeChannelId: String = "",
+    spotifyRssUrl: String = "",
     onResult: (Boolean, String) -> Unit,
   ) {
     viewModelScope.launch {
       val cleanChannelId = normalizeYoutubeChannelId(youtubeChannelId)
+      val cleanSpotifyRssUrl = normalizeSpotifyRssUrl(spotifyRssUrl)
       val result =
         sermonRepository.saveAdminConfig(
           pinMaestro = pinMaestro,
           correosAutorizados = correosAutorizados,
           youtubeChannelId = cleanChannelId,
+          spotifyRssUrl = cleanSpotifyRssUrl,
         )
       result.fold(
         onSuccess = {
@@ -1736,11 +1836,13 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
                   pinMaestro = pinMaestro.trim(),
                   correosAutorizados = correosAutorizados,
                   youtubeChannelId = cleanChannelId,
+                  spotifyRssUrl = cleanSpotifyRssUrl,
                 )
             )
           }
           syncYoutubeChannelSermons(manual = false)
-          onResult(true, "Configuración de acceso pastoral y YouTube guardada.")
+          syncSpotifyRssSermons(manual = false)
+          onResult(true, "Configuración de acceso pastoral, YouTube y Spotify guardada.")
         },
         onFailure = { err ->
           onResult(false, mapFirestoreWriteError(err, "No se pudo guardar la configuración pastoral."))

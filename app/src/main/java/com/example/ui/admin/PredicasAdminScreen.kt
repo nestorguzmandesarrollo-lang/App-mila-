@@ -215,7 +215,13 @@ fun PredicasAdminScreen(
   onSendPastorChatReply: (PastoralChatThread, String, onDone: (Boolean, String) -> Unit) -> Unit = { _, _, _ -> },
   onSetAdminChatArchived: (String, Boolean, onDone: (Boolean, String) -> Unit) -> Unit = { _, _, _ -> },
   onSaveOfrendasConfig: (OfrendasConfig, onDone: () -> Unit) -> Unit,
-  onSaveAdminAccessConfig: (pinMaestro: String, correos: List<String>, youtubeChannelId: String, onDone: (Boolean, String) -> Unit) -> Unit,
+  onSaveAdminAccessConfig: (
+    pinMaestro: String,
+    correos: List<String>,
+    youtubeChannelId: String,
+    spotifyRssUrl: String,
+    onDone: (Boolean, String) -> Unit,
+  ) -> Unit,
   onOpenGeneralChurchAdmin: () -> Unit,
   onSignOutAdmin: () -> Unit,
   onClose: () -> Unit,
@@ -283,6 +289,9 @@ fun PredicasAdminScreen(
   }
   var youtubeChannelIdInput by remember(adminConfig) {
     mutableStateOf(adminConfig.youtubeChannelId)
+  }
+  var spotifyRssUrlInput by remember(adminConfig) {
+    mutableStateOf(adminConfig.spotifyRssUrl)
   }
 
   val embedPreview = remember(urlOriginal) { buildEmbeddedVideoInfo(urlOriginal) }
@@ -1434,6 +1443,16 @@ fun PredicasAdminScreen(
                   modifier =
                     Modifier.fillMaxWidth().testTag("admin_youtube_channel_id_input"),
                 )
+                OutlinedTextField(
+                  value = spotifyRssUrlInput,
+                  onValueChange = { if (it.length <= 500) spotifyRssUrlInput = it },
+                  label = { Text("Enlace RSS de Spotify for Creators (opcional)") },
+                  placeholder = { Text("https://anchor.fm/s/.../podcast/rss") },
+                  singleLine = true,
+                  shape = RoundedCornerShape(12.dp),
+                  modifier =
+                    Modifier.fillMaxWidth().testTag("admin_spotify_rss_url_input"),
+                )
                 OutlinedButton(
                   onClick = {
                     val emails =
@@ -1441,17 +1460,22 @@ fun PredicasAdminScreen(
                         .split("\n", ",", ";")
                         .map { it.trim() }
                         .filter { it.isNotBlank() }
-                    onSaveAdminAccessConfig(pinMaestroInput, emails, youtubeChannelIdInput) { ok, msg ->
+                    onSaveAdminAccessConfig(
+                      pinMaestroInput,
+                      emails,
+                      youtubeChannelIdInput,
+                      spotifyRssUrlInput,
+                    ) { ok, msg ->
                       isFeedbackError = !ok
                       feedbackMessage = msg
                     }
                   },
                   shape = RoundedCornerShape(12.dp),
                   border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
-                  modifier = Modifier.fillMaxWidth().height(48.dp),
+                  modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
                 ) {
                   Text(
-                    text = "Guardar accesos y YouTube en Firestore",
+                    text = "Guardar accesos, YouTube y Spotify",
                     color = MaterialTheme.colorScheme.primary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

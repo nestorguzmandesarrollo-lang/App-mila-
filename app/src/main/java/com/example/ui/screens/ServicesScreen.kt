@@ -565,7 +565,7 @@ fun ServicesScreen(
                 }
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
-                  text = if (isSyncingYoutube) "Sincronizando..." else "↻ Sincronizar YouTube",
+                  text = if (isSyncingYoutube) "Sincronizando..." else "↻ Sincronizar",
                   style = MaterialTheme.typography.labelMedium,
                   color = MaterialTheme.colorScheme.primary,
                   fontWeight = FontWeight.SemiBold,
@@ -588,7 +588,7 @@ fun ServicesScreen(
                 isSignedInWithGoogle && sermonsSyncError == null ->
                   "☁️ Conectando videoteca en vivo..."
                 else ->
-                  "☁️ Canal YouTube @milatoluca · $sermonsCountLabel disponibles"
+                  "☁️ YouTube @milatoluca y Spotify · $sermonsCountLabel disponibles"
               }
 
             Surface(

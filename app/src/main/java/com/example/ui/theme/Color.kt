@@ -42,3 +42,5 @@ val SemanticErrorContainerLight = Color(0xFFFFEBEE)
 val SemanticErrorDark = Color(0xFFFF5252)
 val SemanticErrorContainerDark = Color(0xFF3A1214)
 
+val YouTubeActionRed = Color(0xFFD92626)
+
