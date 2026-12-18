@@ -74,6 +74,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.credentials.CredentialManager
+import coil.compose.AsyncImage
+import com.example.R
+import com.example.auth.onGoogleSignInClicked
+import com.example.auth.signOutGoogle
 import com.example.model.AppDestination
 import com.example.model.ComunicadoUi
 import com.example.model.DailyReflection
@@ -114,7 +128,12 @@ fun HomeScreen(
   eventsCount: Int = 0,
   nextEventTitle: String? = null,
   hasUnreadPastorReply: Boolean = false,
-  onlineUsersCount: Int = 0,
+  onlineUsersCount: Int = 1,
+  isSignedInWithGoogle: Boolean = false,
+  currentUserDisplayName: String? = null,
+  currentUserEmail: String? = null,
+  currentUserPhotoUrl: String? = null,
+  onGoogleAuthChanged: () -> Unit = {},
   onPresencePillClick: () -> Unit = {},
   onToggleDarkMode: () -> Unit = {},
   onCheckForUpdates: () -> Unit = {},
@@ -445,6 +464,17 @@ fun HomeScreen(
 
       Spacer(modifier = Modifier.height(16.dp))
 
+      // Tarjeta discreta de identificación opcional con cuenta Google (acceso libre para visitantes)
+      GoogleMemberIdentityCard(
+        isSignedInWithGoogle = isSignedInWithGoogle,
+        displayName = currentUserDisplayName,
+        email = currentUserEmail,
+        photoUrl = currentUserPhotoUrl,
+        onAuthChanged = onGoogleAuthChanged,
+      )
+
+      Spacer(modifier = Modifier.height(12.dp))
+
       TextButton(
         onClick = onCheckForUpdates,
         enabled = !isCheckingForUpdate,
@@ -642,6 +672,234 @@ private fun OnlinePresenceHomePill(
           .testTag("home_online_presence_pill"),
     ) {
       pillContent()
+    }
+  }
+}
+
+@Composable
+private fun GoogleMemberIdentityCard(
+  isSignedInWithGoogle: Boolean,
+  displayName: String?,
+  email: String?,
+  photoUrl: String?,
+  onAuthChanged: () -> Unit,
+) {
+  val context = LocalContext.current
+  val scope = rememberCoroutineScope()
+  val credentialManager = remember(context) { CredentialManager.create(context) }
+  var isAuthBusy by remember { mutableStateOf(false) }
+  var authError by remember { mutableStateOf<String?>(null) }
+
+  Surface(
+    modifier = Modifier.fillMaxWidth().testTag("home_google_identity_card"),
+    shape = RoundedCornerShape(18.dp),
+    color = MaterialTheme.colorScheme.surface,
+    border =
+      BorderStroke(
+        1.dp,
+        if (isSignedInWithGoogle) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+        else MaterialTheme.colorScheme.outline,
+      ),
+  ) {
+    Column(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      if (isSignedInWithGoogle) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          if (!photoUrl.isNullOrBlank()) {
+            AsyncImage(
+              model = photoUrl,
+              contentDescription = "Foto de perfil de cuenta Google",
+              contentScale = ContentScale.Crop,
+              modifier =
+                Modifier.size(38.dp)
+                  .clip(CircleShape)
+                  .background(MaterialTheme.colorScheme.primaryContainer),
+            )
+          } else {
+            Box(
+              modifier =
+                Modifier.size(38.dp)
+                  .clip(CircleShape)
+                  .background(MaterialTheme.colorScheme.primaryContainer),
+              contentAlignment = Alignment.Center,
+            ) {
+              Icon(
+                imageVector = Icons.Filled.VerifiedUser,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp),
+              )
+            }
+          }
+
+          Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              Text(
+                text = displayName?.takeIf { it.isNotBlank() } ?: email.orEmpty().ifBlank { "Miembro" },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+              )
+              Surface(
+                shape = RoundedCornerShape(50),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+              ) {
+                Text(
+                  text = stringResource(R.string.home_google_identity_verified_badge),
+                  style = MaterialTheme.typography.labelSmall,
+                  color = MaterialTheme.colorScheme.primary,
+                  fontWeight = FontWeight.Bold,
+                  maxLines = 1,
+                  modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                )
+              }
+            }
+            if (!email.isNullOrBlank()) {
+              Text(
+                text = email,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+          }
+
+          TextButton(
+            onClick = {
+              if (isAuthBusy) return@TextButton
+              isAuthBusy = true
+              authError = null
+              signOutGoogle(
+                credentialManager = credentialManager,
+                scope = scope,
+                onSignOutComplete = {
+                  isAuthBusy = false
+                  onAuthChanged()
+                },
+              )
+            },
+            enabled = !isAuthBusy,
+            modifier =
+              Modifier.defaultMinSize(minHeight = 48.dp)
+                .testTag("home_google_signout_button"),
+          ) {
+            Text(
+              text = stringResource(R.string.home_google_identity_signout),
+              style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              fontWeight = FontWeight.SemiBold,
+            )
+          }
+        }
+      } else {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          Box(
+            modifier =
+              Modifier.size(36.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)),
+            contentAlignment = Alignment.Center,
+          ) {
+            Icon(
+              imageVector = Icons.Filled.AccountCircle,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.primary,
+              modifier = Modifier.size(20.dp),
+            )
+          }
+          Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+              text = stringResource(R.string.home_google_identity_title),
+              style = MaterialTheme.typography.labelLarge,
+              color = MaterialTheme.colorScheme.onSurface,
+              fontWeight = FontWeight.Bold,
+              maxLines = 2,
+              overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+              text = stringResource(R.string.home_google_identity_subtitle),
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              maxLines = 2,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+        }
+
+        OutlinedButton(
+          onClick = {
+            if (isAuthBusy) return@OutlinedButton
+            isAuthBusy = true
+            authError = null
+            onGoogleSignInClicked(
+              context = context,
+              credentialManager = credentialManager,
+              onAuthSuccess = {
+                isAuthBusy = false
+                onAuthChanged()
+              },
+              onAuthError = { err ->
+                isAuthBusy = false
+                authError = err
+              },
+              scope = scope,
+              onAuthCancelled = {
+                isAuthBusy = false
+              },
+            )
+          },
+          enabled = !isAuthBusy,
+          shape = RoundedCornerShape(12.dp),
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+          colors =
+            ButtonDefaults.outlinedButtonColors(
+              contentColor = MaterialTheme.colorScheme.primary,
+            ),
+          modifier =
+            Modifier.fillMaxWidth()
+              .defaultMinSize(minHeight = 48.dp)
+              .testTag("home_google_identify_button"),
+        ) {
+          if (isAuthBusy) {
+            CircularProgressIndicator(
+              color = MaterialTheme.colorScheme.primary,
+              strokeWidth = 2.dp,
+              modifier = Modifier.size(18.dp),
+            )
+          } else {
+            Text(
+              text = stringResource(R.string.home_google_identity_cta),
+              style = MaterialTheme.typography.labelLarge,
+              fontWeight = FontWeight.SemiBold,
+            )
+          }
+        }
+      }
+
+      if (!authError.isNullOrBlank()) {
+        Text(
+          text = authError.orEmpty(),
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.error,
+        )
+      }
     }
   }
 }

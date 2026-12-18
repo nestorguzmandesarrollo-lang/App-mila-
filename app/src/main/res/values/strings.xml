@@ -11,4 +11,9 @@
     <string name="youtube_loading_slow_message">El video está tardando en cargar aquí.</string>
     <string name="youtube_keep_waiting_label">Seguir esperando aquí</string>
     <string name="youtube_open_external_label">Abrir en YouTube</string>
+    <string name="home_google_identity_title">👤 Identificarme con mi cuenta Google</string>
+    <string name="home_google_identity_subtitle">Opcional: vincula tu cuenta Gmail para aparecer identificado en la congregación.</string>
+    <string name="home_google_identity_cta">Conectar con Google</string>
+    <string name="home_google_identity_verified_badge">Cuenta vinculada</string>
+    <string name="home_google_identity_signout">Salir</string>
 </resources>

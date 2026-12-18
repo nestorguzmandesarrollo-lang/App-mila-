@@ -232,10 +232,17 @@ class ExampleUnitTest {
   }
 
   @Test
-  fun presenceHelpers_filterTwoMinuteWindowAndResolveDisplayName() {
+  fun presenceHelpers_filterFiveMinuteWindowOwnDeviceAndResolveDisplayName() {
+    assertEquals(25_000L, com.example.model.PRESENCE_HEARTBEAT_INTERVAL_MS)
+    assertEquals(300_000L, com.example.model.PRESENCE_ACTIVE_WINDOW_MS)
+
     assertEquals(
       "María López",
       com.example.model.resolvePresenceDisplayName("  María López ", "maria@gmail.com"),
+    )
+    assertEquals(
+      "Carlos Ruiz",
+      com.example.model.resolvePresenceDisplayName("", "carlos@gmail.com", " Carlos Ruiz "),
     )
     assertEquals(
       "pastor@lazosdeamor.mx",
@@ -251,11 +258,11 @@ class ExampleUnitTest {
       listOf(
         com.example.model.OnlineUserPresence(
           deviceId = "d1",
-          nombre = "Activo Reciente",
+          nombre = "Activo 4 min",
           rol = com.example.model.PRESENCE_ROLE_CONGREGANT,
           seccionActual = "Biblia",
           enLinea = true,
-          ultimaActividadMillis = now - 30_000L,
+          ultimaActividadMillis = now - 240_000L,
         ),
         com.example.model.OnlineUserPresence(
           deviceId = "d2",
@@ -267,11 +274,11 @@ class ExampleUnitTest {
         ),
         com.example.model.OnlineUserPresence(
           deviceId = "d3",
-          nombre = "Fantasma Expirado",
+          nombre = "Fantasma Expirado 6 min",
           rol = com.example.model.PRESENCE_ROLE_CONGREGANT,
           seccionActual = "Inicio",
           enLinea = true,
-          ultimaActividadMillis = now - 125_000L,
+          ultimaActividadMillis = now - 360_000L,
         ),
         com.example.model.OnlineUserPresence(
           deviceId = "d4",
@@ -281,13 +288,104 @@ class ExampleUnitTest {
           enLinea = false,
           ultimaActividadMillis = now - 5_000L,
         ),
+        com.example.model.OnlineUserPresence(
+          deviceId = "own_dev",
+          nombre = "Dispositivo Propio",
+          rol = com.example.model.PRESENCE_ROLE_CONGREGANT,
+          seccionActual = "Inicio",
+          enLinea = true,
+          ultimaActividadMillis = now - 400_000L,
+        ),
       )
 
-    val active = com.example.model.filterActivePresence(items, nowMillis = now)
-    assertEquals(listOf("d2", "d1"), active.map { it.deviceId })
+    val active =
+      com.example.model.filterActivePresence(
+        items = items,
+        nowMillis = now,
+        ownDeviceId = "own_dev",
+      )
+    assertEquals(listOf("d2", "d1", "own_dev"), active.map { it.deviceId })
+
+    val fallbackOnly =
+      com.example.model.filterActivePresence(
+        items = emptyList(),
+        nowMillis = now,
+        ownDeviceId = "own_dev",
+        ownFallbackPresence =
+          com.example.model.OnlineUserPresence(
+            deviceId = "own_dev",
+            nombre = "Yo",
+            rol = com.example.model.PRESENCE_ROLE_CONGREGANT,
+            seccionActual = "Inicio",
+            enLinea = true,
+            ultimaActividadMillis = now,
+          ),
+      )
+    assertEquals(1, fallbackOnly.size)
+    assertEquals("own_dev", fallbackOnly.first().deviceId)
+
     assertEquals("Justo ahora", com.example.model.formatPresenceElapsed(now - 5_000L, now))
     assertEquals("Hace 30 s", com.example.model.formatPresenceElapsed(now - 30_000L, now))
     assertEquals("Hace 1 min", com.example.model.formatPresenceElapsed(now - 75_000L, now))
+  }
+
+  @Test
+  fun congregationUsageStats_separatesVerifiedGmailAndVisitorsAndDeduplicatesLinkedDevice() {
+    val today = "2026-12-18"
+    val yesterday = "2026-12-17"
+    val members =
+      listOf(
+        // Dispositivo ya vinculado con Google UID
+        com.example.model.AppMemberUsageRecord(
+          documentId = "uid_ana",
+          deviceId = "dev_1",
+          nombre = "Ana Gómez",
+          correo = "ana@gmail.com",
+          fotoUrl = "https://lh3.googleusercontent.com/ana.jpg",
+          identificadoGoogle = true,
+          rol = com.example.model.PRESENCE_ROLE_CONGREGANT,
+          fechaRegistroMillis = 1_000L,
+          ultimaConexionMillis = 5_000L,
+          diaActivo = today,
+          modeloDispositivo = "Pixel 8",
+          versionApp = "1.2",
+        ),
+        // Registro visitante previo del mismo dispositivo dev_1 (debe deduplicarse)
+        com.example.model.AppMemberUsageRecord(
+          documentId = "dev_1",
+          deviceId = "dev_1",
+          nombre = com.example.model.PRESENCE_VISITOR_NAME,
+          identificadoGoogle = false,
+          ultimaConexionMillis = 3_000L,
+          diaActivo = today,
+          modeloDispositivo = "Pixel 8",
+          versionApp = "1.2",
+        ),
+        // Visitante puro activo ayer
+        com.example.model.AppMemberUsageRecord(
+          documentId = "dev_2",
+          deviceId = "dev_2",
+          nombre = com.example.model.PRESENCE_VISITOR_NAME,
+          identificadoGoogle = false,
+          ultimaConexionMillis = 4_000L,
+          diaActivo = yesterday,
+          modeloDispositivo = "Samsung A54",
+          versionApp = "1.1",
+        ),
+      )
+
+    val stats =
+      com.example.model.computeCongregationUsageStats(
+        onlineUsers = emptyList(),
+        registeredMembers = members,
+        todayKey = today,
+      )
+
+    assertEquals(1, stats.onlineNowCount) // Siempre mínimo 1
+    assertEquals(1, stats.activeTodayCount) // Solo Ana activa hoy (dev_1 deduplicado)
+    assertEquals(2, stats.totalMembersCount) // Ana + dev_2
+    assertEquals(listOf("uid_ana"), stats.verifiedGoogleMembers.map { it.documentId })
+    assertEquals(listOf("dev_2"), stats.visitorMembers.map { it.documentId })
   }
 
   @Test

@@ -19,11 +19,13 @@ import com.example.data.isFirestoreOfflineOrTransientError
 import com.example.model.AdminConfigData
 import com.example.model.AdminSessionState
 import com.example.model.AppDestination
+import com.example.model.AppMemberUsageRecord
 import com.example.model.AppUpdateDialogState
 import com.example.model.ChurchContentConfig
 import com.example.model.ChurchData
 import com.example.model.ChurchEventItem
 import com.example.model.ComunicadoUi
+import com.example.model.CongregationUsageStats
 import com.example.model.DailyReflection
 import com.example.model.DailyReflectionCatalog
 import com.example.model.DiscipuladoItem
@@ -32,9 +34,12 @@ import com.example.model.FeaturedEventConfig
 import com.example.model.LocationConfig
 import com.example.model.OfrendasConfig
 import com.example.model.OnlineUserPresence
+import com.example.model.PRESENCE_ACTIVE_WINDOW_MS
+import com.example.model.PRESENCE_DEFAULT_NAME
 import com.example.model.PRESENCE_HEARTBEAT_INTERVAL_MS
 import com.example.model.PRESENCE_ROLE_ADMIN
 import com.example.model.PRESENCE_ROLE_CONGREGANT
+import com.example.model.PRESENCE_VISITOR_NAME
 import com.example.model.PastoralChatIdentity
 import com.example.model.PastoralChatMessage
 import com.example.model.PastoralChatThread
@@ -42,7 +47,9 @@ import com.example.model.PrayerRequestItem
 import com.example.model.ScheduleFilter
 import com.example.model.ScheduleItem
 import com.example.model.SermonItem
+import com.example.model.computeCongregationUsageStats
 import com.example.model.filterActivePresence
+import com.example.model.formatActiveDayKey
 import com.example.model.mergeVideotecaSermons
 import com.example.model.normalizeSpotifyRssUrl
 import com.example.model.normalizeYoutubeChannelId
@@ -76,7 +83,10 @@ data class ChurchUiState(
   val contentConfig: ChurchContentConfig = ChurchContentConfig(),
   val comunicado: ComunicadoUi = ComunicadoUi(),
   val isSignedInWithGoogle: Boolean = false,
+  val currentUserUid: String? = null,
+  val currentUserDisplayName: String? = null,
   val currentUserEmail: String? = null,
+  val currentUserPhotoUrl: String? = null,
   val isCloudSyncActive: Boolean = false,
   val cloudSyncError: String? = null,
   val isPublishingComunicado: Boolean = false,
@@ -136,10 +146,11 @@ data class ChurchUiState(
   val isMisionVisionOpen: Boolean = false,
   val focusedDiscipuladoId: String? = null,
   val onlineUsers: List<OnlineUserPresence> = emptyList(),
+  val usageStats: CongregationUsageStats = CongregationUsageStats(),
   val expandPresenceInPastoralPanel: Boolean = false,
 ) {
   val onlineUsersCount: Int
-    get() = onlineUsers.size
+    get() = onlineUsers.size.coerceAtLeast(1)
 
   val videotecaSermons: List<SermonItem>
     get() =
@@ -271,14 +282,18 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
   private var presenceExpiryTickerJob: Job? = null
 
   @Volatile private var rawOnlineUsers: List<OnlineUserPresence> = emptyList()
-  @Volatile private var isAppInForeground: Boolean = false
+  @Volatile private var rawAppMembers: List<AppMemberUsageRecord> = emptyList()
+  @Volatile private var ownDeviceId: String = ""
+  @Volatile private var isAppInForeground: Boolean = true
   @Volatile private var currentPresenceSection: String = "Inicio"
 
   init {
     EventNotificationManager.ensureChannel(application.applicationContext)
     FirestoreSyncScheduler.schedulePeriodicSync(application.applicationContext)
     viewModelScope.launch {
-      presenceRepository.getOrCreateDeviceId()
+      ownDeviceId = presenceRepository.getOrCreateDeviceId()
+      refreshFilteredOnlineUsers()
+      syncAppMemberRegistrationNow()
     }
     viewModelScope.launch {
       val identity = pastoralChatRepository.getOrCreateIdentity()
@@ -287,7 +302,9 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
         if (updatedIdentity.chatId.isNotBlank()) {
           _uiState.update { it.copy(pastoralChatIdentity = updatedIdentity) }
           if (isAppInForeground) {
+            refreshFilteredOnlineUsers()
             sendPresenceHeartbeatNow()
+            syncAppMemberRegistrationNow()
           }
         }
       }
@@ -320,7 +337,11 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
       sermonRepository.observeAdminSession().collect { session ->
         _uiState.update { it.copy(adminSession = session) }
         if (isAppInForeground) {
-          launch { sendPresenceHeartbeatNow() }
+          refreshFilteredOnlineUsers()
+          launch {
+            sendPresenceHeartbeatNow()
+            syncAppMemberRegistrationNow()
+          }
         }
         if (session.isAdminAuthenticated) {
           observePrayerRequestsIfAuthorized()
@@ -626,6 +647,19 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
             }
         }
 
+        launch {
+          presenceRepository
+            .observeRegisteredAppMembers()
+            .catch { error ->
+              val firestoreError = unwrapFirestoreException(error)
+              if (firestoreError == null && error is CancellationException) throw error
+            }
+            .collect { members ->
+              rawAppMembers = members
+              refreshCongregationUsageStats()
+            }
+        }
+
         val firebaseAuth =
           runCatching {
             val app = getApplication<Application>()
@@ -638,13 +672,28 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
         launch {
           firebaseAuth
             .authStateFlow()
-            .distinctUntilChanged { old, new -> old?.uid == new?.uid && old?.email == new?.email }
+            .distinctUntilChanged { old, new ->
+              old?.uid == new?.uid &&
+                old?.email == new?.email &&
+                old?.displayName == new?.displayName &&
+                old?.photoUrl?.toString() == new?.photoUrl?.toString()
+            }
             .collectLatest { user ->
               _uiState.update {
                 it.copy(
                   isSignedInWithGoogle = user != null,
+                  currentUserUid = user?.uid,
+                  currentUserDisplayName = user?.displayName,
                   currentUserEmail = user?.email,
+                  currentUserPhotoUrl = user?.photoUrl?.toString(),
                 )
+              }
+              refreshFilteredOnlineUsers()
+              launch {
+                if (isAppInForeground) {
+                  sendPresenceHeartbeatNow()
+                }
+                syncAppMemberRegistrationNow()
               }
               if (user == null) {
                 _uiState.update {
@@ -880,11 +929,18 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
     _uiState.update {
       it.copy(
         isSignedInWithGoogle = user != null,
+        currentUserUid = user?.uid,
+        currentUserDisplayName = user?.displayName,
         currentUserEmail = user?.email,
+        currentUserPhotoUrl = user?.photoUrl?.toString(),
       )
     }
-    if (isAppInForeground) {
-      viewModelScope.launch { sendPresenceHeartbeatNow() }
+    refreshFilteredOnlineUsers()
+    viewModelScope.launch {
+      if (isAppInForeground) {
+        sendPresenceHeartbeatNow()
+      }
+      syncAppMemberRegistrationNow()
     }
   }
 
@@ -894,26 +950,124 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
       viewModelScope.launch {
         while (true) {
           delay(15_000L)
-          if (rawOnlineUsers.isNotEmpty() || _uiState.value.onlineUsers.isNotEmpty()) {
+          if (rawOnlineUsers.isNotEmpty() || _uiState.value.onlineUsers.isNotEmpty() || isAppInForeground) {
             refreshFilteredOnlineUsers()
           }
         }
       }
   }
 
-  private fun refreshFilteredOnlineUsers() {
-    val active = filterActivePresence(rawOnlineUsers)
-    _uiState.update { state ->
-      if (state.onlineUsers == active) state else state.copy(onlineUsers = active)
-    }
-  }
-
-  private suspend fun sendPresenceHeartbeatNow() {
+  private fun buildOwnFallbackPresence(nowMillis: Long = System.currentTimeMillis()): OnlineUserPresence? {
+    if (!isAppInForeground) return null
+    val deviceId = ownDeviceId.takeIf { it.isNotBlank() } ?: return null
     val state = _uiState.value
     val nombre =
       resolvePresenceDisplayName(
         congregantName = state.pastoralChatIdentity.congregantName,
         userEmail = state.currentUserEmail,
+        googleDisplayName = state.currentUserDisplayName,
+      )
+    val rol =
+      if (state.adminSession.isAdminAuthenticated) PRESENCE_ROLE_ADMIN
+      else PRESENCE_ROLE_CONGREGANT
+    return OnlineUserPresence(
+      deviceId = deviceId,
+      nombre = nombre,
+      rol = rol,
+      seccionActual = currentPresenceSection.ifBlank { "Inicio" },
+      enLinea = true,
+      ultimaActividadMillis = nowMillis,
+    )
+  }
+
+  private fun buildOwnFallbackMemberRecord(
+    nowMillis: Long = System.currentTimeMillis(),
+  ): AppMemberUsageRecord? {
+    val deviceId = ownDeviceId.takeIf { it.isNotBlank() } ?: return null
+    val state = _uiState.value
+    val cleanUid = state.currentUserUid?.trim()?.takeIf { it.isNotBlank() }
+    val cleanEmail = state.currentUserEmail?.trim().orEmpty()
+    val cleanPhotoUrl = state.currentUserPhotoUrl?.trim().orEmpty()
+    val isGoogleIdentified = state.isSignedInWithGoogle && (cleanUid != null || cleanEmail.isNotBlank())
+    val documentId = if (isGoogleIdentified) (cleanUid ?: deviceId) else deviceId
+    val resolvedName =
+      if (isGoogleIdentified) {
+        state.currentUserDisplayName?.trim()?.takeIf { it.isNotBlank() }
+          ?: state.pastoralChatIdentity.congregantName.trim().takeIf { it.isNotBlank() }
+          ?: cleanEmail.ifBlank { PRESENCE_DEFAULT_NAME }
+      } else {
+        PRESENCE_VISITOR_NAME
+      }
+    val rol =
+      if (state.adminSession.isAdminAuthenticated) PRESENCE_ROLE_ADMIN
+      else PRESENCE_ROLE_CONGREGANT
+    return AppMemberUsageRecord(
+      documentId = documentId,
+      deviceId = deviceId,
+      nombre = resolvedName,
+      correo = if (isGoogleIdentified) cleanEmail else "",
+      fotoUrl = if (isGoogleIdentified) cleanPhotoUrl else "",
+      identificadoGoogle = isGoogleIdentified,
+      rol = rol,
+      fechaRegistroMillis = nowMillis,
+      ultimaConexionMillis = nowMillis,
+      diaActivo = formatActiveDayKey(nowMillis),
+      modeloDispositivo = presenceRepository.resolveDeviceModel(),
+      versionApp = presenceRepository.resolveAppVersionName(),
+    )
+  }
+
+  private fun refreshFilteredOnlineUsers() {
+    val nowMillis = System.currentTimeMillis()
+    val active =
+      filterActivePresence(
+        items = rawOnlineUsers,
+        nowMillis = nowMillis,
+        maxAgeMillis = PRESENCE_ACTIVE_WINDOW_MS,
+        ownDeviceId = ownDeviceId.takeIf { it.isNotBlank() },
+        ownFallbackPresence = buildOwnFallbackPresence(nowMillis),
+      )
+    val stats =
+      computeCongregationUsageStats(
+        onlineUsers = active,
+        registeredMembers = rawAppMembers,
+        todayKey = formatActiveDayKey(nowMillis),
+        ownMemberFallback = buildOwnFallbackMemberRecord(nowMillis),
+      )
+    _uiState.update { state ->
+      if (state.onlineUsers == active && state.usageStats == stats) {
+        state
+      } else {
+        state.copy(onlineUsers = active, usageStats = stats)
+      }
+    }
+  }
+
+  private fun refreshCongregationUsageStats() {
+    val nowMillis = System.currentTimeMillis()
+    val currentOnline = _uiState.value.onlineUsers
+    val stats =
+      computeCongregationUsageStats(
+        onlineUsers = currentOnline,
+        registeredMembers = rawAppMembers,
+        todayKey = formatActiveDayKey(nowMillis),
+        ownMemberFallback = buildOwnFallbackMemberRecord(nowMillis),
+      )
+    _uiState.update { state ->
+      if (state.usageStats == stats) state else state.copy(usageStats = stats)
+    }
+  }
+
+  private suspend fun sendPresenceHeartbeatNow() {
+    if (ownDeviceId.isBlank()) {
+      ownDeviceId = presenceRepository.getOrCreateDeviceId()
+    }
+    val state = _uiState.value
+    val nombre =
+      resolvePresenceDisplayName(
+        congregantName = state.pastoralChatIdentity.congregantName,
+        userEmail = state.currentUserEmail,
+        googleDisplayName = state.currentUserDisplayName,
       )
     val rol =
       if (state.adminSession.isAdminAuthenticated) PRESENCE_ROLE_ADMIN
@@ -923,6 +1077,26 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
       nombre = nombre,
       rol = rol,
       seccionActual = seccion,
+      nowMillis = System.currentTimeMillis(),
+    )
+  }
+
+  private suspend fun syncAppMemberRegistrationNow() {
+    if (ownDeviceId.isBlank()) {
+      ownDeviceId = presenceRepository.getOrCreateDeviceId()
+    }
+    val state = _uiState.value
+    val rol =
+      if (state.adminSession.isAdminAuthenticated) PRESENCE_ROLE_ADMIN
+      else PRESENCE_ROLE_CONGREGANT
+    presenceRepository.registerOrUpdateAppMember(
+      googleUid = if (state.isSignedInWithGoogle) state.currentUserUid else null,
+      googleDisplayName = if (state.isSignedInWithGoogle) state.currentUserDisplayName else null,
+      googleEmail = if (state.isSignedInWithGoogle) state.currentUserEmail else null,
+      googlePhotoUrl = if (state.isSignedInWithGoogle) state.currentUserPhotoUrl else null,
+      congregantName = state.pastoralChatIdentity.congregantName,
+      rol = rol,
+      nowMillis = System.currentTimeMillis(),
     )
   }
 
@@ -931,9 +1105,15 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
     if (sectionName.isNotBlank()) {
       currentPresenceSection = sectionName
     }
+    refreshFilteredOnlineUsers()
     presenceHeartbeatJob?.cancel()
     presenceHeartbeatJob =
       viewModelScope.launch {
+        if (ownDeviceId.isBlank()) {
+          ownDeviceId = presenceRepository.getOrCreateDeviceId()
+          refreshFilteredOnlineUsers()
+        }
+        launch { syncAppMemberRegistrationNow() }
         while (isAppInForeground) {
           sendPresenceHeartbeatNow()
           delay(PRESENCE_HEARTBEAT_INTERVAL_MS)
@@ -955,6 +1135,7 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
     if (currentPresenceSection == normalized) return
     currentPresenceSection = normalized
     if (isAppInForeground) {
+      refreshFilteredOnlineUsers()
       viewModelScope.launch { sendPresenceHeartbeatNow() }
     }
   }

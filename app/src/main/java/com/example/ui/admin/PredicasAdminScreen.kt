@@ -103,6 +103,7 @@ import com.example.data.SermonRepository
 import com.example.model.AdminConfigData
 import com.example.model.AdminSessionState
 import com.example.model.ChurchEventItem
+import com.example.model.CongregationUsageStats
 import com.example.model.DiscipuladoItem
 import com.example.model.DiscipuladoVersiculo
 import com.example.model.OfrendasConfig
@@ -145,6 +146,7 @@ fun PredicasAdminScreen(
   isSermonsSyncActive: Boolean = false,
   initialPastoralTabKey: String = "PREDICAS",
   onlineUsers: List<OnlineUserPresence> = emptyList(),
+  usageStats: CongregationUsageStats = CongregationUsageStats(),
   initiallyExpandedPresence: Boolean = false,
   ofrendasConfig: OfrendasConfig,
   adminSession: AdminSessionState,
@@ -434,6 +436,11 @@ fun PredicasAdminScreen(
             )
           }
         }
+
+        // Panel de Estadísticas de Uso de la Congregación (miembros_app + en línea ahora)
+        PastoralUsageStatsCard(
+          usageStats = usageStats,
+        )
 
         // Tarjeta desplegable de presencia en vivo ("Quiénes están conectados")
         OnlinePresencePastoralCard(
@@ -1750,7 +1757,7 @@ private fun OnlinePresencePastoralCard(
           Spacer(modifier = Modifier.height(2.dp))
           Text(
             text =
-              if (expanded) "Dispositivos activos en los últimos 2 minutos"
+              if (expanded) "Dispositivos activos en los últimos 5 minutos"
               else "Toca para ver nombre, rol y sección actual",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1771,7 +1778,7 @@ private fun OnlinePresencePastoralCard(
           HorizontalDivider(color = MaterialTheme.colorScheme.outline)
           if (onlineUsers.isEmpty()) {
             Text(
-              text = "No hay dispositivos conectados en los últimos 2 minutos.",
+              text = "No hay dispositivos conectados en los últimos 5 minutos.",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
               modifier = Modifier.padding(14.dp),

@@ -83,6 +83,15 @@ suspend fun attemptAutoSignIn(
   }
 }
 
+private fun Context?.findActivity(): Activity? {
+  var current = this
+  while (current is android.content.ContextWrapper) {
+    if (current is Activity) return current
+    current = current.baseContext
+  }
+  return current as? Activity
+}
+
 fun onGoogleSignInClicked(
   context: Context,
   credentialManager: CredentialManager,
@@ -91,7 +100,7 @@ fun onGoogleSignInClicked(
   scope: CoroutineScope,
   onAuthCancelled: () -> Unit = {},
 ) {
-  val activity = context as? Activity
+  val activity = context.findActivity()
   if (activity == null) {
     onAuthError("No se pudo iniciar la ventana de Google Sign-In desde este contexto.")
     return
