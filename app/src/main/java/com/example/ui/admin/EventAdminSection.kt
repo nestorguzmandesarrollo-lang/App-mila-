@@ -27,9 +27,11 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -92,12 +94,24 @@ fun EventAdminSection(
     imagenBase64: String,
     onDone: (Boolean, String) -> Unit,
   ) -> Unit,
+  onUpdateEvent: (
+    eventoId: String,
+    titulo: String,
+    descripcion: String,
+    fechaMillis: Long,
+    horaTexto: String,
+    lugar: String,
+    imagenBase64: String,
+    onDone: (Boolean, String) -> Unit,
+  ) -> Unit = { _, _, _, _, _, _, _, _ -> },
   onDeleteEvent: (eventoId: String, onDone: (Boolean, String) -> Unit) -> Unit,
   onFeedback: (isError: Boolean, message: String) -> Unit,
+  onScrollToTop: () -> Unit = {},
 ) {
   val context = LocalContext.current
   val coroutineScope = rememberCoroutineScope()
 
+  val defaultPlace = remember { "Iglesia Lazos de amor • ${ChurchData.ADDRESS_DISPLAY}" }
   val initialCalendar =
     remember {
       Calendar.getInstance().apply {
@@ -107,9 +121,10 @@ fun EventAdminSection(
       }
     }
 
+  var editingEvent by remember { mutableStateOf<ChurchEventItem?>(null) }
   var titulo by remember { mutableStateOf("") }
   var descripcion by remember { mutableStateOf("") }
-  var lugar by remember { mutableStateOf("Iglesia Lazos de amor • ${ChurchData.ADDRESS_DISPLAY}") }
+  var lugar by remember { mutableStateOf(defaultPlace) }
   var selectedYear by remember { mutableIntStateOf(initialCalendar.get(Calendar.YEAR)) }
   var selectedMonthZero by remember { mutableIntStateOf(initialCalendar.get(Calendar.MONTH)) }
   var selectedDay by remember { mutableIntStateOf(initialCalendar.get(Calendar.DAY_OF_MONTH)) }
@@ -122,6 +137,45 @@ fun EventAdminSection(
   var statusDialogTitle by remember { mutableStateOf<String?>(null) }
   var statusDialogBody by remember { mutableStateOf<String?>(null) }
   var statusDialogIsError by remember { mutableStateOf(false) }
+
+  fun resetForm() {
+    editingEvent = null
+    titulo = ""
+    descripcion = ""
+    lugar = defaultPlace
+    imagenBase64 = ""
+    val nextCal =
+      Calendar.getInstance().apply {
+        add(Calendar.DAY_OF_MONTH, 1)
+        set(Calendar.HOUR_OF_DAY, 19)
+        set(Calendar.MINUTE, 0)
+      }
+    selectedYear = nextCal.get(Calendar.YEAR)
+    selectedMonthZero = nextCal.get(Calendar.MONTH)
+    selectedDay = nextCal.get(Calendar.DAY_OF_MONTH)
+    selectedHour = nextCal.get(Calendar.HOUR_OF_DAY)
+    selectedMinute = nextCal.get(Calendar.MINUTE)
+  }
+
+  fun startEditing(item: ChurchEventItem) {
+    editingEvent = item
+    titulo = item.titulo
+    descripcion = item.descripcion
+    lugar = item.lugar.ifBlank { defaultPlace }
+    imagenBase64 = item.imagenBase64
+    val eventCal =
+      Calendar.getInstance().apply {
+        timeInMillis = item.fechaMillis.takeIf { it > 0L } ?: System.currentTimeMillis()
+      }
+    selectedYear = eventCal.get(Calendar.YEAR)
+    selectedMonthZero = eventCal.get(Calendar.MONTH)
+    selectedDay = eventCal.get(Calendar.DAY_OF_MONTH)
+    selectedHour = eventCal.get(Calendar.HOUR_OF_DAY)
+    selectedMinute = eventCal.get(Calendar.MINUTE)
+    onScrollToTop()
+  }
+
+  val isEditing = editingEvent != null
 
   val combinedDateTimeMillis =
     remember(selectedYear, selectedMonthZero, selectedDay, selectedHour, selectedMinute) {
@@ -197,18 +251,39 @@ fun EventAdminSection(
     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
   ) {
     Column(modifier = Modifier.padding(18.dp)) {
-      Text(
-        text = "Crear Evento en el Calendario",
-        style = MaterialTheme.typography.titleMedium,
-        color = MaterialTheme.colorScheme.primary,
-        fontWeight = FontWeight.Bold,
-      )
-      Spacer(modifier = Modifier.height(4.dp))
-      Text(
-        text = "Las fotos se comprimen automáticamente (máx. 350px JPEG 60%, < 100 KB) para guardarse al instante en Firestore.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = if (isEditing) "Editar Evento del Calendario" else "Crear Evento en el Calendario",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.Bold,
+          )
+          Spacer(modifier = Modifier.height(4.dp))
+          Text(
+            text =
+              if (isEditing) {
+                "Modifica los datos del evento y guarda para actualizar el calendario de toda la congregación."
+              } else {
+                "Las fotos se comprimen automáticamente (máx. 350px JPEG 60%, < 100 KB) para guardarse al instante en Firestore."
+              },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+        if (isEditing) {
+          TextButton(
+            onClick = { resetForm() },
+            modifier = Modifier.testTag("admin_event_cancel_edit_header_button"),
+          ) {
+            Text("Cancelar", color = MaterialTheme.colorScheme.primary)
+          }
+        }
+      }
 
       Spacer(modifier = Modifier.height(12.dp))
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -431,33 +506,63 @@ fun EventAdminSection(
               Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
             }
             else -> {
-              onCreateEvent(
-                titulo,
-                descripcion,
-                combinedDateTimeMillis,
-                formattedTimeLabel,
-                lugar,
-                imagenBase64,
-              ) { ok, msg ->
-                onFeedback(!ok, msg)
-                Toast.makeText(
-                  context,
-                  msg,
-                  if (ok) Toast.LENGTH_SHORT else Toast.LENGTH_LONG,
-                ).show()
-                if (ok) {
-                  val savedTitle = titulo.trim()
-                  titulo = ""
-                  descripcion = ""
-                  imagenBase64 = ""
-                  statusDialogIsError = false
-                  statusDialogTitle = "¡Evento publicado!"
-                  statusDialogBody =
-                    "\"$savedTitle\" se guardó en Firestore para toda la congregación.\n\n$msg"
-                } else {
-                  statusDialogIsError = true
-                  statusDialogTitle = "Error al publicar en Firestore"
-                  statusDialogBody = msg
+              val targetEdit = editingEvent
+              if (targetEdit != null) {
+                onUpdateEvent(
+                  targetEdit.id,
+                  titulo,
+                  descripcion,
+                  combinedDateTimeMillis,
+                  formattedTimeLabel,
+                  lugar,
+                  imagenBase64,
+                ) { ok, msg ->
+                  onFeedback(!ok, msg)
+                  Toast.makeText(
+                    context,
+                    msg,
+                    if (ok) Toast.LENGTH_SHORT else Toast.LENGTH_LONG,
+                  ).show()
+                  if (ok) {
+                    val savedTitle = titulo.trim()
+                    resetForm()
+                    statusDialogIsError = false
+                    statusDialogTitle = "¡Cambios guardados!"
+                    statusDialogBody =
+                      "El evento \"$savedTitle\" se actualizó al instante en Firestore para toda la congregación.\n\n$msg"
+                  } else {
+                    statusDialogIsError = true
+                    statusDialogTitle = "Error al actualizar en Firestore"
+                    statusDialogBody = msg
+                  }
+                }
+              } else {
+                onCreateEvent(
+                  titulo,
+                  descripcion,
+                  combinedDateTimeMillis,
+                  formattedTimeLabel,
+                  lugar,
+                  imagenBase64,
+                ) { ok, msg ->
+                  onFeedback(!ok, msg)
+                  Toast.makeText(
+                    context,
+                    msg,
+                    if (ok) Toast.LENGTH_SHORT else Toast.LENGTH_LONG,
+                  ).show()
+                  if (ok) {
+                    val savedTitle = titulo.trim()
+                    resetForm()
+                    statusDialogIsError = false
+                    statusDialogTitle = "¡Evento publicado!"
+                    statusDialogBody =
+                      "\"$savedTitle\" se guardó en Firestore para toda la congregación.\n\n$msg"
+                  } else {
+                    statusDialogIsError = true
+                    statusDialogTitle = "Error al publicar en Firestore"
+                    statusDialogBody = msg
+                  }
                 }
               }
             }
@@ -479,15 +584,36 @@ fun EventAdminSection(
             strokeWidth = 2.dp,
           )
           Spacer(modifier = Modifier.width(8.dp))
-          Text("Publicando en Firebase...")
+          Text(if (isEditing) "Guardando cambios..." else "Publicando en Firebase...")
         } else {
           Icon(
-            imageVector = Icons.Filled.CloudUpload,
+            imageVector = if (isEditing) Icons.Filled.Save else Icons.Filled.CloudUpload,
             contentDescription = null,
             modifier = Modifier.size(18.dp),
           )
           Spacer(modifier = Modifier.width(8.dp))
-          Text("Publicar Evento", fontWeight = FontWeight.Bold)
+          Text(
+            text = if (isEditing) "💾 Guardar Cambios del Evento" else "Publicar Evento",
+            fontWeight = FontWeight.Bold,
+          )
+        }
+      }
+
+      if (isEditing) {
+        Spacer(modifier = Modifier.height(8.dp))
+        OutlinedButton(
+          onClick = { resetForm() },
+          enabled = !isMutating,
+          shape = RoundedCornerShape(14.dp),
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+          modifier =
+            Modifier.fillMaxWidth().height(48.dp).testTag("admin_event_cancel_edit_button"),
+        ) {
+          Text(
+            text = "Cancelar edición",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontWeight = FontWeight.SemiBold,
+          )
         }
       }
     }
@@ -541,11 +667,18 @@ fun EventAdminSection(
                 .takeIf { it.isNotBlank() }
                 ?.let { EventImageCodec.decodeBase64ToBitmap(it)?.asImageBitmap() }
             }
+          val isCurrentlyEditing = editingEvent?.id == item.id
           Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(14.dp),
             color = MaterialTheme.colorScheme.background,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            border =
+              BorderStroke(
+                width = if (isCurrentlyEditing) 1.6.dp else 1.dp,
+                color =
+                  if (isCurrentlyEditing) MaterialTheme.colorScheme.primary
+                  else MaterialTheme.colorScheme.outline,
+              ),
           ) {
             Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
               Row(
@@ -602,6 +735,13 @@ fun EventAdminSection(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                   )
+                  if (isCurrentlyEditing) {
+                    InfoBadgePill(
+                      text = "Editando arriba",
+                      containerColor = MaterialTheme.colorScheme.primaryContainer,
+                      contentColor = MaterialTheme.colorScheme.primary,
+                    )
+                  }
                 }
               }
 
@@ -612,7 +752,28 @@ fun EventAdminSection(
               Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
               ) {
+                TextButton(
+                  onClick = { startEditing(item) },
+                  modifier = Modifier.testTag("admin_event_edit_${item.id}"),
+                ) {
+                  Icon(
+                    imageVector = Icons.Filled.Edit,
+                    contentDescription = "Editar evento",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp),
+                  )
+                  Spacer(modifier = Modifier.width(4.dp))
+                  Text(
+                    text = "✏️ Editar",
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
+
                 TextButton(
                   onClick = { deletingEvent = item },
                   modifier = Modifier.testTag("admin_event_delete_${item.id}"),
@@ -656,6 +817,9 @@ fun EventAdminSection(
                 msg,
                 if (ok) Toast.LENGTH_SHORT else Toast.LENGTH_LONG,
               ).show()
+              if (ok && editingEvent?.id == targetDelete.id) {
+                resetForm()
+              }
               deletingEvent = null
             }
           },

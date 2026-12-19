@@ -83,7 +83,7 @@ data class PastoralWordResult(
 
 object MoodCitationResolver {
   private val VERSION_TAG_REGEX =
-    Regex("\\((?:NTV|NVI|DHH|RVR?1960|RV1960|RVR)\\)", RegexOption.IGNORE_CASE)
+    Regex("\\((?:NTV|NVI|LBLA|RVR?1960|RV1960|RVR?1909|RV1909|RVR)\\)", RegexOption.IGNORE_CASE)
   private val VERSE_RANGE_REGEX = Regex(":(\\d+)\\s*[-–]\\s*\\d+")
 
   fun resolve(

@@ -211,6 +211,16 @@ fun PredicasAdminScreen(
     imagenBase64: String,
     onDone: (Boolean, String) -> Unit,
   ) -> Unit,
+  onUpdateEvent: (
+    eventoId: String,
+    titulo: String,
+    descripcion: String,
+    fechaMillis: Long,
+    horaTexto: String,
+    lugar: String,
+    imagenBase64: String,
+    onDone: (Boolean, String) -> Unit,
+  ) -> Unit = { _, _, _, _, _, _, _, _ -> },
   onDeleteEvent: (eventoId: String, onDone: (Boolean, String) -> Unit) -> Unit,
   onDeletePrayerRequest: (peticionId: String, onDone: (Boolean, String) -> Unit) -> Unit,
   onSelectAdminChatThread: (String?) -> Unit = {},
@@ -1175,10 +1185,14 @@ fun PredicasAdminScreen(
               isSignedInWithGoogle = isSignedInWithGoogle,
               isMutating = isMutatingEvent,
               onCreateEvent = onCreateEvent,
+              onUpdateEvent = onUpdateEvent,
               onDeleteEvent = onDeleteEvent,
               onFeedback = { isError, message ->
                 isFeedbackError = isError
                 feedbackMessage = message
+              },
+              onScrollToTop = {
+                coroutineScope.launch { mainScrollState.animateScrollTo(0) }
               },
             )
           }

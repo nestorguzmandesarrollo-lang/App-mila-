@@ -304,20 +304,60 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `bible repository defaults to NTV and persists selected Latin American translation`() {
+  fun `bible repository defaults to RVR persists BLP parses HelloAO and rejects protest notices`() {
     runBlocking {
       val context = ApplicationProvider.getApplicationContext<Context>()
       val repo = com.example.bible.BibleRepository(context)
-      assertEquals(com.example.bible.BibleTranslation.NTV, com.example.bible.BibleTranslation.DEFAULT)
+      assertEquals(com.example.bible.BibleTranslation.RVR, com.example.bible.BibleTranslation.DEFAULT)
 
-      repo.saveSelectedTranslation(com.example.bible.BibleTranslation.NVI)
-      assertEquals(com.example.bible.BibleTranslation.NVI, repo.getSavedTranslation())
+      repo.saveSelectedTranslation(com.example.bible.BibleTranslation.BLP)
+      assertEquals(com.example.bible.BibleTranslation.BLP, repo.getSavedTranslation())
 
-      repo.saveSelectedTranslation(com.example.bible.BibleTranslation.DHH)
-      assertEquals(com.example.bible.BibleTranslation.DHH, repo.getSavedTranslation())
+      repo.saveSelectedTranslation(com.example.bible.BibleTranslation.RVR)
+      assertEquals(com.example.bible.BibleTranslation.RVR, repo.getSavedTranslation())
 
-      repo.saveSelectedTranslation(com.example.bible.BibleTranslation.NTV)
-      assertEquals(com.example.bible.BibleTranslation.NTV, repo.getSavedTranslation())
+      // Parseo válido de Free Use Bible API (helloao.org)
+      val helloAoJson =
+        """
+        {
+          "chapter": {
+            "number": 23,
+            "content": [
+              {"type": "heading", "content": ["El buen pastor"]},
+              {"type": "verse", "number": 1, "content": ["El Señor es mi pastor;", {"text": "nada me faltará."}]},
+              {"type": "verse", "number": 2, "content": ["En verdes prados me hace descansar."]}
+            ]
+          }
+        }
+        """.trimIndent()
+      val parsedHelloAo = repo.parseChapterJson(helloAoJson)
+      assertEquals(2, parsedHelloAo.size)
+      assertEquals("El Señor es mi pastor; nada me faltará.", parsedHelloAo[0].text)
+
+      // Rechazo automático de cualquier respuesta con mensaje de protesta o derechos de autor
+      val protestChapterJson =
+        """
+        [
+          {"verse": 1, "text": "En el principio creó Dios los cielos y la tierra."},
+          {"verse": 2, "text": "Biblica, Inc. me prohibió usar la traducción NIV en este sitio."}
+        ]
+        """.trimIndent()
+      assertTrue(repo.parseChapterJson(protestChapterJson).isEmpty())
+
+      val mixedSearchJson =
+        """
+        [
+          {"book": 43, "chapter": 3, "verse": 16, "text": "Porque de tal manera amó Dios al mundo"},
+          {"book": 43, "chapter": 3, "verse": 17, "text": "Biblica, Inc. me prohibió usar la traducción NVI"},
+          {"book": 67, "chapter": 1, "verse": 1, "text": "Libro de Tobías apócrifo"},
+          {"book": 17, "chapter": 11, "verse": 1, "text": "Adición apócrifa de Ester"},
+          {"book": 27, "chapter": 13, "verse": 1, "text": "Adición apócrifa de Daniel"}
+        ]
+        """.trimIndent()
+      val filtered = repo.parseSearchJson(mixedSearchJson)
+      assertEquals(1, filtered.size)
+      assertEquals(43, filtered.first().bookId)
+      assertEquals("Juan", filtered.first().bookName)
     }
   }
 

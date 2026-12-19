@@ -135,7 +135,7 @@ fun BibliaScreen(
 
       Spacer(modifier = Modifier.height(10.dp))
 
-      // Selector limpio de versiones bíblicas en español latinoamericano (NTV, NVI, DHH, RVR1960)
+      // Selector limpio de las 2 versiones cristianas integradas (RVR y BLP)
       BibleTranslationSelectorBar(
         selectedTranslation = state.selectedTranslation,
         onSelectTranslation = viewModel::selectTranslation,
@@ -505,19 +505,30 @@ private fun BibleTranslationSelectorBar(
           interactionSource = interactionSource,
           modifier =
             Modifier.weight(1f)
-              .height(42.dp)
+              .height(52.dp)
               .bounceOnPress(interactionSource)
               .testTag("bible_version_${translation.code.lowercase()}"),
           shape = RoundedCornerShape(12.dp),
           color = bgColor,
           tonalElevation = 0.dp,
         ) {
-          Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+          Column(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+          ) {
             Text(
               text = translation.displayAcronym,
               style = MaterialTheme.typography.labelLarge,
               color = textColor,
               fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+              text = translation.shortLabel,
+              style = MaterialTheme.typography.labelSmall,
+              color = textColor.copy(alpha = if (isSelected) 0.92f else 0.78f),
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
             )
@@ -541,11 +552,11 @@ private fun FontSizeControlRow(
   ) {
     Row(
       verticalAlignment = Alignment.CenterVertically,
-      modifier = Modifier.padding(horizontal = 4.dp),
+      modifier = Modifier.padding(horizontal = 2.dp),
     ) {
       IconButton(
         onClick = onDecrease,
-        modifier = Modifier.size(36.dp).testTag("bible_font_decrease"),
+        modifier = Modifier.testTag("bible_font_decrease"),
       ) {
         Icon(
           imageVector = Icons.Filled.TextDecrease,
@@ -562,7 +573,7 @@ private fun FontSizeControlRow(
       )
       IconButton(
         onClick = onIncrease,
-        modifier = Modifier.size(36.dp).testTag("bible_font_increase"),
+        modifier = Modifier.testTag("bible_font_increase"),
       ) {
         Icon(
           imageVector = Icons.Filled.TextIncrease,
@@ -606,7 +617,14 @@ private fun BibleSelectorsRow(
         onDismissRequest = { bookExpanded = false },
         modifier = Modifier.heightIn(max = 360.dp).background(MaterialTheme.colorScheme.surface),
       ) {
-        BibleCatalog.allBooks.forEach { book ->
+        Text(
+          text = "Antiguo Testamento (${BibleCatalog.oldTestamentBooks.size} libros)",
+          style = MaterialTheme.typography.labelSmall,
+          fontWeight = FontWeight.Bold,
+          color = MaterialTheme.colorScheme.primary,
+          modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+        )
+        BibleCatalog.oldTestamentBooks.forEach { book ->
           DropdownMenuItem(
             text = {
               Row(
@@ -623,7 +641,47 @@ private fun BibleSelectorsRow(
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
-                  text = if (book.testament == BibleTestament.ANTIGUO) "AT" else "NT",
+                  text = "AT",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+            },
+            onClick = {
+              bookExpanded = false
+              onSelectBook(book.id)
+            },
+          )
+        }
+        HorizontalDivider(
+          color = MaterialTheme.colorScheme.outlineVariant,
+          modifier = Modifier.padding(vertical = 4.dp),
+        )
+        Text(
+          text = "Nuevo Testamento (${BibleCatalog.newTestamentBooks.size} libros)",
+          style = MaterialTheme.typography.labelSmall,
+          fontWeight = FontWeight.Bold,
+          color = MaterialTheme.colorScheme.primary,
+          modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+        )
+        BibleCatalog.newTestamentBooks.forEach { book ->
+          DropdownMenuItem(
+            text = {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Text(
+                  text = book.name,
+                  fontWeight = if (book.id == selectedBook.id) FontWeight.Bold else FontWeight.Normal,
+                  color =
+                    if (book.id == selectedBook.id) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                  text = "NT",
                   style = MaterialTheme.typography.labelSmall,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

@@ -1596,6 +1596,62 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
     )
   }
 
+  fun updateEvent(
+    eventoId: String,
+    titulo: String,
+    descripcion: String,
+    fechaMillis: Long,
+    horaTexto: String,
+    lugar: String,
+    imagenBase64: String,
+    onResult: (Boolean, String) -> Unit,
+  ) {
+    if (_uiState.value.isMutatingEvent) return
+    _uiState.update { it.copy(isMutatingEvent = true) }
+    eventRepository.updateEvent(
+      eventoId = eventoId,
+      titulo = titulo,
+      descripcion = descripcion,
+      fechaMillis = fechaMillis,
+      horaTexto = horaTexto,
+      lugar = lugar,
+      imagenBase64 = imagenBase64,
+      onSuccess = { updated, projectId ->
+        val app = getApplication<Application>()
+        if (updated.id.isNotBlank()) {
+          runCatching {
+            EventNotificationManager.cancelRemindersForEvent(app, updated.id)
+            EventNotificationManager.scheduleRemindersForEvent(app, updated)
+          }
+        }
+        _uiState.update { state ->
+          val existingAuthorId =
+            state.events.firstOrNull { it.id == updated.id }?.authorId.orEmpty()
+          val resolvedUpdated =
+            if (existingAuthorId.isNotBlank()) updated.copy(authorId = existingAuthorId)
+            else updated
+          val merged =
+            (listOf(resolvedUpdated) + state.events.filterNot { it.id == resolvedUpdated.id })
+              .sortedBy { it.fechaMillis }
+          state.copy(events = merged, isMutatingEvent = false, eventsSyncError = null)
+        }
+        onResult(
+          true,
+          "✅ Evento actualizado en Firebase\nProyecto: $projectId\nID documento: ${updated.id}",
+        )
+      },
+      onFailure = { err ->
+        val projectId = ComunicadoRepository.resolveActiveProjectId(getApplication())
+        val errorDetail = mapFirestoreWriteError(err, "No se pudo actualizar el evento.")
+        _uiState.update { it.copy(isMutatingEvent = false, eventsSyncError = errorDetail) }
+        onResult(
+          false,
+          "❌ Error Firebase (Proyecto: $projectId): $errorDetail",
+        )
+      },
+    )
+  }
+
   fun deleteEvent(eventoId: String, onResult: (Boolean, String) -> Unit) {
     if (_uiState.value.isMutatingEvent) return
     _uiState.update { it.copy(isMutatingEvent = true) }

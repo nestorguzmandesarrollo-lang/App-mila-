@@ -246,6 +246,115 @@ class EventRepository(
     }
   }
 
+  /**
+   * Actualiza un evento existente directamente en Firestore mediante
+   * collection("eventos").document(eventoId).update(...) sin duplicar el documento.
+   */
+  fun updateEvent(
+    eventoId: String,
+    titulo: String,
+    descripcion: String,
+    fechaMillis: Long,
+    horaTexto: String,
+    lugar: String,
+    imagenBase64: String,
+    onSuccess: (item: ChurchEventItem, projectId: String) -> Unit,
+    onFailure: (Throwable) -> Unit,
+  ) {
+    val cleanId = eventoId.trim()
+    val cleanTitle = titulo.trim()
+    val cleanDescription = descripcion.trim()
+    val cleanHora = horaTexto.trim()
+    val cleanPlace = lugar.trim()
+    val cleanImage = imagenBase64.trim()
+    val docPath = "$COLLECTION_EVENTOS/$cleanId"
+
+    try {
+      require(cleanId.isNotBlank()) { "ID de evento inválido." }
+      require(cleanTitle.isNotEmpty() && cleanTitle.length <= MAX_TITLE_LENGTH) {
+        "El título del evento debe tener entre 1 y $MAX_TITLE_LENGTH caracteres."
+      }
+      require(cleanDescription.length <= MAX_DESCRIPTION_LENGTH) {
+        "La descripción no puede exceder $MAX_DESCRIPTION_LENGTH caracteres."
+      }
+      require(fechaMillis > 0L) {
+        "Selecciona una fecha y hora válida para el evento."
+      }
+      require(cleanHora.isNotEmpty() && cleanHora.length <= MAX_HORA_LENGTH) {
+        "Indica la hora del evento (máximo $MAX_HORA_LENGTH caracteres)."
+      }
+      require(cleanPlace.isNotEmpty() && cleanPlace.length <= MAX_LUGAR_LENGTH) {
+        "Indica el lugar del evento (1 a $MAX_LUGAR_LENGTH caracteres)."
+      }
+      require(cleanImage.length <= MAX_STORED_BASE64_LENGTH) {
+        "La imagen comprimida supera el límite permitido para Firestore."
+      }
+
+      val projectId = ComunicadoRepository.resolveActiveProjectId(appContext)
+      if (ComunicadoRepository.isPlaceholderFirebaseConfig(appContext)) {
+        error(
+          "Este APK usa google-services.json de marcador local (projectId: $projectId). Configura el google-services.json real para actualizar en Firebase Console."
+        )
+      }
+
+      val firestore =
+        db
+          ?: ComunicadoRepository.resolveFirestore(appContext)
+          ?: error("Firebase no está disponible en esta compilación (revisa google-services.json).")
+      val firebaseAuth = auth ?: ComunicadoRepository.resolveAuth(appContext)
+      val uid = firebaseAuth?.currentUser?.uid ?: "admin_pin"
+
+      runCatching { firestore.enableNetwork() }
+
+      val datos =
+        hashMapOf<String, Any>(
+          "titulo" to cleanTitle,
+          "descripcion" to cleanDescription,
+          "fecha_millis" to fechaMillis,
+          "hora_texto" to cleanHora,
+          "lugar" to cleanPlace,
+          "imagen_base64" to cleanImage,
+          "updatedAt" to FieldValue.serverTimestamp(),
+        )
+
+      val updated =
+        ChurchEventItem(
+          id = cleanId,
+          titulo = cleanTitle,
+          descripcion = cleanDescription,
+          fechaMillis = fechaMillis,
+          horaTexto = cleanHora,
+          lugar = cleanPlace,
+          imagenBase64 = cleanImage,
+          authorId = uid,
+        )
+
+      firestore
+        .collection(COLLECTION_EVENTOS)
+        .document(cleanId)
+        .update(datos)
+        .addOnSuccessListener {
+          cacheScope.launch {
+            runCatching {
+              val currentLocal = observeLocalEvents().first()
+              val mergedLocal =
+                (listOf(updated) + currentLocal.filterNot { it.id == cleanId })
+                  .sortedBy { it.fechaMillis }
+              saveLocalEvents(mergedLocal)
+            }
+          }
+          onSuccess(updated, projectId)
+        }
+        .addOnFailureListener { e ->
+          handleFirestoreError(e, OperationType.UPDATE, docPath)
+          onFailure(e)
+        }
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.UPDATE, docPath)
+      onFailure(e)
+    }
+  }
+
   fun deleteEvent(
     eventoId: String,
     onSuccess: () -> Unit,
@@ -383,5 +492,6 @@ class EventRepository(
     const val MAX_DESCRIPTION_LENGTH = 4000
     const val MAX_HORA_LENGTH = 60
     const val MAX_LUGAR_LENGTH = 200
+    const val MAX_STORED_BASE64_LENGTH = 450_000
   }
 }

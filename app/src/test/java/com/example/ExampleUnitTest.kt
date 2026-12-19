@@ -14,12 +14,96 @@ class ExampleUnitTest {
   @Test
   fun bibleCatalog_hasAll66BooksAndNavigatesChapters() {
     assertEquals(66, BibleCatalog.allBooks.size)
+    assertEquals(39, BibleCatalog.oldTestamentBooks.size)
+    assertEquals(27, BibleCatalog.newTestamentBooks.size)
+    assertEquals("Génesis", BibleCatalog.oldTestamentBooks.first().name)
+    assertEquals("Malaquías", BibleCatalog.oldTestamentBooks.last().name)
+    assertEquals("Mateo", BibleCatalog.newTestamentBooks.first().name)
+    assertEquals("Apocalipsis", BibleCatalog.newTestamentBooks.last().name)
     assertEquals("Génesis", BibleCatalog.bookById(1).name)
     assertEquals("Apocalipsis", BibleCatalog.bookById(66).name)
+    assertNull(BibleCatalog.bookByIdOrNull(67))
     assertNull(BibleCatalog.previousChapter(1, 1))
     assertEquals(2 to 1, BibleCatalog.nextChapter(1, 50))
     assertEquals(1 to 50, BibleCatalog.previousChapter(2, 1))
     assertNull(BibleCatalog.nextChapter(66, 22))
+
+    // Exclusión estricta de libros deuterocanónicos / apócrifos y adiciones de Ester/Daniel
+    assertTrue(BibleCatalog.isExcludedApocryphalQuery("Tobías"))
+    assertTrue(BibleCatalog.isExcludedApocryphalQuery("Judit 5:2"))
+    assertTrue(BibleCatalog.isExcludedApocryphalQuery("Sabiduría 3:1"))
+    assertTrue(BibleCatalog.isExcludedApocryphalQuery("Eclesiástico"))
+    assertTrue(BibleCatalog.isExcludedApocryphalQuery("Sirácides 2:1"))
+    assertTrue(BibleCatalog.isExcludedApocryphalQuery("Baruc 3"))
+    assertTrue(BibleCatalog.isExcludedApocryphalQuery("1 Macabeos 2:1"))
+    assertTrue(BibleCatalog.isExcludedApocryphalQuery("2 Macabeos"))
+    assertTrue(BibleCatalog.isExcludedApocryphalQuery("Ester 11:1"))
+    assertTrue(BibleCatalog.isExcludedApocryphalQuery("Daniel 13:1"))
+    assertTrue(!BibleCatalog.isExcludedApocryphalQuery("sabiduría"))
+    assertNull(BibleCatalog.parseReference("Tobías 4:5"))
+    assertNull(BibleCatalog.parseReference("Eclesiástico 1:1"))
+    assertNull(BibleCatalog.parseReference("1 Macabeos 2:1"))
+    assertNull(BibleCatalog.parseReference("Ester 11"))
+    assertNull(BibleCatalog.parseReference("Daniel 13:1"))
+    assertTrue(BibleCatalog.isCanonicalChapter(17, 10))
+    assertTrue(!BibleCatalog.isCanonicalChapter(17, 11))
+    assertTrue(BibleCatalog.isCanonicalChapter(27, 12))
+    assertTrue(!BibleCatalog.isCanonicalChapter(27, 13))
+    assertTrue(!BibleCatalog.isCanonicalChapter(67, 1))
+
+    // Códigos USFM canónicos únicos para los 66 libros
+    assertEquals(66, BibleCatalog.allBooks.map { it.usfmCode }.distinct().size)
+    assertEquals("GEN", BibleCatalog.bookById(1).usfmCode)
+    assertEquals("PSA", BibleCatalog.bookById(19).usfmCode)
+    assertEquals("JHN", BibleCatalog.bookById(43).usfmCode)
+    assertEquals("REV", BibleCatalog.bookById(66).usfmCode)
+
+    // Dos versiones cristianas verificadas dentro de la app (RVR clásica y BLP lenguaje actual)
+    assertEquals(com.example.bible.BibleTranslation.RVR, com.example.bible.BibleTranslation.DEFAULT)
+    assertEquals(
+      listOf("RVR", "BLP"),
+      com.example.bible.BibleTranslation.entries.map { it.code },
+    )
+    assertEquals(
+      com.example.bible.BibleTranslation.RVR,
+      com.example.bible.BibleTranslation.fromCode("RV1960"),
+    )
+    assertEquals(
+      com.example.bible.BibleTranslation.RVR,
+      com.example.bible.BibleTranslation.fromCode("LBLA"),
+    )
+    assertEquals(
+      com.example.bible.BibleTranslation.BLP,
+      com.example.bible.BibleTranslation.fromCode("NTV"),
+    )
+    assertEquals(
+      com.example.bible.BibleTranslation.BLP,
+      com.example.bible.BibleTranslation.fromCode("NVI"),
+    )
+    assertEquals(
+      com.example.bible.BibleTranslation.BLP,
+      com.example.bible.BibleTranslation.fromCode("DHH"),
+    )
+
+    // Detección estricta de mensajes de protesta / bloqueo por derechos de autor
+    assertTrue(
+      com.example.bible.BibleRepository.isCopyrightOrProtestText(
+        "Biblica, Inc. me prohibió usar la traducción NIV en esta plataforma."
+      )
+    )
+    assertTrue(
+      com.example.bible.BibleRepository.isCopyrightOrProtestText(
+        "Este texto fue removido por derechos de autor."
+      )
+    )
+    assertTrue(
+      !com.example.bible.BibleRepository.isCopyrightOrProtestText(
+        "Jehová es mi pastor; nada me faltará."
+      )
+    )
+
+    val randomVerse = com.example.bible.BibleOfflineSeed.randomCanonicalVerse()
+    assertTrue(BibleCatalog.isCanonicalChapter(randomVerse.bookId, randomVerse.chapter))
   }
 
   @Test

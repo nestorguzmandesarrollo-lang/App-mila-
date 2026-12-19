@@ -77,11 +77,14 @@ class BibleViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun selectBook(bookId: Int) {
+    if (!BibleCatalog.isCanonicalBookId(bookId)) return
     loadChapter(bookId = bookId, chapter = 1, targetVerse = null)
   }
 
   fun selectChapter(chapter: Int) {
-    loadChapter(bookId = _uiState.value.selectedBookId, chapter = chapter, targetVerse = null)
+    val book = BibleCatalog.bookById(_uiState.value.selectedBookId)
+    val safeChapter = chapter.coerceIn(1, book.chapters)
+    loadChapter(bookId = book.id, chapter = safeChapter, targetVerse = null)
   }
 
   fun selectVerse(verseNumber: Int?) {
@@ -128,6 +131,13 @@ class BibleViewModel(application: Application) : AndroidViewModel(application) {
     if (query.length < 2) return
     searchJob?.cancel()
 
+    if (BibleCatalog.isExcludedApocryphalQuery(query)) {
+      _uiState.update {
+        it.copy(isSearching = false, hasSearched = true, searchResults = emptyList())
+      }
+      return
+    }
+
     val reference = BibleCatalog.parseReference(query)
     if (reference != null) {
       // Coincide con uno de los 66 libros o con una cita exacta (ej. "genesis", "Salmos 23", "Juan 3:16")
@@ -156,13 +166,16 @@ class BibleViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun openSearchResult(match: BibleSearchMatch) {
+    if (!BibleCatalog.isCanonicalChapter(match.bookId, match.chapter)) return
     clearSearch()
     loadChapter(bookId = match.bookId, chapter = match.chapter, targetVerse = match.verse)
   }
 
   fun openReference(bookId: Int, chapter: Int, verse: Int? = null) {
+    val canonicalBook = BibleCatalog.bookByIdOrNull(bookId) ?: return
+    val safeChapter = chapter.coerceIn(1, canonicalBook.chapters)
     clearSearch()
-    loadChapter(bookId = bookId, chapter = chapter, targetVerse = verse)
+    loadChapter(bookId = canonicalBook.id, chapter = safeChapter, targetVerse = verse)
   }
 
   fun retryCurrentChapter() {
@@ -181,21 +194,23 @@ class BibleViewModel(application: Application) : AndroidViewModel(application) {
     targetVerse: Int? = null,
     translation: BibleTranslation = _uiState.value.selectedTranslation,
   ) {
+    val canonicalBook = BibleCatalog.bookByIdOrNull(bookId) ?: return
+    val safeChapter = chapter.coerceIn(1, canonicalBook.chapters)
     chapterJob?.cancel()
     chapterJob =
       viewModelScope.launch {
         _uiState.update {
           it.copy(
             selectedTranslation = translation,
-            selectedBookId = bookId,
-            selectedChapter = chapter,
+            selectedBookId = canonicalBook.id,
+            selectedChapter = safeChapter,
             selectedVerse = targetVerse,
             isLoadingChapter = true,
             isOfflineFallback = false,
             errorMessage = null,
           )
         }
-        when (val result = repository.getChapter(bookId, chapter, translation)) {
+        when (val result = repository.getChapter(canonicalBook.id, safeChapter, translation)) {
           is BibleChapterResult.Success -> {
             _uiState.update {
               it.copy(

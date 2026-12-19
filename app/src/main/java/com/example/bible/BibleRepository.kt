@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import java.io.File
 import java.util.concurrent.TimeUnit
+import kotlin.random.Random
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -33,10 +34,11 @@ sealed interface BibleChapterResult {
 }
 
 /**
- * Repositorio bíblico multi-versión en español latinoamericano (NTV, NVI, DHH y RV1960).
- * Descarga capítulos completos desde la API pública de Bolls
- * (https://bolls.life/get-text/{codigoVersion}/{bookNumber}/{chapter}/),
- * persiste la versión elegida en DataStore y mantiene caché offline separada por versión.
+ * Repositorio bíblico 100% integrado en la app con dos traducciones cristianas completas
+ * y de libre distribución en español (RVR clásica y BLP lenguaje actual / Biblia Libre),
+ * estrictamente limitadas a los 66 libros canónicos (39 AT y 27 NT).
+ * Valida todas las fuentes abiertas (Free Use Bible API, Bolls y GetBible) y descarta
+ * automáticamente cualquier respuesta con avisos de derechos de autor o protesta.
  */
 class BibleRepository(private val context: Context) {
 
@@ -74,28 +76,53 @@ class BibleRepository(private val context: Context) {
     translation: BibleTranslation = BibleTranslation.DEFAULT,
   ): BibleChapterResult =
     withContext(Dispatchers.IO) {
-      val cachedFile = cacheFileFor(translation, bookId, chapter)
-      if (cachedFile.exists()) {
-        runCatching { parseChapterJson(cachedFile.readText()) }
-          .getOrNull()
-          ?.takeIf { it.isNotEmpty() }
-          ?.let { return@withContext BibleChapterResult.Success(verses = it) }
+      val canonicalBook = BibleCatalog.bookByIdOrNull(bookId)
+      if (canonicalBook == null || chapter !in 1..canonicalBook.chapters) {
+        return@withContext BibleChapterResult.Error(
+          "Este libro o capítulo no pertenece al canon bíblico de 66 libros."
+        )
       }
 
-      // Descargar capítulo completo desde Bolls Bible API en la traducción seleccionada
+      val cachedFile = cacheFileFor(translation, bookId, chapter)
+      if (cachedFile.exists()) {
+        val cachedVerses = runCatching { parseChapterJson(cachedFile.readText()) }.getOrNull()
+        if (!cachedVerses.isNullOrEmpty() && !containsCopyrightOrProtestNotice(cachedVerses)) {
+          return@withContext BibleChapterResult.Success(verses = cachedVerses)
+        }
+        // Eliminar automáticamente cualquier caché dañada o contaminada por avisos de derechos de autor
+        runCatching { cachedFile.delete() }
+      }
+
+      // 1. Fuente abierta principal de libre distribución: Free Use Bible API (bible.helloao.org)
       var remoteResult: List<BibleVerse>? = null
-      for (slug in translation.apiSlugs) {
-        remoteResult = fetchChapterFromSlug(slug, bookId, chapter, cachedFile)
+      for (helloAoId in translation.helloAoIds) {
+        remoteResult = fetchChapterFromHelloAo(helloAoId, canonicalBook, chapter, cachedFile)
         if (!remoteResult.isNullOrEmpty()) break
+      }
+
+      // 2. Respaldo abierto verificado: Bolls Bible API (descartando cualquier aviso de protesta)
+      if (remoteResult.isNullOrEmpty()) {
+        for (slug in translation.bollsSlugs) {
+          remoteResult = fetchChapterFromBolls(slug, bookId, chapter, cachedFile)
+          if (!remoteResult.isNullOrEmpty()) break
+        }
+      }
+
+      // 3. Respaldo abierto adicional: GetBible v2 API (dominio público)
+      if (remoteResult.isNullOrEmpty()) {
+        for (slug in translation.getBibleSlugs) {
+          remoteResult = fetchChapterFromGetBible(slug, bookId, chapter, cachedFile)
+          if (!remoteResult.isNullOrEmpty()) break
+        }
       }
 
       if (!remoteResult.isNullOrEmpty()) {
         return@withContext BibleChapterResult.Success(verses = remoteResult)
       }
 
-      // Respaldo local integrado para capítulos base cuando no hay internet
+      // 4. Respaldo local integrado para capítulos base sin conexión
       val fallback = BibleOfflineSeed.chaptersFor(translation)[bookId to chapter]
-      if (!fallback.isNullOrEmpty()) {
+      if (!fallback.isNullOrEmpty() && !containsCopyrightOrProtestNotice(fallback)) {
         return@withContext BibleChapterResult.Success(
           verses = fallback,
           isOfflineFallback = true,
@@ -103,35 +130,95 @@ class BibleRepository(private val context: Context) {
       }
 
       BibleChapterResult.Error(
-        "No se pudo cargar este capítulo en ${translation.displayAcronym} sin conexión. Verifica tu acceso a internet e inténtalo de nuevo."
+        "No se pudo cargar ${canonicalBook.name} $chapter en ${translation.displayAcronym}. Verifica tu conexión o intenta con la otra versión disponible."
       )
     }
 
-  private fun fetchChapterFromSlug(
+  private fun fetchChapterFromHelloAo(
+    translationId: String,
+    book: BibleBook,
+    chapter: Int,
+    cachedFile: File,
+  ): List<BibleVerse>? =
+    runCatching {
+      if (!BibleCatalog.isCanonicalChapter(book.id, chapter)) return@runCatching null
+      val url = buildHelloAoChapterUrl(translationId, book.usfmCode, chapter)
+      val body = executeGet(url) ?: return@runCatching null
+      val parsed = parseHelloAoChapterJson(body)
+      if (parsed.isNotEmpty() && !containsCopyrightOrProtestNotice(parsed)) {
+        saveNormalizedCache(cachedFile, parsed)
+        parsed
+      } else {
+        null
+      }
+    }.getOrNull()
+
+  private fun fetchChapterFromBolls(
     translationSlug: String,
     bookId: Int,
     chapter: Int,
     cachedFile: File,
   ): List<BibleVerse>? =
     runCatching {
+      if (!BibleCatalog.isCanonicalChapter(bookId, chapter)) return@runCatching null
       val url = buildChapterUrl(translationSlug, bookId, chapter)
-      val request =
-        Request.Builder()
-          .url(url)
-          .header("Accept", "application/json")
-          .header("User-Agent", "MilaTolucaAndroid/1.0")
-          .get()
-          .build()
-      client.newCall(request).execute().use { response ->
-        if (!response.isSuccessful) error("HTTP ${response.code}")
-        val body = response.body?.string().orEmpty()
-        val parsed = parseChapterJson(body)
-        if (parsed.isNotEmpty()) {
-          cachedFile.writeText(body)
-        }
+      val body = executeGet(url) ?: return@runCatching null
+      val parsed = parseBollsChapterJson(body)
+      if (parsed.isNotEmpty() && !containsCopyrightOrProtestNotice(parsed)) {
+        saveNormalizedCache(cachedFile, parsed)
         parsed
+      } else {
+        null
       }
-    }.getOrNull()?.takeIf { it.isNotEmpty() }
+    }.getOrNull()
+
+  private fun fetchChapterFromGetBible(
+    translationSlug: String,
+    bookId: Int,
+    chapter: Int,
+    cachedFile: File,
+  ): List<BibleVerse>? =
+    runCatching {
+      if (!BibleCatalog.isCanonicalChapter(bookId, chapter)) return@runCatching null
+      val url = buildGetBibleChapterUrl(translationSlug, bookId, chapter)
+      val body = executeGet(url) ?: return@runCatching null
+      val parsed = parseGetBibleChapterJson(body)
+      if (parsed.isNotEmpty() && !containsCopyrightOrProtestNotice(parsed)) {
+        saveNormalizedCache(cachedFile, parsed)
+        parsed
+      } else {
+        null
+      }
+    }.getOrNull()
+
+  private fun executeGet(url: String): String? {
+    val request =
+      Request.Builder()
+        .url(url)
+        .header("Accept", "application/json")
+        .header("User-Agent", "LazosDeAmorAndroid/1.0")
+        .get()
+        .build()
+    client.newCall(request).execute().use { response ->
+      if (!response.isSuccessful) return null
+      return response.body?.string()?.takeIf { it.isNotBlank() }
+    }
+  }
+
+  private fun saveNormalizedCache(file: File, verses: List<BibleVerse>) {
+    runCatching {
+      val array = JSONArray()
+      verses.forEach { verse ->
+        array.put(
+          JSONObject().apply {
+            put("verse", verse.number)
+            put("text", verse.text)
+          }
+        )
+      }
+      file.writeText(array.toString())
+    }
+  }
 
   suspend fun searchKeyword(
     query: String,
@@ -141,6 +228,7 @@ class BibleRepository(private val context: Context) {
       val trimmed = query.trim()
       val normalizedQuery = BibleSearchNormalizer.normalize(trimmed)
       if (normalizedQuery.length < 2) return@withContext emptyList()
+      if (BibleCatalog.isExcludedApocryphalQuery(trimmed)) return@withContext emptyList()
 
       val remoteMatches = fetchRemoteKeywordMatches(trimmed, normalizedQuery, translation)
       val localMatches =
@@ -152,10 +240,20 @@ class BibleRepository(private val context: Context) {
 
       val merged = LinkedHashMap<Triple<Int, Int, Int>, BibleSearchMatch>()
       remoteMatches.forEach { match ->
-        merged[Triple(match.bookId, match.chapter, match.verse)] = match
+        if (
+          BibleCatalog.isCanonicalChapter(match.bookId, match.chapter) &&
+            !isCopyrightOrProtestText(match.text)
+        ) {
+          merged[Triple(match.bookId, match.chapter, match.verse)] = match
+        }
       }
       localMatches.forEach { match ->
-        merged.putIfAbsent(Triple(match.bookId, match.chapter, match.verse), match)
+        if (
+          BibleCatalog.isCanonicalChapter(match.bookId, match.chapter) &&
+            !isCopyrightOrProtestText(match.text)
+        ) {
+          merged.putIfAbsent(Triple(match.bookId, match.chapter, match.verse), match)
+        }
       }
 
       prioritizeWholeWordMatches(merged.values.toList(), normalizedQuery).take(50)
@@ -166,7 +264,7 @@ class BibleRepository(private val context: Context) {
     normalizedQuery: String,
     translation: BibleTranslation,
   ): List<BibleSearchMatch> {
-    for (slug in translation.apiSlugs) {
+    for (slug in translation.bollsSlugs) {
       val firstAttempt = queryBollsSearch(slug, rawQuery)
       if (firstAttempt.isNotEmpty()) return firstAttempt
 
@@ -188,18 +286,8 @@ class BibleRepository(private val context: Context) {
       val encoded = Uri.encode(searchTerm)
       val url =
         "https://bolls.life/v2/find/$translationSlug?search=$encoded&match_case=false&limit=50&page=1"
-      val request =
-        Request.Builder()
-          .url(url)
-          .header("Accept", "application/json")
-          .header("User-Agent", "MilaTolucaAndroid/1.0")
-          .get()
-          .build()
-      client.newCall(request).execute().use { response ->
-        if (!response.isSuccessful) error("HTTP ${response.code}")
-        val body = response.body?.string().orEmpty()
-        parseSearchJson(body)
-      }
+      val body = executeGet(url) ?: return@runCatching emptyList()
+      parseSearchJson(body)
     }.getOrDefault(emptyList())
 
   private fun readCachedChaptersFor(
@@ -214,10 +302,12 @@ class BibleRepository(private val context: Context) {
       if (parts.size == 2) {
         val bookId = parts[0].toIntOrNull()
         val chapter = parts[1].toIntOrNull()
-        if (bookId != null && chapter != null) {
+        if (bookId != null && chapter != null && BibleCatalog.isCanonicalChapter(bookId, chapter)) {
           val parsed = runCatching { parseChapterJson(file.readText()) }.getOrNull()
-          if (!parsed.isNullOrEmpty()) {
+          if (!parsed.isNullOrEmpty() && !containsCopyrightOrProtestNotice(parsed)) {
             result[bookId to chapter] = parsed
+          } else {
+            runCatching { file.delete() }
           }
         }
       }
@@ -225,21 +315,110 @@ class BibleRepository(private val context: Context) {
     return result
   }
 
-  private fun parseChapterJson(rawJson: String): List<BibleVerse> {
+  internal fun parseChapterJson(rawJson: String): List<BibleVerse> {
+    val trimmed = rawJson.trim()
+    val verses =
+      when {
+        trimmed.startsWith("[") -> parseBollsChapterJson(trimmed)
+        trimmed.startsWith("{") -> {
+          val obj = JSONObject(trimmed)
+          when {
+            obj.has("chapter") -> parseHelloAoChapterJson(trimmed)
+            obj.has("verses") -> parseGetBibleChapterJson(trimmed)
+            else -> emptyList()
+          }
+        }
+        else -> emptyList()
+      }
+    if (containsCopyrightOrProtestNotice(verses)) return emptyList()
+    return verses
+  }
+
+  internal fun parseBollsChapterJson(rawJson: String): List<BibleVerse> {
     val array = JSONArray(rawJson)
     val list = ArrayList<BibleVerse>(array.length())
     for (i in 0 until array.length()) {
-      val obj = array.getJSONObject(i)
+      val obj = array.optJSONObject(i) ?: continue
       val verseNum = obj.optInt("verse", i + 1)
       val cleanText = cleanBibleHtml(obj.optString("text", ""))
+      if (verseNum >= 1 && cleanText.isNotBlank()) {
+        list.add(BibleVerse(number = verseNum, text = cleanText))
+      }
+    }
+    if (containsCopyrightOrProtestNotice(list)) return emptyList()
+    return list
+  }
+
+  internal fun parseHelloAoChapterJson(rawJson: String): List<BibleVerse> {
+    val root = JSONObject(rawJson)
+    val chapterObj = root.optJSONObject("chapter") ?: return emptyList()
+    val contentArray = chapterObj.optJSONArray("content") ?: return emptyList()
+    val list = ArrayList<BibleVerse>(contentArray.length())
+
+    for (i in 0 until contentArray.length()) {
+      val item = contentArray.optJSONObject(i) ?: continue
+      if (!item.optString("type").equals("verse", ignoreCase = true)) continue
+      val verseNum = item.optInt("number", 0)
+      if (verseNum <= 0) continue
+
+      val rawText = extractHelloAoVerseText(item)
+      val cleanText = cleanBibleHtml(rawText)
       if (cleanText.isNotBlank()) {
         list.add(BibleVerse(number = verseNum, text = cleanText))
       }
     }
+    if (containsCopyrightOrProtestNotice(list)) return emptyList()
     return list
   }
 
-  private fun parseSearchJson(rawJson: String): List<BibleSearchMatch> {
+  private fun extractHelloAoVerseText(verseObj: JSONObject): String {
+    val contentArray = verseObj.optJSONArray("content")
+    if (contentArray != null) {
+      val sb = StringBuilder()
+      for (j in 0 until contentArray.length()) {
+        val part = contentArray.opt(j)
+        val fragment =
+          when (part) {
+            is String -> part
+            is JSONObject -> {
+              when {
+                part.has("text") -> part.optString("text", "")
+                part.has("heading") -> ""
+                else -> ""
+              }
+            }
+            else -> ""
+          }
+        if (fragment.isNotBlank()) {
+          if (sb.isNotEmpty() && !sb.endsWith(" ") && !fragment.startsWith(",") && !fragment.startsWith(".") && !fragment.startsWith(";") && !fragment.startsWith(":") && !fragment.startsWith("?") && !fragment.startsWith("!")) {
+            sb.append(' ')
+          }
+          sb.append(fragment.trim())
+        }
+      }
+      val combined = sb.toString().trim()
+      if (combined.isNotEmpty()) return combined
+    }
+    return verseObj.optString("text", "")
+  }
+
+  internal fun parseGetBibleChapterJson(rawJson: String): List<BibleVerse> {
+    val root = JSONObject(rawJson)
+    val versesArray = root.optJSONArray("verses") ?: return emptyList()
+    val list = ArrayList<BibleVerse>(versesArray.length())
+    for (i in 0 until versesArray.length()) {
+      val item = versesArray.optJSONObject(i) ?: continue
+      val verseNum = item.optInt("verse", i + 1)
+      val cleanText = cleanBibleHtml(item.optString("text", ""))
+      if (verseNum >= 1 && cleanText.isNotBlank()) {
+        list.add(BibleVerse(number = verseNum, text = cleanText))
+      }
+    }
+    if (containsCopyrightOrProtestNotice(list)) return emptyList()
+    return list
+  }
+
+  internal fun parseSearchJson(rawJson: String): List<BibleSearchMatch> {
     val trimmed = rawJson.trim()
     val results =
       when {
@@ -249,16 +428,20 @@ class BibleRepository(private val context: Context) {
       }
     val matches = ArrayList<BibleSearchMatch>(results.length())
     for (i in 0 until results.length()) {
-      val item = results.getJSONObject(i)
-      val bookId = item.optInt("book", 1)
-      val chapter = item.optInt("chapter", 1)
-      val verse = item.optInt("verse", 1)
+      val item = results.optJSONObject(i) ?: continue
+      val bookId = item.optInt("book", -1)
+      val chapter = item.optInt("chapter", -1)
+      val verse = item.optInt("verse", -1)
+      // Filtro estricto al canon de 66 libros y capítulos canónicos (excluye deuterocanónicos y adiciones)
+      val canonicalBook = BibleCatalog.bookByIdOrNull(bookId) ?: continue
+      if (chapter !in 1..canonicalBook.chapters || verse < 1) continue
+
       val text = cleanBibleHtml(item.optString("text", ""))
-      if (text.isNotBlank()) {
+      if (text.isNotBlank() && !isCopyrightOrProtestText(text)) {
         matches.add(
           BibleSearchMatch(
-            bookId = bookId,
-            bookName = BibleCatalog.bookById(bookId).name,
+            bookId = canonicalBook.id,
+            bookName = canonicalBook.name,
             chapter = chapter,
             verse = verse,
             text = text,
@@ -276,8 +459,58 @@ class BibleRepository(private val context: Context) {
   }
 
   companion object {
+    fun buildHelloAoChapterUrl(translationId: String, usfmCode: String, chapter: Int): String =
+      "https://bible.helloao.org/api/$translationId/$usfmCode/$chapter.json"
+
     fun buildChapterUrl(translationSlug: String, bookId: Int, chapter: Int): String =
       "https://bolls.life/get-text/$translationSlug/$bookId/$chapter/"
+
+    fun buildGetBibleChapterUrl(translationSlug: String, bookId: Int, chapter: Int): String =
+      "https://api.getbible.net/v2/$translationSlug/$bookId/$chapter.json"
+
+    private val COPYRIGHT_OR_PROTEST_MARKERS: List<String> =
+      listOf(
+        "biblica, inc",
+        "biblica inc",
+        "prohibio usar",
+        "me prohibio",
+        "derechos de autor",
+        "copyright",
+        "dmca",
+        "takedown",
+        "traduccion niv",
+        "traduccion nvi",
+        "traduccion ntv",
+        "traduccion lbla",
+        "tyndale house",
+        "lockman foundation",
+        "zondervan",
+        "crossway",
+        "prohibited me from",
+        "forbidden to use",
+        "removed due to",
+        "no esta disponible por derechos",
+        "texto bloqueado",
+      )
+
+    /**
+     * Detecta cualquier mensaje de protesta, bloqueo o aviso de derechos de autor
+     * (ej. "Biblica, Inc. me prohibió usar la traducción NIV...") en un versículo.
+     */
+    internal fun isCopyrightOrProtestText(rawText: String): Boolean {
+      if (rawText.isBlank()) return false
+      val normalized = BibleSearchNormalizer.normalize(rawText)
+      return COPYRIGHT_OR_PROTEST_MARKERS.any { marker -> marker in normalized }
+    }
+
+    /**
+     * Valida que ningún versículo del capítulo contenga avisos de derechos de autor o protesta.
+     * Si se detecta texto alterado en cualquier versículo, descarta toda la respuesta de esa fuente.
+     */
+    internal fun containsCopyrightOrProtestNotice(verses: List<BibleVerse>): Boolean {
+      if (verses.isEmpty()) return false
+      return verses.any { verse -> isCopyrightOrProtestText(verse.text) }
+    }
 
     private val COMMON_SPANISH_ACCENT_VARIANTS: Map<String, String> =
       mapOf(
@@ -318,79 +551,79 @@ class BibleRepository(private val context: Context) {
 }
 
 /**
- * Semilla local de capítulos esenciales y versículos clave en español de México / Latinoamérica
- * (NTV por defecto, con respaldo clásico para RVR1960 si el usuario elige esa versión)
- * para garantizar lectura inmediata y búsqueda sin tildes incluso sin conexión.
+ * Semilla local de capítulos esenciales y versículos clave en español cristiano
+ * (RVR clásica y BLP lenguaje actual / Biblia Libre), estrictamente verificados dentro
+ * del canon de 66 libros, para lectura inmediata y búsqueda sin conexión.
  */
 internal object BibleOfflineSeed {
-  val latamChapters: Map<Pair<Int, Int>, List<BibleVerse>> =
+  val blpChapters: Map<Pair<Int, Int>, List<BibleVerse>> =
     mapOf(
       (19 to 23) to
         listOf(
-          BibleVerse(1, "El Señor es mi pastor; tengo todo lo que necesito."),
-          BibleVerse(2, "En verdes prados me deja descansar; me conduce junto a arroyos tranquilos."),
-          BibleVerse(3, "Él renueva mis fuerzas. Me guía por sendas correctas, y así da honra a su nombre."),
-          BibleVerse(4, "Aun cuando yo pase por el valle más oscuro, no temeré, porque tú estás a mi lado. Tu vara y tu cayado me protegen y me confortan."),
-          BibleVerse(5, "Me preparas un banquete en presencia de mis enemigos. Me honras ungiendo mi cabeza con aceite. Mi copa se desborda de bendiciones."),
-          BibleVerse(6, "Ciertamente tu bondad y tu amor inagotable me seguirán todos los días de mi vida, y en la casa del Señor viviré por siempre."),
+          BibleVerse(1, "El Señor es mi pastor; nada me faltará."),
+          BibleVerse(2, "Él me hace descansar en verdes prados y me guía junto a aguas tranquilas."),
+          BibleVerse(3, "Renueva mis fuerzas y me conduce por caminos rectos, haciendo honor a su nombre."),
+          BibleVerse(4, "Aunque camine por el valle más oscuro, no tendré miedo, porque tú estás conmigo; tu vara y tu cayado me protegen y me dan paz."),
+          BibleVerse(5, "Preparas un banquete delante de mí frente a mis adversarios; unges mi cabeza con aceite y mi copa rebosa de bendición."),
+          BibleVerse(6, "Ciertamente tu bondad y tu amor me acompañarán todos los días de mi vida, y en la casa del Señor viviré para siempre."),
         ),
       (43 to 3) to
         listOf(
-          BibleVerse(1, "Había un hombre llamado Nicodemo, un líder religioso judío de los fariseos."),
-          BibleVerse(16, "Pues Dios amó tanto al mundo que dio a su único Hijo, para que todo el que crea en él no se pierda, sino que tenga vida eterna."),
-          BibleVerse(17, "Dios no envió a su Hijo al mundo para condenar al mundo, sino para salvarlo por medio de él."),
+          BibleVerse(1, "Había un líder religioso de los fariseos llamado Nicodemo, hombre importante entre los judíos."),
+          BibleVerse(16, "Porque tanto amó Dios al mundo que dio a su Hijo único, para que todo el que crea en él no se pierda, sino que tenga vida eterna."),
+          BibleVerse(17, "Dios no envió a su Hijo al mundo para condenarlo, sino para salvar al mundo por medio de él."),
         ),
       (50 to 4) to
         listOf(
-          BibleVerse(4, "Estén siempre llenos de alegría en el Señor. Lo repito: ¡alégrense!"),
-          BibleVerse(6, "No se preocupen por nada; en cambio, oren por todo. Díganle a Dios lo que necesitan y denle gracias por todo lo que él ha hecho."),
-          BibleVerse(7, "Así experimentarán la paz de Dios, que supera todo lo que podemos entender. La paz de Dios cuidará su corazón y su mente mientras vivan en Cristo Jesús."),
-          BibleVerse(13, "Pues todo lo puedo hacer por medio de Cristo, quien me da las fuerzas."),
+          BibleVerse(4, "Alégrense siempre en el Señor. Se lo repito: ¡alégrense!"),
+          BibleVerse(6, "No se angustien por nada; más bien, en toda situación presenten a Dios sus peticiones mediante la oración y la acción de gracias."),
+          BibleVerse(7, "Y la paz de Dios, que supera todo entendimiento humano, cuidará sus corazones y sus pensamientos en Cristo Jesús."),
+          BibleVerse(13, "Todo lo puedo hacer por medio de Cristo, quien me da las fuerzas."),
         ),
       (1 to 1) to
         listOf(
-          BibleVerse(1, "En el principio, Dios creó los cielos y la tierra."),
-          BibleVerse(2, "La tierra no tenía forma y estaba vacía, y la oscuridad cubría las aguas profundas; y el Espíritu de Dios se movía en el aire sobre la superficie de las aguas."),
-          BibleVerse(3, "Entonces Dios dijo: «Que haya luz», y hubo luz."),
+          BibleVerse(1, "En el principio creó Dios los cielos y la tierra."),
+          BibleVerse(2, "La tierra no tenía forma y estaba vacía; la oscuridad cubría el abismo, y el Espíritu de Dios se movía sobre las aguas."),
+          BibleVerse(3, "Entonces dijo Dios: «Haya luz», y hubo luz."),
         ),
     )
 
-  private val rv1960Chapters: Map<Pair<Int, Int>, List<BibleVerse>> =
+  private val rvrChapters: Map<Pair<Int, Int>, List<BibleVerse>> =
     mapOf(
       (19 to 23) to
         listOf(
           BibleVerse(1, "Jehová es mi pastor; nada me faltará."),
-          BibleVerse(2, "En lugares de delicados pastos me hará descansar; junto a aguas de reposo me pastoreará."),
-          BibleVerse(3, "Confortará mi alma; me guiará por sendas de justicia por amor de su nombre."),
-          BibleVerse(4, "Aunque ande en valle de sombra de muerte, no temeré mal alguno, porque tú estarás conmigo; tu vara y tu cayado me infundirán aliento."),
-          BibleVerse(5, "Aderezas mesa delante de mí en presencia de mis angustiadores; unges mi cabeza con aceite; mi copa está rebosando."),
-          BibleVerse(6, "Ciertamente el bien y la misericordia me seguirán todos los días de mi vida, y en la casa de Jehová moraré por largos días."),
+          BibleVerse(2, "En lugares de delicados pastos me hará yacer: junto a aguas de reposo me pastoreará."),
+          BibleVerse(3, "Confortará mi alma; guiaráme por sendas de justicia por amor de su nombre."),
+          BibleVerse(4, "Aunque ande en valle de sombra de muerte, no temeré mal alguno; porque tú estarás conmigo: tu vara y tu cayado me infundirán aliento."),
+          BibleVerse(5, "Aderezarás mesa delante de mí, en presencia de mis angustiadores: ungiste mi cabeza con aceite: mi copa está rebosando."),
+          BibleVerse(6, "Ciertamente el bien y la misericordia me seguirán todos los días de mi vida: y en la casa de Jehová moraré por largos días."),
         ),
       (43 to 3) to
         listOf(
-          BibleVerse(1, "Había un hombre de los fariseos que se llamaba Nicodemo, un principal entre los judíos."),
+          BibleVerse(1, "Y había un hombre de los fariseos que se llamaba Nicodemo, príncipe de los judíos."),
           BibleVerse(16, "Porque de tal manera amó Dios al mundo, que ha dado a su Hijo unigénito, para que todo aquel que en él cree, no se pierda, mas tenga vida eterna."),
-          BibleVerse(17, "Porque no envió Dios a su Hijo al mundo para condenar al mundo, sino para que el mundo sea salvo por él."),
+          BibleVerse(17, "Porque no envió Dios a su Hijo al mundo, para que condene al mundo, mas para que el mundo sea salvo por él."),
         ),
       (50 to 4) to
         listOf(
-          BibleVerse(4, "Regocijaos en el Señor siempre. Otra vez digo: ¡Regocijaos!"),
-          BibleVerse(6, "Por nada estéis afanosos, sino sean conocidas vuestras peticiones delante de Dios en toda oración y ruego, con acción de gracias."),
-          BibleVerse(7, "Y la paz de Dios, que sobrepasa todo entendimiento, guardará vuestros corazones y vuestros pensamientos en Cristo Jesús."),
+          BibleVerse(4, "Gozaos en el Señor siempre: otra vez digo: Que os gocéis."),
+          BibleVerse(6, "Por nada estéis afanosos; sino sean notorias vuestras peticiones delante de Dios en toda oración y ruego, con hacimiento de gracias."),
+          BibleVerse(7, "Y la paz de Dios, que sobrepuja todo entendimiento, guardará vuestros corazones y vuestros entendimientos en Cristo Jesús."),
           BibleVerse(13, "Todo lo puedo en Cristo que me fortalece."),
         ),
       (1 to 1) to
         listOf(
           BibleVerse(1, "En el principio creó Dios los cielos y la tierra."),
           BibleVerse(2, "Y la tierra estaba desordenada y vacía, y las tinieblas estaban sobre la faz del abismo, y el Espíritu de Dios se movía sobre la faz de las aguas."),
-          BibleVerse(3, "Y dijo Dios: Sea la luz; y fue la luz."),
+          BibleVerse(3, "Y dijo Dios: Sea la luz: y fue la luz."),
         ),
     )
 
   fun chaptersFor(translation: BibleTranslation): Map<Pair<Int, Int>, List<BibleVerse>> =
     when (translation) {
-      BibleTranslation.RV1960 -> rv1960Chapters
-      BibleTranslation.NTV, BibleTranslation.NVI, BibleTranslation.DHH -> latamChapters
+      BibleTranslation.RVR -> rvrChapters
+      BibleTranslation.BLP -> blpChapters
     }
 
   val extraSearchVerses: List<BibleSearchMatch> =
@@ -418,18 +651,27 @@ internal object BibleOfflineSeed {
       BibleSearchMatch(59, "Santiago", 1, 5, "Si necesitan sabiduría, pídansela a nuestro generoso Dios, y él se la dará; no los reprenderá por pedirla."),
     )
 
+  fun randomCanonicalVerse(random: Random = Random.Default): BibleSearchMatch {
+    val canonicalPool =
+      extraSearchVerses.filter { BibleCatalog.isCanonicalChapter(it.bookId, it.chapter) }
+    return canonicalPool[random.nextInt(canonicalPool.size)]
+  }
+
   fun searchMatches(
     normalizedQuery: String,
     translation: BibleTranslation = BibleTranslation.DEFAULT,
     cachedChapters: Map<Pair<Int, Int>, List<BibleVerse>> = emptyMap(),
   ): List<BibleSearchMatch> {
-    if (normalizedQuery.isBlank()) return emptyList()
+    if (normalizedQuery.isBlank() || BibleCatalog.isExcludedApocryphalQuery(normalizedQuery)) {
+      return emptyList()
+    }
     val merged = LinkedHashMap<Triple<Int, Int, Int>, BibleSearchMatch>()
 
     fun collectFrom(chaptersMap: Map<Pair<Int, Int>, List<BibleVerse>>) {
       chaptersMap.forEach { (key, verses) ->
         val (bookId, chapter) = key
-        val bookName = BibleCatalog.bookById(bookId).name
+        val book = BibleCatalog.bookByIdOrNull(bookId) ?: return@forEach
+        if (chapter !in 1..book.chapters) return@forEach
         verses.forEach { verse ->
           val normalizedText = BibleSearchNormalizer.normalize(verse.text)
           if (normalizedText.contains(normalizedQuery)) {
@@ -437,7 +679,7 @@ internal object BibleOfflineSeed {
               Triple(bookId, chapter, verse.number),
               BibleSearchMatch(
                 bookId = bookId,
-                bookName = bookName,
+                bookName = book.name,
                 chapter = chapter,
                 verse = verse.number,
                 text = verse.text,
@@ -453,7 +695,10 @@ internal object BibleOfflineSeed {
     collectFrom(chaptersFor(translation))
 
     extraSearchVerses.forEach { match ->
-      if (BibleSearchNormalizer.normalize(match.text).contains(normalizedQuery)) {
+      if (
+        BibleCatalog.isCanonicalChapter(match.bookId, match.chapter) &&
+          BibleSearchNormalizer.normalize(match.text).contains(normalizedQuery)
+      ) {
         merged.putIfAbsent(Triple(match.bookId, match.chapter, match.verse), match)
       }
     }

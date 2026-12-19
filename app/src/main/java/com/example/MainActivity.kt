@@ -419,6 +419,7 @@ fun CasaDePazApp(
             onUpdateDiscipulado = viewModel::updateDiscipulado,
             onDeleteDiscipulado = viewModel::deleteDiscipulado,
             onCreateEvent = viewModel::createEvent,
+            onUpdateEvent = viewModel::updateEvent,
             onDeleteEvent = viewModel::deleteEvent,
             onDeletePrayerRequest = viewModel::deletePrayerRequest,
             onSelectAdminChatThread = viewModel::selectAdminChatThread,
