@@ -331,11 +331,24 @@ class ExampleUnitTest {
 
   @Test
   fun congregationUsageStats_separatesVerifiedGmailAndVisitorsAndDeduplicatesLinkedDevice() {
+    assertEquals(
+      "uid_ana",
+      com.example.model.resolveMemberDocumentId(" uid_ana ", "Ana@Gmail.com", "dev_1"),
+    )
+    assertEquals(
+      "ana_gmail_com",
+      com.example.model.resolveMemberDocumentId("", " Ana@Gmail.com ", "dev_1"),
+    )
+    assertEquals(
+      "dev_1",
+      com.example.model.resolveMemberDocumentId(null, "   ", "dev_1"),
+    )
+
     val today = "2026-12-18"
     val yesterday = "2026-12-17"
     val members =
       listOf(
-        // Dispositivo ya vinculado con Google UID
+        // Primera cuenta Google en dev_1
         com.example.model.AppMemberUsageRecord(
           documentId = "uid_ana",
           deviceId = "dev_1",
@@ -346,6 +359,21 @@ class ExampleUnitTest {
           rol = com.example.model.PRESENCE_ROLE_CONGREGANT,
           fechaRegistroMillis = 1_000L,
           ultimaConexionMillis = 5_000L,
+          diaActivo = today,
+          modeloDispositivo = "Pixel 8",
+          versionApp = "1.2",
+        ),
+        // Segunda cuenta Google distinta usando el mismo teléfono dev_1 (registro independiente)
+        com.example.model.AppMemberUsageRecord(
+          documentId = "uid_carlos",
+          deviceId = "dev_1",
+          nombre = "Carlos Pérez",
+          correo = "carlos@gmail.com",
+          fotoUrl = "https://lh3.googleusercontent.com/carlos.jpg",
+          identificadoGoogle = true,
+          rol = com.example.model.PRESENCE_ROLE_CONGREGANT,
+          fechaRegistroMillis = 2_000L,
+          ultimaConexionMillis = 6_000L,
           diaActivo = today,
           modeloDispositivo = "Pixel 8",
           versionApp = "1.2",
@@ -382,9 +410,9 @@ class ExampleUnitTest {
       )
 
     assertEquals(1, stats.onlineNowCount) // Siempre mínimo 1
-    assertEquals(1, stats.activeTodayCount) // Solo Ana activa hoy (dev_1 deduplicado)
-    assertEquals(2, stats.totalMembersCount) // Ana + dev_2
-    assertEquals(listOf("uid_ana"), stats.verifiedGoogleMembers.map { it.documentId })
+    assertEquals(2, stats.activeTodayCount) // Ana y Carlos activos hoy (dev_1 visitante deduplicado)
+    assertEquals(3, stats.totalMembersCount) // Ana + Carlos + dev_2
+    assertEquals(listOf("uid_carlos", "uid_ana"), stats.verifiedGoogleMembers.map { it.documentId })
     assertEquals(listOf("dev_2"), stats.visitorMembers.map { it.documentId })
   }
 

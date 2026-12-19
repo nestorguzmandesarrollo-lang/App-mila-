@@ -75,6 +75,7 @@ fun LiveSermonHighlightCard(
   onOpenOfrendas: () -> Unit,
   onOpenPrayerRequest: () -> Unit,
   modifier: Modifier = Modifier,
+  suppressEmbeddedPlayer: Boolean = false,
 ) {
   var notesExpanded by remember(sermon.id) { mutableStateOf(false) }
 
@@ -160,6 +161,21 @@ fun LiveSermonHighlightCard(
           thumbnailUrl = sermon.resolvedThumbnailUrl,
           isSpotifyAudio = sermon.isSpotifyAudio,
         )
+      } else if (suppressEmbeddedPlayer) {
+        Surface(
+          modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+          shape = RoundedCornerShape(16.dp),
+          color = Color(0xFF141414),
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        ) {
+          Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text(
+              text = "Transmisión en pausa mientras ves otra prédica",
+              style = MaterialTheme.typography.bodySmall,
+              color = Color.White.copy(alpha = 0.85f),
+            )
+          }
+        }
       } else {
         VideoPlayerEmbed(
           urlEmbed = sermon.integratedEmbedUrl(autoplay = false),

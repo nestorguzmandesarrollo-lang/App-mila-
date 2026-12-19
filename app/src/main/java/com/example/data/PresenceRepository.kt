@@ -19,6 +19,7 @@ import com.example.model.PRESENCE_ROLE_CONGREGANT
 import com.example.model.PRESENCE_VISITOR_NAME
 import com.example.model.filterActivePresence
 import com.example.model.formatActiveDayKey
+import com.example.model.resolveMemberDocumentId
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.SetOptions
@@ -44,6 +45,9 @@ class PresenceRepository(context: Context) {
 
   @Volatile
   private var cachedDeviceId: String? = null
+
+  @Volatile
+  private var lastOnlinePresenceDocId: String? = null
 
   private val verifiedMemberDocIds: MutableSet<String> =
     Collections.synchronizedSet(mutableSetOf())
@@ -86,8 +90,23 @@ class PresenceRepository(context: Context) {
     return persisted
   }
 
+  private fun resolveCurrentAuthDocIdSync(
+    fallbackDeviceId: String,
+    preferredUid: String? = null,
+    preferredEmail: String? = null,
+  ): String {
+    val authUser = runCatching { ComunicadoRepository.resolveAuth(appContext)?.currentUser }.getOrNull()
+    val uid = preferredUid?.trim()?.takeIf { it.isNotBlank() } ?: authUser?.uid
+    val email = preferredEmail?.trim()?.takeIf { it.isNotBlank() } ?: authUser?.email
+    return resolveMemberDocumentId(
+      googleUid = uid,
+      googleEmail = email,
+      deviceId = fallbackDeviceId,
+    )
+  }
+
   fun observeOnlineUsers(): Flow<List<OnlineUserPresence>> = callbackFlow {
-    val ownDeviceId = getOrCreateDeviceId()
+    val fallbackDeviceId = getOrCreateDeviceId()
 
     if (ComunicadoRepository.isPlaceholderFirebaseConfig(appContext)) {
       trySend(emptyList())
@@ -115,6 +134,7 @@ class PresenceRepository(context: Context) {
             return@addSnapshotListener
           }
           val nowMillis = System.currentTimeMillis()
+          val currentOwnDocId = resolveCurrentAuthDocIdSync(fallbackDeviceId)
           val rawItems =
             snapshot?.documents.orEmpty().mapNotNull { doc ->
               val enLinea = doc.getBoolean("enLinea") ?: false
@@ -132,7 +152,7 @@ class PresenceRepository(context: Context) {
                   ?.time
                   ?.takeIf { it > 0L }
               val ultimaActividadMillis =
-                explicitMillis ?: serverMillis ?: if (doc.id == ownDeviceId) nowMillis else 0L
+                explicitMillis ?: serverMillis ?: if (doc.id == currentOwnDocId) nowMillis else 0L
 
               OnlineUserPresence(
                 deviceId = doc.id,
@@ -155,7 +175,7 @@ class PresenceRepository(context: Context) {
               items = rawItems,
               nowMillis = nowMillis,
               maxAgeMillis = PRESENCE_ACTIVE_WINDOW_MS,
-              ownDeviceId = ownDeviceId,
+              ownDeviceId = currentOwnDocId,
             )
           trySend(activeItems)
         }
@@ -167,6 +187,8 @@ class PresenceRepository(context: Context) {
     nombre: String,
     rol: String,
     seccionActual: String,
+    googleUid: String? = null,
+    googleEmail: String? = null,
     nowMillis: Long = System.currentTimeMillis(),
   ): Result<Unit> {
     if (ComunicadoRepository.isPlaceholderFirebaseConfig(appContext)) {
@@ -176,9 +198,34 @@ class PresenceRepository(context: Context) {
       ComunicadoRepository.resolveFirestore(appContext)
         ?: return Result.failure(IllegalStateException("Firestore no disponible."))
     val deviceId = getOrCreateDeviceId()
+    val presenceDocId =
+      resolveCurrentAuthDocIdSync(
+        fallbackDeviceId = deviceId,
+        preferredUid = googleUid,
+        preferredEmail = googleEmail,
+      )
+
+    // Si cambió de cuenta en el mismo teléfono, marca la presencia anterior fuera de línea sin borrar miembros_app
+    val previousDocId = lastOnlinePresenceDocId
+    if (!previousDocId.isNullOrBlank() && previousDocId != presenceDocId) {
+      val offlinePayload =
+        hashMapOf<String, Any>(
+          "enLinea" to false,
+          "ultimaActividadMillis" to nowMillis,
+          "ultimaActividad" to FieldValue.serverTimestamp(),
+        )
+      runCatching {
+        firestore
+          .collection(PRESENCE_COLLECTION)
+          .document(previousDocId)
+          .set(offlinePayload, SetOptions.merge())
+      }
+    }
+    lastOnlinePresenceDocId = presenceDocId
 
     val payload =
       hashMapOf<String, Any>(
+        "deviceId" to deviceId,
         "nombre" to nombre.ifBlank { PRESENCE_DEFAULT_NAME },
         "rol" to rol.ifBlank { PRESENCE_ROLE_CONGREGANT },
         "seccionActual" to seccionActual.ifBlank { "Inicio" },
@@ -190,7 +237,7 @@ class PresenceRepository(context: Context) {
     return suspendCancellableCoroutine { cont ->
       firestore
         .collection(PRESENCE_COLLECTION)
-        .document(deviceId)
+        .document(presenceDocId)
         .set(payload, SetOptions.merge())
         .addOnSuccessListener {
           if (cont.isActive) cont.resume(Result.success(Unit))
@@ -209,6 +256,9 @@ class PresenceRepository(context: Context) {
       ComunicadoRepository.resolveFirestore(appContext)
         ?: return Result.failure(IllegalStateException("Firestore no disponible."))
     val deviceId = cachedDeviceId?.takeIf { it.isNotBlank() } ?: getOrCreateDeviceId()
+    val activeDocId = resolveCurrentAuthDocIdSync(fallbackDeviceId = deviceId)
+    val docIdsToMark = linkedSetOf(activeDocId)
+    lastOnlinePresenceDocId?.takeIf { it.isNotBlank() }?.let { docIdsToMark.add(it) }
 
     val payload =
       hashMapOf<String, Any>(
@@ -217,18 +267,23 @@ class PresenceRepository(context: Context) {
         "ultimaActividad" to FieldValue.serverTimestamp(),
       )
 
-    return suspendCancellableCoroutine { cont ->
-      firestore
-        .collection(PRESENCE_COLLECTION)
-        .document(deviceId)
-        .set(payload, SetOptions.merge())
-        .addOnSuccessListener {
-          if (cont.isActive) cont.resume(Result.success(Unit))
-        }
-        .addOnFailureListener { err ->
-          if (cont.isActive) cont.resume(Result.failure(err))
+    var lastResult: Result<Unit> = Result.success(Unit)
+    docIdsToMark.forEach { targetDocId ->
+      lastResult =
+        suspendCancellableCoroutine { cont ->
+          firestore
+            .collection(PRESENCE_COLLECTION)
+            .document(targetDocId)
+            .set(payload, SetOptions.merge())
+            .addOnSuccessListener {
+              if (cont.isActive) cont.resume(Result.success(Unit))
+            }
+            .addOnFailureListener { err ->
+              if (cont.isActive) cont.resume(Result.failure(err))
+            }
         }
     }
+    return lastResult
   }
 
   suspend fun registerOrUpdateAppMember(
@@ -247,16 +302,34 @@ class PresenceRepository(context: Context) {
       ComunicadoRepository.resolveFirestore(appContext)
         ?: return Result.failure(IllegalStateException("Firestore no disponible."))
     val deviceId = getOrCreateDeviceId()
+    val authUser = runCatching { ComunicadoRepository.resolveAuth(appContext)?.currentUser }.getOrNull()
 
-    val cleanUid = googleUid?.trim()?.takeIf { it.isNotBlank() }
-    val cleanEmail = googleEmail?.trim()?.takeIf { it.isNotBlank() }.orEmpty()
-    val cleanPhotoUrl = googlePhotoUrl?.trim()?.takeIf { it.isNotBlank() }.orEmpty()
+    val cleanUid =
+      googleUid?.trim()?.takeIf { it.isNotBlank() }
+        ?: authUser?.uid?.trim()?.takeIf { it.isNotBlank() }
+    val cleanEmail =
+      googleEmail?.trim()?.takeIf { it.isNotBlank() }
+        ?: authUser?.email?.trim()?.takeIf { it.isNotBlank() }
+        ?: ""
+    val cleanDisplayName =
+      googleDisplayName?.trim()?.takeIf { it.isNotBlank() }
+        ?: authUser?.displayName?.trim()?.takeIf { it.isNotBlank() }
+    val cleanPhotoUrl =
+      googlePhotoUrl?.trim()?.takeIf { it.isNotBlank() }
+        ?: authUser?.photoUrl?.toString()?.trim()?.takeIf { it.isNotBlank() }
+        ?: ""
+
     val isGoogleIdentified = cleanUid != null || cleanEmail.isNotBlank()
-    val documentId = cleanUid ?: deviceId
+    val documentId =
+      resolveMemberDocumentId(
+        googleUid = cleanUid,
+        googleEmail = cleanEmail,
+        deviceId = deviceId,
+      )
 
     val resolvedName =
       if (isGoogleIdentified) {
-        googleDisplayName?.trim()?.takeIf { it.isNotBlank() }
+        cleanDisplayName
           ?: congregantName?.trim()?.takeIf { it.isNotBlank() }
           ?: cleanEmail.ifBlank { PRESENCE_DEFAULT_NAME }
       } else {

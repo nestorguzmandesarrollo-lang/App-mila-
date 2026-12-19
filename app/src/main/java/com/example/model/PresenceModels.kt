@@ -93,6 +93,26 @@ fun resolvePresenceDisplayName(
   return PRESENCE_DEFAULT_NAME
 }
 
+fun resolveMemberDocumentId(
+  googleUid: String?,
+  googleEmail: String?,
+  deviceId: String,
+): String {
+  val cleanUid = googleUid?.trim()?.takeIf { it.isNotBlank() }
+  if (cleanUid != null) return cleanUid
+
+  val normalizedEmail =
+    googleEmail
+      ?.trim()
+      ?.lowercase()
+      ?.replace(Regex("[^a-z0-9_\\-]"), "_")
+      ?.trim('_')
+      ?.takeIf { it.isNotBlank() }
+  if (normalizedEmail != null) return normalizedEmail
+
+  return deviceId.trim()
+}
+
 fun formatActiveDayKey(nowMillis: Long = System.currentTimeMillis()): String {
   val formatter = SimpleDateFormat("yyyy-MM-dd", Locale.US)
   return formatter.format(Date(nowMillis))

@@ -422,6 +422,7 @@ fun ServicesScreen(
             sermon = liveSermon,
             onOpenOfrendas = { showOfrendasDialog = true },
             onOpenPrayerRequest = { prayerTargetSermonTitle = liveSermon.titulo },
+            suppressEmbeddedPlayer = activeSermonDetail != null,
           )
         }
       }

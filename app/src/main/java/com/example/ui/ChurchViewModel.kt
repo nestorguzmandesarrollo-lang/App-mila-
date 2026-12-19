@@ -53,6 +53,7 @@ import com.example.model.formatActiveDayKey
 import com.example.model.mergeVideotecaSermons
 import com.example.model.normalizeSpotifyRssUrl
 import com.example.model.normalizeYoutubeChannelId
+import com.example.model.resolveMemberDocumentId
 import com.example.model.resolvePresenceDisplayName
 import com.example.notifications.EventNotificationManager
 import com.example.notifications.FirestoreSyncScheduler
@@ -957,9 +958,18 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
       }
   }
 
+  private fun resolveActiveIdentityDocId(): String {
+    val state = _uiState.value
+    return resolveMemberDocumentId(
+      googleUid = if (state.isSignedInWithGoogle) state.currentUserUid else null,
+      googleEmail = if (state.isSignedInWithGoogle) state.currentUserEmail else null,
+      deviceId = ownDeviceId,
+    )
+  }
+
   private fun buildOwnFallbackPresence(nowMillis: Long = System.currentTimeMillis()): OnlineUserPresence? {
     if (!isAppInForeground) return null
-    val deviceId = ownDeviceId.takeIf { it.isNotBlank() } ?: return null
+    val activeDocId = resolveActiveIdentityDocId().takeIf { it.isNotBlank() } ?: return null
     val state = _uiState.value
     val nombre =
       resolvePresenceDisplayName(
@@ -971,7 +981,7 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
       if (state.adminSession.isAdminAuthenticated) PRESENCE_ROLE_ADMIN
       else PRESENCE_ROLE_CONGREGANT
     return OnlineUserPresence(
-      deviceId = deviceId,
+      deviceId = activeDocId,
       nombre = nombre,
       rol = rol,
       seccionActual = currentPresenceSection.ifBlank { "Inicio" },
@@ -989,7 +999,7 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
     val cleanEmail = state.currentUserEmail?.trim().orEmpty()
     val cleanPhotoUrl = state.currentUserPhotoUrl?.trim().orEmpty()
     val isGoogleIdentified = state.isSignedInWithGoogle && (cleanUid != null || cleanEmail.isNotBlank())
-    val documentId = if (isGoogleIdentified) (cleanUid ?: deviceId) else deviceId
+    val documentId = resolveActiveIdentityDocId().takeIf { it.isNotBlank() } ?: deviceId
     val resolvedName =
       if (isGoogleIdentified) {
         state.currentUserDisplayName?.trim()?.takeIf { it.isNotBlank() }
@@ -1019,12 +1029,13 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
 
   private fun refreshFilteredOnlineUsers() {
     val nowMillis = System.currentTimeMillis()
+    val activeDocId = resolveActiveIdentityDocId().takeIf { it.isNotBlank() }
     val active =
       filterActivePresence(
         items = rawOnlineUsers,
         nowMillis = nowMillis,
         maxAgeMillis = PRESENCE_ACTIVE_WINDOW_MS,
-        ownDeviceId = ownDeviceId.takeIf { it.isNotBlank() },
+        ownDeviceId = activeDocId,
         ownFallbackPresence = buildOwnFallbackPresence(nowMillis),
       )
     val stats =
@@ -1077,6 +1088,8 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
       nombre = nombre,
       rol = rol,
       seccionActual = seccion,
+      googleUid = if (state.isSignedInWithGoogle) state.currentUserUid else null,
+      googleEmail = if (state.isSignedInWithGoogle) state.currentUserEmail else null,
       nowMillis = System.currentTimeMillis(),
     )
   }
