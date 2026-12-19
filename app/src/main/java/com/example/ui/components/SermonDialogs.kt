@@ -8,8 +8,6 @@ import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -445,7 +443,6 @@ fun PrayerRequestDialog(
   )
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SermonDetailDialog(
   sermon: SermonItem,
@@ -572,10 +569,10 @@ fun SermonDetailDialog(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        FlowRow(
+        WrapFlowRow(
           modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-          verticalArrangement = Arrangement.spacedBy(6.dp),
+          horizontalSpacing = 8.dp,
+          verticalSpacing = 6.dp,
         ) {
           OutlinedButton(
             onClick = shareWhatsAppAction,

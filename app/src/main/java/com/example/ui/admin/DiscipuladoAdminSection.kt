@@ -5,8 +5,7 @@ import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import com.example.ui.components.WrapFlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -64,7 +63,6 @@ import com.example.model.formatDiscipuladoDate
 import com.example.ui.components.InfoBadgePill
 import java.util.Calendar
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DiscipuladoAdminSection(
   discipulados: List<DiscipuladoItem>,
@@ -671,9 +669,9 @@ fun DiscipuladoAdminSection(
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
           ) {
             Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
-              FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+              WrapFlowRow(
+                horizontalSpacing = 8.dp,
+                verticalSpacing = 6.dp,
               ) {
                 InfoBadgePill(
                   text = item.fecha,

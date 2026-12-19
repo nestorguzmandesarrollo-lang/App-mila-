@@ -18,8 +18,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import com.example.ui.components.WrapFlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -571,7 +570,6 @@ private fun DiscipuladoListContent(
   }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DiscipuladoListCard(
   item: DiscipuladoItem,
@@ -594,9 +592,9 @@ private fun DiscipuladoListCard(
     elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
   ) {
     Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-      FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+      WrapFlowRow(
+        horizontalSpacing = 8.dp,
+        verticalSpacing = 6.dp,
       ) {
         InfoBadgePill(
           text = item.fecha,

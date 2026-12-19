@@ -18,8 +18,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import com.example.ui.components.WrapFlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -866,7 +865,6 @@ fun ServicesScreen(
   }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ScheduleDayCard(
   item: ScheduleItem,
@@ -977,9 +975,9 @@ private fun ScheduleDayCard(
 
           Spacer(modifier = Modifier.height(10.dp))
 
-          FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+          WrapFlowRow(
+            horizontalSpacing = 8.dp,
+            verticalSpacing = 8.dp,
           ) {
             if (item.times.isNotEmpty()) {
               item.times.forEach { time ->

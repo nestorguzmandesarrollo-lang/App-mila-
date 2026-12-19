@@ -18,8 +18,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -71,7 +69,6 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.model.SermonItem
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LiveSermonHighlightCard(
   sermon: SermonItem,
@@ -180,9 +177,9 @@ fun LiveSermonHighlightCard(
 
       Spacer(modifier = Modifier.height(4.dp))
 
-      FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+      WrapFlowRow(
+        horizontalSpacing = 8.dp,
+        verticalSpacing = 6.dp,
       ) {
         Text(
           text = sermon.predicador,
@@ -251,14 +248,14 @@ fun LiveSermonHighlightCard(
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
       Spacer(modifier = Modifier.height(12.dp))
 
-      FlowRow(
+      WrapFlowRow(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalSpacing = 10.dp,
+        verticalSpacing = 10.dp,
       ) {
         Button(
           onClick = onOpenOfrendas,
-          modifier = Modifier.weight(1f, fill = true).height(48.dp).testTag("live_dar_ofrenda_button"),
+          modifier = Modifier.height(48.dp).testTag("live_dar_ofrenda_button"),
           shape = RoundedCornerShape(14.dp),
           colors =
             ButtonDefaults.buttonColors(
@@ -283,8 +280,7 @@ fun LiveSermonHighlightCard(
         OutlinedButton(
           onClick = onOpenPrayerRequest,
           modifier =
-            Modifier.weight(1f, fill = true)
-              .height(48.dp)
+            Modifier.height(48.dp)
               .testTag("live_peticion_oracion_button"),
           shape = RoundedCornerShape(14.dp),
           border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary),
@@ -309,7 +305,6 @@ fun LiveSermonHighlightCard(
   }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SermonArchiveCard(
   sermon: SermonItem,
@@ -385,9 +380,9 @@ fun SermonArchiveCard(
       Spacer(modifier = Modifier.width(12.dp))
 
       Column(modifier = Modifier.weight(1f)) {
-        FlowRow(
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
-          verticalArrangement = Arrangement.spacedBy(4.dp),
+        WrapFlowRow(
+          horizontalSpacing = 6.dp,
+          verticalSpacing = 4.dp,
         ) {
           InfoBadgePill(
             text = sermon.platformDisplayName,
