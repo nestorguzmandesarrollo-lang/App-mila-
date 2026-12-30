@@ -12,6 +12,9 @@ data class AppReleaseInfo(
   val apkSizeBytes: Long,
   val publishedAt: String,
 ) {
+  val cleanVersion: String
+    get() = GitHubReleaseParser.cleanTagPrefix(tagName)
+
   val formattedSizeMb: String
     get() =
       if (apkSizeBytes <= 0L) ""
@@ -48,42 +51,139 @@ sealed interface AppUpdateDialogState {
   ) : AppUpdateDialogState
 }
 
+sealed interface ManualUpdateStatus {
+  data object Idle : ManualUpdateStatus
+
+  data class Checking(val repoSlug: String) : ManualUpdateStatus
+
+  data class UpToDate(
+    val repoSlug: String,
+    val currentVersion: String,
+    val latestVersion: String,
+  ) : ManualUpdateStatus
+
+  data class UpdateAvailable(
+    val repoSlug: String,
+    val currentVersion: String,
+    val release: AppReleaseInfo,
+  ) : ManualUpdateStatus
+
+  data class RepoNotFound(val repoSlug: String) : ManualUpdateStatus
+
+  data class NoReleasesPublished(val repoSlug: String) : ManualUpdateStatus
+
+  data class NoApkAsset(
+    val repoSlug: String,
+    val tagName: String,
+  ) : ManualUpdateStatus
+
+  data class Error(val message: String) : ManualUpdateStatus
+}
+
+sealed interface ParsedReleaseOutcome {
+  data class Ready(val release: AppReleaseInfo) : ParsedReleaseOutcome
+  data class MissingApkAsset(val tagName: String) : ParsedReleaseOutcome
+  data object InvalidOrEmpty : ParsedReleaseOutcome
+}
+
 object GitHubReleaseParser {
-  fun parseLatestRelease(jsonBody: String): AppReleaseInfo? =
+  private val VALID_SEGMENT_REGEX = Regex("^[A-Za-z0-9._-]+$")
+
+  fun cleanTagPrefix(rawTagOrVersion: String): String =
+    rawTagOrVersion.trim().removePrefix("v").removePrefix("V").trim()
+
+  /**
+   * Normaliza tanto formato corto ("usuario/repositorio") como URLs completas
+   * ("https://github.com/usuario/repositorio", con o sin ".git", "/releases", etc.)
+   * devolviendo estrictamente "usuario/repositorio" o null si el formato es inválido.
+   */
+  fun normalizeRepoSlug(rawInput: String): String? {
+    var candidate = rawInput.trim()
+    if (candidate.isEmpty()) return null
+
+    candidate = candidate.substringBefore('?').substringBefore('#').trim()
+
+    val lower = candidate.lowercase(Locale.ROOT)
+    candidate =
+      when {
+        lower.startsWith("https://") -> candidate.substring(8)
+        lower.startsWith("http://") -> candidate.substring(7)
+        else -> candidate
+      }
+
+    val noSchemeLower = candidate.lowercase(Locale.ROOT)
+    candidate =
+      when {
+        noSchemeLower.startsWith("www.github.com/") -> candidate.substring("www.github.com/".length)
+        noSchemeLower.startsWith("github.com/") -> candidate.substring("github.com/".length)
+        noSchemeLower.startsWith("api.github.com/repos/") ->
+          candidate.substring("api.github.com/repos/".length)
+        else -> candidate
+      }
+
+    val parts =
+      candidate
+        .trim('/')
+        .split('/')
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+
+    if (parts.size < 2) return null
+
+    val owner = parts[0]
+    val repo = parts[1].removeSuffix(".git").removeSuffix(".GIT").trim()
+
+    if (owner.isEmpty() || repo.isEmpty()) return null
+    if (owner == "." || owner == ".." || repo == "." || repo == "..") return null
+    if (!VALID_SEGMENT_REGEX.matches(owner) || !VALID_SEGMENT_REGEX.matches(repo)) return null
+
+    return "$owner/$repo"
+  }
+
+  fun parseReleaseOutcome(jsonBody: String): ParsedReleaseOutcome =
     runCatching {
       val root = JSONObject(jsonBody)
       val tagName = root.optString("tag_name", "").trim()
-      if (tagName.isEmpty()) return null
+      if (tagName.isEmpty()) return@runCatching ParsedReleaseOutcome.InvalidOrEmpty
 
-      val assets = root.optJSONArray("assets") ?: return null
+      val assets = root.optJSONArray("assets")
       var apkUrl = ""
       var apkName = ""
       var apkSize = 0L
 
-      for (i in 0 until assets.length()) {
-        val asset = assets.optJSONObject(i) ?: continue
-        val name = asset.optString("name", "").trim()
-        val downloadUrl = asset.optString("browser_download_url", "").trim()
-        if (name.endsWith(".apk", ignoreCase = true) && downloadUrl.isNotEmpty()) {
-          apkUrl = downloadUrl
-          apkName = name
-          apkSize = asset.optLong("size", 0L)
-          break
+      if (assets != null) {
+        for (i in 0 until assets.length()) {
+          val asset = assets.optJSONObject(i) ?: continue
+          val name = asset.optString("name", "").trim()
+          val downloadUrl = asset.optString("browser_download_url", "").trim()
+          if (name.endsWith(".apk", ignoreCase = true) && downloadUrl.isNotEmpty()) {
+            apkUrl = downloadUrl
+            apkName = name
+            apkSize = asset.optLong("size", 0L)
+            break
+          }
         }
       }
 
-      if (apkUrl.isEmpty()) return null
+      if (apkUrl.isEmpty()) {
+        return@runCatching ParsedReleaseOutcome.MissingApkAsset(tagName)
+      }
 
-      AppReleaseInfo(
-        tagName = tagName,
-        releaseName = root.optCleanString("name").ifBlank { tagName },
-        releaseNotes = root.optCleanString("body"),
-        apkDownloadUrl = apkUrl,
-        apkFileName = apkName,
-        apkSizeBytes = apkSize,
-        publishedAt = root.optCleanString("published_at"),
+      ParsedReleaseOutcome.Ready(
+        AppReleaseInfo(
+          tagName = tagName,
+          releaseName = root.optCleanString("name").ifBlank { tagName },
+          releaseNotes = root.optCleanString("body"),
+          apkDownloadUrl = apkUrl,
+          apkFileName = apkName,
+          apkSizeBytes = apkSize,
+          publishedAt = root.optCleanString("published_at"),
+        )
       )
-    }.getOrNull()
+    }.getOrDefault(ParsedReleaseOutcome.InvalidOrEmpty)
+
+  fun parseLatestRelease(jsonBody: String): AppReleaseInfo? =
+    (parseReleaseOutcome(jsonBody) as? ParsedReleaseOutcome.Ready)?.release
 
   private fun JSONObject.optCleanString(key: String): String {
     if (isNull(key)) return ""
@@ -92,7 +192,7 @@ object GitHubReleaseParser {
   }
 
   fun parseVersionSegments(rawTagOrVersion: String): List<Int> {
-    val cleaned = rawTagOrVersion.trim().removePrefix("v").removePrefix("V")
+    val cleaned = cleanTagPrefix(rawTagOrVersion)
     if (cleaned.isEmpty()) return emptyList()
     return cleaned
       .split('.', '-', '_')

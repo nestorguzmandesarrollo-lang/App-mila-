@@ -25,9 +25,12 @@ import com.example.model.ChurchEventItem
 import com.example.model.ComunicadoUi
 import com.example.model.DailyReflection
 import com.example.model.DailyReflectionCatalog
-import com.example.model.DiscipuladoUi
+import com.example.model.DiscipuladoItem
+import com.example.model.DiscipuladoVersiculo
 import com.example.model.FeaturedEventConfig
+import com.example.model.GitHubReleaseParser
 import com.example.model.LocationConfig
+import com.example.model.ManualUpdateStatus
 import com.example.model.OfrendasConfig
 import com.example.model.PastoralChatIdentity
 import com.example.model.PastoralChatMessage
@@ -45,6 +48,7 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import java.io.File
 import java.util.Calendar
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -64,7 +68,7 @@ data class ChurchUiState(
   val contentConfig: ChurchContentConfig = ChurchContentConfig(),
   val isDarkMode: Boolean = false,
   val comunicado: ComunicadoUi = ComunicadoUi(),
-  val discipulado: DiscipuladoUi = DiscipuladoUi(),
+  val discipulados: List<DiscipuladoItem> = emptyList(),
   val isSignedInWithGoogle: Boolean = false,
   val currentUserEmail: String? = null,
   val isCloudSyncActive: Boolean = false,
@@ -72,7 +76,7 @@ data class ChurchUiState(
   val isDiscipuladoCloudSyncActive: Boolean = false,
   val discipuladoSyncError: String? = null,
   val isPublishingComunicado: Boolean = false,
-  val isPublishingDiscipulado: Boolean = false,
+  val isMutatingDiscipulado: Boolean = false,
   val isPinDialogVisible: Boolean = false,
   val pinError: String? = null,
   val isVerifyingAdminAccess: Boolean = false,
@@ -106,17 +110,23 @@ data class ChurchUiState(
   val adminChatsError: String? = null,
   val isSendingPastorReply: Boolean = false,
   val currentVersionLabel: String = BuildConfig.VERSION_NAME,
+  val githubRepoSlug: String = AppUpdateRepository.DEFAULT_REPO_SLUG,
+  val manualUpdateStatus: ManualUpdateStatus = ManualUpdateStatus.Idle,
   val appUpdateDialogState: AppUpdateDialogState = AppUpdateDialogState.Hidden,
+  val isSettingsOpen: Boolean = false,
+  val isMissionVisionOpen: Boolean = false,
   val isPlanSalvacionOpen: Boolean = false,
   val isCasasDePazOpen: Boolean = false,
   val isSemilleroOpen: Boolean = false,
   val isAvisosOpen: Boolean = false,
   val isEstadoAnimoOpen: Boolean = false,
   val isReflexionDelDiaOpen: Boolean = false,
-  val isDiscipuladoSemanalOpen: Boolean = false,
   val activeTriviaCategory: TriviaCategory? = null,
   val activeArticleId: String? = null,
 ) {
+  val latestDiscipulado: DiscipuladoItem?
+    get() = discipulados.firstOrNull()
+
   val todayReflection: DailyReflection
     get() = DailyReflectionCatalog.reflectionForOffset(0)
 
@@ -180,11 +190,6 @@ private sealed interface ComunicadoSyncEvent {
   data class Error(val message: String) : ComunicadoSyncEvent
 }
 
-private sealed interface DiscipuladoSyncEvent {
-  data class Synced(val discipulado: DiscipuladoUi?) : DiscipuladoSyncEvent
-  data class Error(val message: String) : DiscipuladoSyncEvent
-}
-
 private sealed interface ListSyncEvent<out T> {
   data class Synced<T>(val items: List<T>) : ListSyncEvent<T>
   data class Error(val message: String) : ListSyncEvent<Nothing>
@@ -245,6 +250,11 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
       }
     }
     viewModelScope.launch {
+      appUpdateRepository.observeGithubRepoSlug().collect { slug ->
+        _uiState.update { it.copy(githubRepoSlug = slug) }
+      }
+    }
+    viewModelScope.launch {
       val identity = pastoralChatRepository.getOrCreateIdentity()
       _uiState.update { it.copy(chatIdentity = identity) }
       pastoralChatRepository.observeLocalIdentity().collect { updated ->
@@ -280,10 +290,10 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         launch {
-          discipuladoRepository.observeLocalDiscipulado().collect { local ->
+          discipuladoRepository.observeLocalDiscipulados().collect { local ->
             _uiState.update { state ->
-              if (!state.isDiscipuladoCloudSyncActive || !state.discipulado.isFromCloud) {
-                state.copy(discipulado = local)
+              if (!state.isDiscipuladoCloudSyncActive) {
+                state.copy(discipulados = local)
               } else {
                 state
               }
@@ -383,25 +393,29 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
 
                 launch {
                   discipuladoRepository
-                    .observeCloudDiscipulado()
-                    .map<DiscipuladoUi?, DiscipuladoSyncEvent> { cloud ->
-                      DiscipuladoSyncEvent.Synced(cloud)
+                    .observeCloudDiscipulados()
+                    .map<List<DiscipuladoItem>, ListSyncEvent<DiscipuladoItem>> {
+                      ListSyncEvent.Synced(it)
                     }
                     .catch { error ->
-                      emit(DiscipuladoSyncEvent.Error(extractReadableError(error, "No se pudo sincronizar con la nube")))
+                      emit(
+                        ListSyncEvent.Error(
+                          extractReadableError(error, "No se pudo sincronizar con la nube")
+                        )
+                      )
                     }
                     .collect { event ->
                       when (event) {
-                        is DiscipuladoSyncEvent.Synced -> {
+                        is ListSyncEvent.Synced -> {
                           _uiState.update { state ->
                             state.copy(
-                              discipulado = event.discipulado ?: state.discipulado,
+                              discipulados = event.items,
                               isDiscipuladoCloudSyncActive = true,
                               discipuladoSyncError = null,
                             )
                           }
                         }
-                        is DiscipuladoSyncEvent.Error -> {
+                        is ListSyncEvent.Error -> {
                           _uiState.update { state ->
                             state.copy(
                               isDiscipuladoCloudSyncActive = false,
@@ -880,12 +894,20 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
     _uiState.update { it.copy(isReflexionDelDiaOpen = false) }
   }
 
-  fun openDiscipuladoSemanal() {
-    _uiState.update { it.copy(isDiscipuladoSemanalOpen = true) }
+  fun openSettings() {
+    _uiState.update { it.copy(isSettingsOpen = true) }
   }
 
-  fun closeDiscipuladoSemanal() {
-    _uiState.update { it.copy(isDiscipuladoSemanalOpen = false) }
+  fun closeSettings() {
+    _uiState.update { it.copy(isSettingsOpen = false) }
+  }
+
+  fun openMissionVision() {
+    _uiState.update { it.copy(isMissionVisionOpen = true) }
+  }
+
+  fun closeMissionVision() {
+    _uiState.update { it.copy(isMissionVisionOpen = false) }
   }
 
   fun openTriviaCategory(category: TriviaCategory) {
@@ -974,49 +996,95 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
         isAvisosOpen = false,
         isEstadoAnimoOpen = false,
         isReflexionDelDiaOpen = false,
-        isDiscipuladoSemanalOpen = false,
         isEventsScreenOpen = false,
         isPastoralChatOpen = false,
+        isSettingsOpen = false,
+        isMissionVisionOpen = false,
         activeTriviaCategory = null,
         activeArticleId = null,
       )
     }
   }
 
-  fun publishDiscipulado(
+  fun createDiscipulado(
     titulo: String,
+    pasaje: String,
+    fecha: String,
+    fechaMillis: Long,
+    resumen: String,
     contenido: String,
-    autorNombre: String,
-    onSuccess: () -> Unit,
-    onError: (String) -> Unit,
+    preguntas: String,
+    versiculos: List<DiscipuladoVersiculo>,
+    onDone: (Boolean, String) -> Unit,
   ) {
-    if (_uiState.value.isPublishingDiscipulado) return
-    viewModelScope.launch {
-      _uiState.update { it.copy(isPublishingDiscipulado = true) }
-      val result =
-        discipuladoRepository.publishDiscipulado(
-          titulo = titulo,
-          contenido = contenido,
-          autorNombre = autorNombre,
-        )
-      result.fold(
-        onSuccess = { published ->
-          _uiState.update {
-            it.copy(
-              isPublishingDiscipulado = false,
-              discipulado = published,
-              isDiscipuladoCloudSyncActive = true,
-              discipuladoSyncError = null,
-            )
-          }
-          onSuccess()
-        },
-        onFailure = { err ->
-          _uiState.update { it.copy(isPublishingDiscipulado = false) }
-          onError(extractReadableError(err, "No se pudo guardar el discipulado semanal."))
-        },
-      )
-    }
+    if (_uiState.value.isMutatingDiscipulado) return
+    _uiState.update { it.copy(isMutatingDiscipulado = true) }
+    discipuladoRepository.createDiscipulado(
+      titulo = titulo,
+      pasaje = pasaje,
+      fecha = fecha,
+      fechaMillis = fechaMillis,
+      resumen = resumen,
+      contenido = contenido,
+      preguntas = preguntas,
+      versiculos = versiculos,
+      onSuccess = { _, _ ->
+        _uiState.update { it.copy(isMutatingDiscipulado = false) }
+        onDone(true, "Discipulado publicado correctamente.")
+      },
+      onFailure = { err ->
+        _uiState.update { it.copy(isMutatingDiscipulado = false) }
+        onDone(false, extractReadableError(err, "No se pudo guardar el discipulado."))
+      },
+    )
+  }
+
+  fun updateDiscipulado(
+    discipuladoId: String,
+    titulo: String,
+    pasaje: String,
+    fecha: String,
+    fechaMillis: Long,
+    resumen: String,
+    contenido: String,
+    preguntas: String,
+    versiculos: List<DiscipuladoVersiculo>,
+    onDone: (Boolean, String) -> Unit,
+  ) {
+    if (_uiState.value.isMutatingDiscipulado) return
+    _uiState.update { it.copy(isMutatingDiscipulado = true) }
+    discipuladoRepository.updateDiscipulado(
+      discipuladoId = discipuladoId,
+      titulo = titulo,
+      pasaje = pasaje,
+      fecha = fecha,
+      fechaMillis = fechaMillis,
+      resumen = resumen,
+      contenido = contenido,
+      preguntas = preguntas,
+      versiculos = versiculos,
+      onSuccess = { _, _ ->
+        _uiState.update { it.copy(isMutatingDiscipulado = false) }
+        onDone(true, "Discipulado actualizado.")
+      },
+      onFailure = { err ->
+        _uiState.update { it.copy(isMutatingDiscipulado = false) }
+        onDone(false, extractReadableError(err, "No se pudo actualizar el discipulado."))
+      },
+    )
+  }
+
+  fun deleteDiscipulado(
+    discipuladoId: String,
+    onDone: (Boolean, String) -> Unit,
+  ) {
+    discipuladoRepository.deleteDiscipulado(
+      discipuladoId = discipuladoId,
+      onSuccess = { onDone(true, "Discipulado eliminado.") },
+      onFailure = { err ->
+        onDone(false, extractReadableError(err, "No se pudo eliminar el discipulado."))
+      },
+    )
   }
 
   fun publishComunicado(
@@ -1097,6 +1165,7 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
     urlOriginal: String,
     notas: String,
     esEnVivo: Boolean,
+    fechaMillis: Long = System.currentTimeMillis(),
     onDone: (Boolean, String) -> Unit,
   ) {
     if (_uiState.value.isMutatingSermon) return
@@ -1110,6 +1179,7 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
           urlOriginal = urlOriginal,
           notas = notas,
           esEnVivo = esEnVivo,
+          fechaMillis = fechaMillis,
         )
       _uiState.update { it.copy(isMutatingSermon = false) }
       result.fold(
@@ -1199,15 +1269,23 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
   fun saveAdminAccessConfig(
     pinMaestro: String,
     correos: List<String>,
+    youtubeChannelId: String = "",
+    spotifyRssUrl: String = "",
     onDone: (Boolean, String) -> Unit,
   ) {
     viewModelScope.launch {
-      val result = sermonRepository.saveAdminConfig(pinMaestro, correos)
+      val result =
+        sermonRepository.saveAdminConfig(
+          pinMaestro = pinMaestro,
+          correosAutorizados = correos,
+          youtubeChannelId = youtubeChannelId,
+          spotifyRssUrl = spotifyRssUrl,
+        )
       result.fold(
         onSuccess = {
           val refreshed = sermonRepository.fetchAdminConfig()
           _uiState.update { it.copy(adminConfig = refreshed) }
-          onDone(true, "PIN maestro y correos autorizados guardados.")
+          onDone(true, "Configuración de acceso guardada.")
         },
         onFailure = { err ->
           onDone(false, extractReadableError(err, "No se pudo guardar la configuración de acceso."))
@@ -1261,46 +1339,72 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
     onDone: (Boolean, String) -> Unit,
   ) {
     if (_uiState.value.isMutatingEvent) return
-    viewModelScope.launch {
-      _uiState.update { it.copy(isMutatingEvent = true) }
-      val result =
-        eventRepository.createEvent(
-          titulo = titulo,
-          descripcion = descripcion,
-          fechaMillis = fechaMillis,
-          horaTexto = horaTexto,
-          lugar = lugar,
-          imagenBase64 = imagenBase64,
-        )
-      _uiState.update { it.copy(isMutatingEvent = false) }
-      result.fold(
-        onSuccess = { created ->
-          EventNotificationManager.scheduleRemindersForEvent(appContext, created)
-          onDone(true, "Evento publicado y recordatorios programados.")
-        },
-        onFailure = { err ->
-          onDone(false, extractReadableError(err, "No se pudo publicar el evento."))
-        },
-      )
-    }
+    _uiState.update { it.copy(isMutatingEvent = true) }
+    eventRepository.createEvent(
+      titulo = titulo,
+      descripcion = descripcion,
+      fechaMillis = fechaMillis,
+      horaTexto = horaTexto,
+      lugar = lugar,
+      imagenBase64 = imagenBase64,
+      onSuccess = { created, _ ->
+        _uiState.update { it.copy(isMutatingEvent = false) }
+        EventNotificationManager.scheduleRemindersForEvent(appContext, created)
+        onDone(true, "Evento publicado y recordatorios programados.")
+      },
+      onFailure = { err ->
+        _uiState.update { it.copy(isMutatingEvent = false) }
+        onDone(false, extractReadableError(err, "No se pudo publicar el evento."))
+      },
+    )
+  }
+
+  fun updateEvent(
+    eventoId: String,
+    titulo: String,
+    descripcion: String,
+    fechaMillis: Long,
+    horaTexto: String,
+    lugar: String,
+    imagenBase64: String,
+    onDone: (Boolean, String) -> Unit,
+  ) {
+    if (_uiState.value.isMutatingEvent) return
+    _uiState.update { it.copy(isMutatingEvent = true) }
+    eventRepository.updateEvent(
+      eventoId = eventoId,
+      titulo = titulo,
+      descripcion = descripcion,
+      fechaMillis = fechaMillis,
+      horaTexto = horaTexto,
+      lugar = lugar,
+      imagenBase64 = imagenBase64,
+      onSuccess = { updated, _ ->
+        _uiState.update { it.copy(isMutatingEvent = false) }
+        EventNotificationManager.scheduleRemindersForEvent(appContext, updated)
+        onDone(true, "Evento actualizado correctamente.")
+      },
+      onFailure = { err ->
+        _uiState.update { it.copy(isMutatingEvent = false) }
+        onDone(false, extractReadableError(err, "No se pudo actualizar el evento."))
+      },
+    )
   }
 
   fun deleteEvent(
     eventoId: String,
     onDone: (Boolean, String) -> Unit,
   ) {
-    viewModelScope.launch {
-      val result = eventRepository.deleteEvent(eventoId)
-      result.fold(
-        onSuccess = {
-          EventNotificationManager.cancelRemindersForEvent(appContext, eventoId)
-          onDone(true, "Evento eliminado del calendario.")
-        },
-        onFailure = { err ->
-          onDone(false, extractReadableError(err, "No se pudo eliminar el evento."))
-        },
-      )
-    }
+    eventRepository.deleteEvent(
+      eventoId = eventoId,
+      onSuccess = {
+        EventNotificationManager.cancelRemindersForEvent(appContext, eventoId)
+        onDone(true, "Evento eliminado del calendario.")
+      },
+      onFailure = { err ->
+        onDone(false, extractReadableError(err, "No se pudo eliminar el evento."))
+      },
+    )
   }
 
   fun saveCongregantName(name: String) {
@@ -1428,31 +1532,92 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
     }
   }
 
+  fun saveGithubRepo(
+    rawInput: String,
+    onDone: (Boolean, String) -> Unit,
+  ) {
+    viewModelScope.launch {
+      val result = appUpdateRepository.saveGithubRepoSlug(rawInput)
+      result.fold(
+        onSuccess = { normalized ->
+          _uiState.update {
+            it.copy(
+              githubRepoSlug = normalized,
+              manualUpdateStatus = ManualUpdateStatus.Idle,
+            )
+          }
+          onDone(true, normalized)
+        },
+        onFailure = { err ->
+          onDone(false, err.localizedMessage ?: "Formato inválido de repositorio.")
+        },
+      )
+    }
+  }
+
   fun checkForUpdates(ignoreSkipped: Boolean = false) {
     if (_uiState.value.appUpdateDialogState is AppUpdateDialogState.Downloading) return
-    viewModelScope.launch {
+    viewModelScope.launch(Dispatchers.IO) {
       when (val result = appUpdateRepository.checkForUpdate(ignoreSkipped = ignoreSkipped)) {
         is UpdateCheckResult.UpdateAvailable -> {
           pendingDownloadRelease = result.release
           _uiState.update {
             it.copy(
+              manualUpdateStatus =
+                ManualUpdateStatus.UpdateAvailable(
+                  repoSlug = result.repoSlug,
+                  currentVersion = result.currentVersionLabel,
+                  release = result.release,
+                ),
               appUpdateDialogState =
                 AppUpdateDialogState.UpdateAvailable(
                   release = result.release,
                   currentVersionLabel = result.currentVersionLabel,
-                )
+                ),
             )
           }
         }
         is UpdateCheckResult.UpToDate -> {
-          if (ignoreSkipped) {
-            _uiState.update {
-              it.copy(
-                appUpdateDialogState =
+          _uiState.update { state ->
+            state.copy(
+              manualUpdateStatus =
+                ManualUpdateStatus.UpToDate(
+                  repoSlug = result.repoSlug,
+                  currentVersion = result.currentVersionLabel,
+                  latestVersion = result.latestTag,
+                ),
+              appUpdateDialogState =
+                if (ignoreSkipped) {
                   AppUpdateDialogState.Error(
                     release = null,
                     message = "Ya tienes la versión más reciente (${result.currentVersionLabel}).",
                   )
+                } else {
+                  state.appUpdateDialogState
+                },
+            )
+          }
+        }
+        is UpdateCheckResult.RepoNotFound -> {
+          if (ignoreSkipped) {
+            _uiState.update {
+              it.copy(manualUpdateStatus = ManualUpdateStatus.RepoNotFound(result.repoSlug))
+            }
+          }
+        }
+        is UpdateCheckResult.NoReleasesPublished -> {
+          if (ignoreSkipped) {
+            _uiState.update {
+              it.copy(manualUpdateStatus = ManualUpdateStatus.NoReleasesPublished(result.repoSlug))
+            }
+          }
+        }
+        is UpdateCheckResult.NoApkAsset -> {
+          if (ignoreSkipped) {
+            _uiState.update {
+              it.copy(
+                manualUpdateStatus =
+                  ManualUpdateStatus.NoApkAsset(result.repoSlug, result.tagName)
               )
             }
           }
@@ -1461,16 +1626,117 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
           if (ignoreSkipped) {
             _uiState.update {
               it.copy(
+                manualUpdateStatus = ManualUpdateStatus.Error(result.message),
                 appUpdateDialogState =
                   AppUpdateDialogState.Error(
                     release = null,
                     message = result.message,
-                  )
+                  ),
               )
             }
           }
         }
       }
+    }
+  }
+
+  fun checkForUpdatesFromSettings(rawInput: String) {
+    if (_uiState.value.appUpdateDialogState is AppUpdateDialogState.Downloading) return
+    val normalized = GitHubReleaseParser.normalizeRepoSlug(rawInput)
+    if (normalized == null) {
+      _uiState.update {
+        it.copy(
+          manualUpdateStatus =
+            ManualUpdateStatus.Error(
+              "Formato inválido. Usa usuario/repositorio o pega la URL de GitHub."
+            )
+        )
+      }
+      return
+    }
+
+    _uiState.update {
+      it.copy(
+        githubRepoSlug = normalized,
+        manualUpdateStatus = ManualUpdateStatus.Checking(normalized),
+      )
+    }
+
+    viewModelScope.launch(Dispatchers.IO) {
+      appUpdateRepository.saveGithubRepoSlug(normalized)
+      when (
+        val result =
+          appUpdateRepository.checkForUpdate(
+            ignoreSkipped = true,
+            repoInputOverride = normalized,
+          )
+      ) {
+        is UpdateCheckResult.UpdateAvailable -> {
+          pendingDownloadRelease = result.release
+          _uiState.update {
+            it.copy(
+              manualUpdateStatus =
+                ManualUpdateStatus.UpdateAvailable(
+                  repoSlug = result.repoSlug,
+                  currentVersion = result.currentVersionLabel,
+                  release = result.release,
+                ),
+              appUpdateDialogState =
+                AppUpdateDialogState.UpdateAvailable(
+                  release = result.release,
+                  currentVersionLabel = result.currentVersionLabel,
+                ),
+            )
+          }
+        }
+        is UpdateCheckResult.UpToDate -> {
+          _uiState.update {
+            it.copy(
+              manualUpdateStatus =
+                ManualUpdateStatus.UpToDate(
+                  repoSlug = result.repoSlug,
+                  currentVersion = result.currentVersionLabel,
+                  latestVersion = result.latestTag,
+                )
+            )
+          }
+        }
+        is UpdateCheckResult.RepoNotFound -> {
+          _uiState.update {
+            it.copy(manualUpdateStatus = ManualUpdateStatus.RepoNotFound(result.repoSlug))
+          }
+        }
+        is UpdateCheckResult.NoReleasesPublished -> {
+          _uiState.update {
+            it.copy(manualUpdateStatus = ManualUpdateStatus.NoReleasesPublished(result.repoSlug))
+          }
+        }
+        is UpdateCheckResult.NoApkAsset -> {
+          _uiState.update {
+            it.copy(
+              manualUpdateStatus = ManualUpdateStatus.NoApkAsset(result.repoSlug, result.tagName)
+            )
+          }
+        }
+        is UpdateCheckResult.Error -> {
+          _uiState.update {
+            it.copy(manualUpdateStatus = ManualUpdateStatus.Error(result.message))
+          }
+        }
+      }
+    }
+  }
+
+  fun openUpdateDialogForRelease(release: AppReleaseInfo) {
+    pendingDownloadRelease = release
+    _uiState.update {
+      it.copy(
+        appUpdateDialogState =
+          AppUpdateDialogState.UpdateAvailable(
+            release = release,
+            currentVersionLabel = it.currentVersionLabel,
+          )
+      )
     }
   }
 

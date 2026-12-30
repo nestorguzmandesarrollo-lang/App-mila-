@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Spa
 import androidx.compose.material.icons.filled.VolunteerActivism
 import androidx.compose.material.icons.filled.WbSunny
@@ -71,7 +72,7 @@ import com.example.model.ArticleCatalog
 import com.example.model.ChurchArticle
 import com.example.model.ComunicadoUi
 import com.example.model.DailyReflection
-import com.example.model.DiscipuladoUi
+import com.example.model.DiscipuladoItem
 import com.example.model.LocationConfig
 import com.example.model.TriviaCategory
 import com.example.ui.FeaturedEventDisplay
@@ -85,19 +86,20 @@ fun HomeScreen(
   featuredEvent: FeaturedEventDisplay,
   locationConfig: LocationConfig,
   comunicado: ComunicadoUi,
-  discipulado: DiscipuladoUi,
+  latestDiscipulado: DiscipuladoItem? = null,
   todayReflection: DailyReflection,
   isCloudSyncActive: Boolean,
   isDarkMode: Boolean = false,
   onToggleDarkMode: () -> Unit = {},
+  onOpenSettings: () -> Unit = {},
   onNavigate: (AppDestination) -> Unit,
   onOpenPlanSalvacion: () -> Unit,
+  onOpenMissionVision: () -> Unit = {},
   onOpenCasasDePaz: () -> Unit,
   onOpenSemillero: () -> Unit,
   onOpenAvisos: () -> Unit,
   onOpenEstadoAnimo: () -> Unit,
   onOpenReflexionDelDia: () -> Unit,
-  onOpenDiscipuladoSemanal: () -> Unit,
   onOpenTriviaCategory: (TriviaCategory) -> Unit = {},
   onOpenArticle: (ChurchArticle) -> Unit = {},
   onRequestAdminAccess: () -> Unit,
@@ -177,23 +179,46 @@ fun HomeScreen(
           }
         }
 
-        Surface(
-          shape = CircleShape,
-          color = MaterialTheme.colorScheme.surface,
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-          shadowElevation = 2.dp,
+        Row(
           modifier = Modifier.align(Alignment.TopEnd),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalAlignment = Alignment.CenterVertically,
         ) {
-          IconButton(
-            onClick = onToggleDarkMode,
-            modifier = Modifier.size(48.dp).testTag("home_dark_mode_toggle"),
+          Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            shadowElevation = 2.dp,
           ) {
-            Icon(
-              imageVector = if (isDarkMode) Icons.Filled.LightMode else Icons.Filled.DarkMode,
-              contentDescription =
-                if (isDarkMode) "Cambiar a modo claro" else "Cambiar a modo oscuro",
-              tint = MaterialTheme.colorScheme.primary,
-            )
+            IconButton(
+              onClick = onToggleDarkMode,
+              modifier = Modifier.size(48.dp).testTag("home_dark_mode_toggle"),
+            ) {
+              Icon(
+                imageVector = if (isDarkMode) Icons.Filled.LightMode else Icons.Filled.DarkMode,
+                contentDescription =
+                  if (isDarkMode) "Cambiar a modo claro" else "Cambiar a modo oscuro",
+                tint = MaterialTheme.colorScheme.primary,
+              )
+            }
+          }
+
+          Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            shadowElevation = 2.dp,
+          ) {
+            IconButton(
+              onClick = onOpenSettings,
+              modifier = Modifier.size(48.dp).testTag("home_settings_button"),
+            ) {
+              Icon(
+                imageVector = Icons.Filled.Settings,
+                contentDescription = "Ajustes",
+                tint = MaterialTheme.colorScheme.primary,
+              )
+            }
           }
         }
       }
@@ -317,15 +342,15 @@ fun HomeScreen(
           subtitle = "Nuestro propósito, fe y pilares",
           icon = Icons.Filled.Favorite,
           testTag = "home_card_mision",
-          onClick = { onNavigate(AppDestination.MISION) },
+          onClick = onOpenMissionVision,
         )
 
         HomeNavigationCard(
           title = "Discipulado Semanal",
-          subtitle = discipulado.titulo,
+          subtitle = latestDiscipulado?.titulo ?: "Estudios semanales y versículos clave",
           icon = Icons.Filled.Groups,
           testTag = "home_card_discipulado_semanal",
-          onClick = onOpenDiscipuladoSemanal,
+          onClick = { onNavigate(AppDestination.DISCIPULADO) },
         )
 
         HomeNavigationCard(

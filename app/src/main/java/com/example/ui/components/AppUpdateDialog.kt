@@ -229,7 +229,7 @@ fun AppUpdateDialog(
               modifier = Modifier.size(18.dp),
             )
             Spacer(modifier = Modifier.width(6.dp))
-            Text("Actualizar Ahora", fontWeight = FontWeight.Bold)
+            Text("Actualizar ahora", fontWeight = FontWeight.Bold)
           }
         }
 

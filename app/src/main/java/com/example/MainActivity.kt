@@ -76,10 +76,11 @@ import com.example.ui.admin.PredicasAdminScreen
 import com.example.ui.components.AppUpdateDialog
 import com.example.ui.components.ChurchEmblemImage
 import com.example.ui.components.SplashScreenOverlay
+import com.example.ui.screens.AjustesScreen
 import com.example.ui.screens.ArticuloLecturaScreen
 import com.example.ui.screens.AvisosComunicadosScreen
 import com.example.ui.screens.CasasDePazScreen
-import com.example.ui.screens.DiscipuladoSemanalScreen
+import com.example.ui.screens.DiscipuladoScreen
 import com.example.ui.screens.EstadoAnimoScreen
 import com.example.ui.screens.EventsScreen
 import com.example.ui.screens.HomeScreen
@@ -228,11 +229,9 @@ fun CasaDePazApp(
       AdminPanelScreen(
         initialConfig = uiState.contentConfig,
         initialComunicado = uiState.comunicado,
-        initialDiscipulado = uiState.discipulado,
         isSignedInWithGoogle = uiState.isSignedInWithGoogle,
         currentUserEmail = uiState.currentUserEmail,
         isPublishingComunicado = uiState.isPublishingComunicado,
-        isPublishingDiscipulado = uiState.isPublishingDiscipulado,
         onGoogleAuthChanged = viewModel::refreshAuthState,
         onPublishComunicado = { titulo, contenido, autorNombre ->
           viewModel.publishComunicado(
@@ -243,24 +242,6 @@ fun CasaDePazApp(
               viewModel.closeAdminPanel()
               coroutineScope.launch {
                 snackbarHostState.showSnackbar("Comunicado publicado en tiempo real para toda la iglesia")
-              }
-            },
-            onError = { errorMsg ->
-              coroutineScope.launch {
-                snackbarHostState.showSnackbar(errorMsg)
-              }
-            },
-          )
-        },
-        onPublishDiscipulado = { titulo, contenido, autorNombre ->
-          viewModel.publishDiscipulado(
-            titulo = titulo,
-            contenido = contenido,
-            autorNombre = autorNombre,
-            onSuccess = {
-              viewModel.closeAdminPanel()
-              coroutineScope.launch {
-                snackbarHostState.showSnackbar("Discipulado semanal publicado en tiempo real para todos")
               }
             },
             onError = { errorMsg ->
@@ -298,6 +279,7 @@ fun CasaDePazApp(
       PredicasAdminScreen(
         sermons = uiState.sermons,
         events = uiState.events,
+        discipulados = uiState.discipulados,
         prayerRequests = uiState.prayerRequests,
         prayerRequestsError = uiState.prayerRequestsError,
         adminChatThreads = uiState.adminChatThreads,
@@ -305,6 +287,7 @@ fun CasaDePazApp(
         adminChatMessages = uiState.adminChatMessages,
         adminChatsError = uiState.adminChatsError,
         isSendingChatReply = uiState.isSendingPastorReply,
+        isSermonsSyncActive = uiState.isSermonsSyncActive,
         ofrendasConfig = uiState.ofrendasConfig,
         adminSession = uiState.adminSession,
         adminConfig = uiState.adminConfig,
@@ -312,12 +295,17 @@ fun CasaDePazApp(
         currentUserEmail = uiState.currentUserEmail,
         isMutating = uiState.isMutatingSermon,
         isMutatingEvent = uiState.isMutatingEvent,
+        isMutatingDiscipulado = uiState.isMutatingDiscipulado,
         onGoogleAuthChanged = viewModel::refreshAuthState,
         onCreatePredica = viewModel::createPredica,
         onToggleLive = viewModel::toggleSermonLive,
         onUpdatePredica = viewModel::updatePredica,
         onDeletePredica = viewModel::deletePredica,
+        onCreateDiscipulado = viewModel::createDiscipulado,
+        onUpdateDiscipulado = viewModel::updateDiscipulado,
+        onDeleteDiscipulado = viewModel::deleteDiscipulado,
         onCreateEvent = viewModel::createEvent,
+        onUpdateEvent = viewModel::updateEvent,
         onDeleteEvent = viewModel::deleteEvent,
         onDeletePrayerRequest = viewModel::deletePrayerRequest,
         onSelectAdminChatThread = viewModel::selectAdminChatThread,
@@ -389,17 +377,29 @@ fun CasaDePazApp(
       )
     }
 
-    uiState.isDiscipuladoSemanalOpen -> {
-      DiscipuladoSemanalScreen(
-        discipulado = uiState.discipulado,
-        isSignedInWithGoogle = uiState.isSignedInWithGoogle,
-        currentUserEmail = uiState.currentUserEmail,
-        isCloudSyncActive = uiState.isDiscipuladoCloudSyncActive,
-        cloudSyncError = uiState.discipuladoSyncError,
-        isPublishing = uiState.isPublishingDiscipulado,
-        onGoogleAuthSuccess = viewModel::refreshAuthState,
-        onPublishDiscipulado = viewModel::publishDiscipulado,
-        onBack = viewModel::closeDiscipuladoSemanal,
+    uiState.isSettingsOpen -> {
+      AjustesScreen(
+        savedRepoSlug = uiState.githubRepoSlug,
+        currentVersionLabel = uiState.currentVersionLabel,
+        manualUpdateStatus = uiState.manualUpdateStatus,
+        isDarkMode = uiState.isDarkMode,
+        onToggleDarkMode = viewModel::toggleDarkMode,
+        onSaveRepository = { rawInput, onDone ->
+          viewModel.saveGithubRepo(rawInput = rawInput, onDone = onDone)
+        },
+        onCheckUpdatesNow = viewModel::checkForUpdatesFromSettings,
+        onOpenUpdateDialogForRelease = viewModel::openUpdateDialogForRelease,
+        onBack = viewModel::closeSettings,
+      )
+    }
+
+    uiState.isMissionVisionOpen -> {
+      MissionVisionScreen(
+        onOpenPlanSalvacion = {
+          viewModel.closeMissionVision()
+          viewModel.openPlanSalvacion()
+        },
+        onBack = viewModel::closeMissionVision,
       )
     }
 
@@ -506,14 +506,15 @@ fun CasaDePazApp(
                   uiState = uiState,
                   bibleViewModel = bibleViewModel,
                   onToggleDarkMode = viewModel::toggleDarkMode,
+                  onOpenSettings = viewModel::openSettings,
                   onNavigate = navigateTo,
                   onOpenPlanSalvacion = viewModel::openPlanSalvacion,
+                  onOpenMissionVision = viewModel::openMissionVision,
                   onOpenCasasDePaz = viewModel::openCasasDePaz,
                   onOpenSemillero = viewModel::openSemillero,
                   onOpenAvisos = viewModel::openAvisos,
                   onOpenEstadoAnimo = viewModel::openEstadoAnimo,
                   onOpenReflexionDelDia = viewModel::openReflexionDelDia,
-                  onOpenDiscipuladoSemanal = viewModel::openDiscipuladoSemanal,
                   onOpenTriviaCategory = viewModel::openTriviaCategory,
                   onCloseTriviaCategory = viewModel::closeTriviaCategory,
                   onOpenArticle = viewModel::openArticle,
@@ -592,14 +593,15 @@ fun CasaDePazApp(
                 uiState = uiState,
                 bibleViewModel = bibleViewModel,
                 onToggleDarkMode = viewModel::toggleDarkMode,
+                onOpenSettings = viewModel::openSettings,
                 onNavigate = navigateTo,
                 onOpenPlanSalvacion = viewModel::openPlanSalvacion,
+                onOpenMissionVision = viewModel::openMissionVision,
                 onOpenCasasDePaz = viewModel::openCasasDePaz,
                 onOpenSemillero = viewModel::openSemillero,
                 onOpenAvisos = viewModel::openAvisos,
                 onOpenEstadoAnimo = viewModel::openEstadoAnimo,
                 onOpenReflexionDelDia = viewModel::openReflexionDelDia,
-                onOpenDiscipuladoSemanal = viewModel::openDiscipuladoSemanal,
                 onOpenTriviaCategory = viewModel::openTriviaCategory,
                 onCloseTriviaCategory = viewModel::closeTriviaCategory,
                 onOpenArticle = viewModel::openArticle,
@@ -663,14 +665,15 @@ private fun CasaDePazScreenSwitch(
   uiState: ChurchUiState,
   bibleViewModel: BibleViewModel,
   onToggleDarkMode: () -> Unit,
+  onOpenSettings: () -> Unit,
   onNavigate: (AppDestination) -> Unit,
   onOpenPlanSalvacion: () -> Unit,
+  onOpenMissionVision: () -> Unit,
   onOpenCasasDePaz: () -> Unit,
   onOpenSemillero: () -> Unit,
   onOpenAvisos: () -> Unit,
   onOpenEstadoAnimo: () -> Unit,
   onOpenReflexionDelDia: () -> Unit,
-  onOpenDiscipuladoSemanal: () -> Unit,
   onOpenTriviaCategory: (TriviaCategory) -> Unit,
   onCloseTriviaCategory: () -> Unit,
   onOpenArticle: (String) -> Unit,
@@ -723,28 +726,33 @@ private fun CasaDePazScreenSwitch(
               featuredEvent = uiState.activeFeaturedDisplay,
               locationConfig = uiState.contentConfig.location,
               comunicado = uiState.comunicado,
-              discipulado = uiState.discipulado,
+              latestDiscipulado = uiState.latestDiscipulado,
               todayReflection = uiState.todayReflection,
               isCloudSyncActive = uiState.isCloudSyncActive,
               isDarkMode = uiState.isDarkMode,
               onToggleDarkMode = onToggleDarkMode,
+              onOpenSettings = onOpenSettings,
               onNavigate = onNavigate,
               onOpenPlanSalvacion = onOpenPlanSalvacion,
+              onOpenMissionVision = onOpenMissionVision,
               onOpenCasasDePaz = onOpenCasasDePaz,
               onOpenSemillero = onOpenSemillero,
               onOpenAvisos = onOpenAvisos,
               onOpenEstadoAnimo = onOpenEstadoAnimo,
               onOpenReflexionDelDia = onOpenReflexionDelDia,
-              onOpenDiscipuladoSemanal = onOpenDiscipuladoSemanal,
               onOpenTriviaCategory = onOpenTriviaCategory,
               onOpenArticle = { article -> onOpenArticle(article.id) },
               onRequestAdminAccess = onRequestAdminAccess,
             )
         }
       }
-      AppDestination.MISION ->
-        MissionVisionScreen(
-          onOpenPlanSalvacion = onOpenPlanSalvacion,
+      AppDestination.DISCIPULADO ->
+        DiscipuladoScreen(
+          discipulados = uiState.discipulados,
+          isCloudSyncActive = uiState.isDiscipuladoCloudSyncActive,
+          discipuladosSyncError = uiState.discipuladoSyncError,
+          isSignedInWithGoogle = uiState.isSignedInWithGoogle,
+          onGoogleAuthSuccess = onGoogleAuthSuccess,
         )
       AppDestination.SERVICIOS ->
         ServicesScreen(

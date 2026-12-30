@@ -223,7 +223,29 @@ class ExampleUnitTest {
   }
 
   @Test
-  fun githubReleaseParser_comparesTagVersionsAccurately() {
+  fun githubReleaseParser_comparesTagVersionsNormalizesReposAndDetectsMissingApk() {
+    assertEquals("1.0.5", com.example.model.GitHubReleaseParser.cleanTagPrefix("v1.0.5"))
+    assertEquals("2.1.0", com.example.model.GitHubReleaseParser.cleanTagPrefix("V2.1.0"))
+
+    assertEquals(
+      "nestorguzmandesarrollo-lang/App-mila-",
+      com.example.model.GitHubReleaseParser.normalizeRepoSlug("nestorguzmandesarrollo-lang/App-mila-"),
+    )
+    assertEquals(
+      "usuario/mi-repo",
+      com.example.model.GitHubReleaseParser.normalizeRepoSlug("https://github.com/usuario/mi-repo"),
+    )
+    assertEquals(
+      "usuario/mi-repo",
+      com.example.model.GitHubReleaseParser.normalizeRepoSlug("https://www.github.com/usuario/mi-repo.git/"),
+    )
+    assertEquals(
+      "usuario/mi-repo",
+      com.example.model.GitHubReleaseParser.normalizeRepoSlug("https://github.com/usuario/mi-repo/releases/latest"),
+    )
+    assertNull(com.example.model.GitHubReleaseParser.normalizeRepoSlug("solo-usuario"))
+    assertNull(com.example.model.GitHubReleaseParser.normalizeRepoSlug("   "))
+
     assertTrue(com.example.model.GitHubReleaseParser.isRemoteVersionNewer("v1.0.15", "1.0"))
     assertTrue(com.example.model.GitHubReleaseParser.isRemoteVersionNewer("v1.0.15", "v1.0.2"))
     assertTrue(com.example.model.GitHubReleaseParser.isRemoteVersionNewer("v2.0.0", "v1.9.99"))

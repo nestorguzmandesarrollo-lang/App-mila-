@@ -26,7 +26,7 @@ class ExampleRobolectricTest {
   fun `read string from context`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val appName = context.getString(R.string.app_name)
-    assertEquals("Mila Toluca", appName)
+    assertEquals("Lazos de amor", appName)
   }
 
   @Test
@@ -152,19 +152,30 @@ class ExampleRobolectricTest {
       assertEquals("", nullBodyRelease?.releaseNotes)
       assertEquals("v1.0.16", nullBodyRelease?.releaseName)
 
+      val noApkJson =
+        """{"tag_name":"v1.2.0","assets":[{"name":"notes.txt","browser_download_url":"https://example.com/notes.txt"}]}"""
+      val missingApkOutcome = com.example.model.GitHubReleaseParser.parseReleaseOutcome(noApkJson)
+      assertTrue(missingApkOutcome is com.example.model.ParsedReleaseOutcome.MissingApkAsset)
+
       val context = ApplicationProvider.getApplicationContext<Context>()
       val repo = com.example.data.AppUpdateRepository(context)
 
-      assertEquals("mila_update.apk", repo.targetApkFile.name)
+      assertEquals("app-update.apk", repo.targetApkFile.name)
+      assertEquals("updates", repo.targetApkFile.parentFile?.name)
       repo.markVersionAsInstalled("v1.0.21")
       assertEquals("v1.0.21", repo.getCurrentVersionLabel())
+
+      val saveResult = repo.saveGithubRepoSlug("https://github.com/IglesiaMila/AppToluca.git")
+      assertEquals("IglesiaMila/AppToluca", saveResult.getOrNull())
+      assertEquals("IglesiaMila/AppToluca", repo.observeGithubRepoSlug().first())
+      assertTrue(repo.saveGithubRepoSlug("invalido").isFailure)
 
       val dummyApk = repo.targetApkFile
       dummyApk.writeText("apk-bytes")
       val intent = repo.createInstallApkIntent(dummyApk)
       assertEquals(android.content.Intent.ACTION_VIEW, intent.action)
       assertEquals("application/vnd.android.package-archive", intent.type)
-      assertTrue(intent.data.toString().contains(".fileprovider/updates/mila_update.apk"))
+      assertTrue(intent.data.toString().contains(".fileprovider/updates/app-update.apk"))
       assertTrue(
         (intent.flags and android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0
       )
@@ -192,14 +203,14 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `location maps uri builder targets Mila Toluca geo uri navigation and whatsapp share`() {
+  fun `location maps uri builder targets Lazos de amor geo uri navigation and whatsapp share`() {
     val defaultViewUri =
       com.example.ui.screens.buildChurchGoogleMapsUri(
-        mapsLinkOrQuery = "Iglesia Cristiana Lazos de Amor | Mila Toluca",
+        mapsLinkOrQuery = "Iglesia Cristiana Lazos de amor",
         isNavigation = false,
       )
     assertEquals(
-      "geo:0,0?q=Iglesia+Cristiana+Lazos+de+Amor+%7C+Mila+Toluca",
+      "geo:0,0?q=Iglesia+Cristiana+Lazos+de+amor",
       defaultViewUri.toString(),
     )
 
@@ -209,7 +220,7 @@ class ExampleRobolectricTest {
         isNavigation = true,
       )
     assertEquals(
-      "google.navigation:q=Iglesia+Cristiana+Lazos+de+Amor+%7C+Mila+Toluca",
+      "google.navigation:q=Iglesia+Cristiana+Lazos+de+amor",
       defaultNavUri.toString(),
     )
 
@@ -219,7 +230,7 @@ class ExampleRobolectricTest {
         isNavigation = false,
       )
     assertEquals(
-      "https://www.google.com/maps/search/?api=1&query=Iglesia+Cristiana+Lazos+de+Amor+%7C+Mila+Toluca",
+      "https://www.google.com/maps/search/?api=1&query=Iglesia+Cristiana+Lazos+de+amor",
       webSearchUrl,
     )
 
@@ -235,14 +246,14 @@ class ExampleRobolectricTest {
         addressText = com.example.ui.screens.OFFICIAL_CHURCH_ADDRESS,
         mapsLinkOrQuery = "",
       )
-    assertTrue(shareText.contains("Iglesia Cristiana Lazos de Amor | Mila Toluca"))
+    assertTrue(shareText.contains("Iglesia Cristiana Lazos de amor"))
     assertTrue(shareText.contains("Calle Independencia Nte. 70"))
     assertTrue(shareText.contains("A 180m de Vía José López Portillo"))
     assertTrue(shareText.contains("https://www.google.com/maps/search/"))
   }
 
   @Test
-  fun `event image codec resizes to max 400px jpeg base64 under 120kb and decodes cleanly`() {
+  fun `event image codec resizes to max 350px jpeg base64 under 120kb and decodes cleanly`() {
     val largeBitmap = android.graphics.Bitmap.createBitmap(1200, 900, android.graphics.Bitmap.Config.ARGB_8888)
     val base64 = com.example.model.EventImageCodec.compressBitmapToBase64(largeBitmap)
     assertTrue(base64.isNotBlank())
@@ -252,8 +263,8 @@ class ExampleRobolectricTest {
 
     val decoded = com.example.model.EventImageCodec.decodeBase64ToBitmap(base64)
     assertTrue(decoded != null)
-    assertEquals(400, decoded!!.width)
-    assertEquals(300, decoded.height)
+    assertEquals(com.example.model.EventImageCodec.MAX_DIMENSION_PX, decoded!!.width)
+    assertTrue(decoded.height in 260..265)
     largeBitmap.recycle()
   }
 
@@ -304,20 +315,17 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `bible repository defaults to NTV and persists selected Latin American translation`() {
+  fun `bible repository defaults to RVR and persists selected Spanish translation`() {
     runBlocking {
       val context = ApplicationProvider.getApplicationContext<Context>()
       val repo = com.example.bible.BibleRepository(context)
-      assertEquals(com.example.bible.BibleTranslation.NTV, com.example.bible.BibleTranslation.DEFAULT)
+      assertEquals(com.example.bible.BibleTranslation.RVR, com.example.bible.BibleTranslation.DEFAULT)
 
-      repo.saveSelectedTranslation(com.example.bible.BibleTranslation.NVI)
-      assertEquals(com.example.bible.BibleTranslation.NVI, repo.getSavedTranslation())
+      repo.saveSelectedTranslation(com.example.bible.BibleTranslation.BLP)
+      assertEquals(com.example.bible.BibleTranslation.BLP, repo.getSavedTranslation())
 
-      repo.saveSelectedTranslation(com.example.bible.BibleTranslation.DHH)
-      assertEquals(com.example.bible.BibleTranslation.DHH, repo.getSavedTranslation())
-
-      repo.saveSelectedTranslation(com.example.bible.BibleTranslation.NTV)
-      assertEquals(com.example.bible.BibleTranslation.NTV, repo.getSavedTranslation())
+      repo.saveSelectedTranslation(com.example.bible.BibleTranslation.RVR)
+      assertEquals(com.example.bible.BibleTranslation.RVR, repo.getSavedTranslation())
     }
   }
 

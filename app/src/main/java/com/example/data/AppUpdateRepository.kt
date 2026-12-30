@@ -16,8 +16,11 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.example.BuildConfig
 import com.example.model.AppReleaseInfo
 import com.example.model.GitHubReleaseParser
+import com.example.model.ParsedReleaseOutcome
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
+import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -37,11 +40,22 @@ sealed interface UpdateCheckResult {
   data class UpdateAvailable(
     val release: AppReleaseInfo,
     val currentVersionLabel: String,
+    val repoSlug: String,
   ) : UpdateCheckResult
 
   data class UpToDate(
     val currentVersionLabel: String,
     val latestTag: String,
+    val repoSlug: String,
+  ) : UpdateCheckResult
+
+  data class RepoNotFound(val repoSlug: String) : UpdateCheckResult
+
+  data class NoReleasesPublished(val repoSlug: String) : UpdateCheckResult
+
+  data class NoApkAsset(
+    val repoSlug: String,
+    val tagName: String,
   ) : UpdateCheckResult
 
   data class Error(val message: String) : UpdateCheckResult
@@ -56,6 +70,7 @@ class AppUpdateRepository(
   private val keySkippedTag = stringPreferencesKey("skipped_release_tag")
   private val keyPendingTag = stringPreferencesKey("pending_install_tag")
   private val keyPendingBaselineTime = longPreferencesKey("pending_baseline_update_time")
+  private val keyGithubRepoSlug = stringPreferencesKey("github_repo_slug")
 
   private val httpClient: OkHttpClient by lazy {
     OkHttpClient.Builder()
@@ -66,12 +81,47 @@ class AppUpdateRepository(
       .build()
   }
 
+  val updatesCacheDir: File
+    get() = File(appContext.cacheDir, UPDATES_SUBDIR).apply { if (!exists()) mkdirs() }
+
   val targetApkFile: File
-    get() = File(appContext.cacheDir, APK_FILE_NAME)
+    get() = File(updatesCacheDir, APK_FILE_NAME)
+
+  fun observeGithubRepoSlug(): Flow<String> =
+    appContext.updateDataStore.data.map { prefs ->
+      prefs[keyGithubRepoSlug]?.let(GitHubReleaseParser::normalizeRepoSlug) ?: DEFAULT_REPO_SLUG
+    }
+
+  suspend fun getSavedGithubRepoSlug(): String {
+    val stored = appContext.updateDataStore.data.first()[keyGithubRepoSlug]
+    return stored?.let(GitHubReleaseParser::normalizeRepoSlug) ?: DEFAULT_REPO_SLUG
+  }
+
+  suspend fun saveGithubRepoSlug(rawInput: String): Result<String> {
+    val normalized =
+      GitHubReleaseParser.normalizeRepoSlug(rawInput)
+        ?: return Result.failure(
+          IllegalArgumentException(
+            "Formato inválido. Usa usuario/repositorio o pega la URL de GitHub."
+          )
+        )
+
+    appContext.updateDataStore.edit { prefs ->
+      val previous = prefs[keyGithubRepoSlug]
+      prefs[keyGithubRepoSlug] = normalized
+      if (!previous.equals(normalized, ignoreCase = true)) {
+        prefs.remove(keySkippedTag)
+        prefs.remove(keyPendingTag)
+        prefs.remove(keyPendingBaselineTime)
+        prefs.remove(keyInstalledTag)
+      }
+    }
+    return Result.success(normalized)
+  }
 
   fun observeCurrentVersionLabel(): Flow<String> =
     appContext.updateDataStore.data.map { prefs ->
-      prefs[keyInstalledTag]?.takeIf { it.isNotBlank() } ?: BuildConfig.VERSION_NAME
+      resolveEffectiveInstalledVersion(prefs[keyInstalledTag])
     }
 
   suspend fun reconcilePendingInstallIfUpdated() {
@@ -98,7 +148,7 @@ class AppUpdateRepository(
   suspend fun getCurrentVersionLabel(): String {
     reconcilePendingInstallIfUpdated()
     val prefs = appContext.updateDataStore.data.first()
-    return prefs[keyInstalledTag]?.takeIf { it.isNotBlank() } ?: BuildConfig.VERSION_NAME
+    return resolveEffectiveInstalledVersion(prefs[keyInstalledTag])
   }
 
   suspend fun markVersionAsInstalled(tagName: String) {
@@ -124,41 +174,67 @@ class AppUpdateRepository(
     }
   }
 
-  suspend fun checkForUpdate(ignoreSkipped: Boolean): UpdateCheckResult =
+  suspend fun checkForUpdate(
+    ignoreSkipped: Boolean,
+    repoInputOverride: String? = null,
+  ): UpdateCheckResult =
     withContext(Dispatchers.IO) {
       try {
         reconcilePendingInstallIfUpdated()
         val prefs = appContext.updateDataStore.data.first()
-        val currentVersion =
-          prefs[keyInstalledTag]?.takeIf { it.isNotBlank() } ?: BuildConfig.VERSION_NAME
+        val currentVersion = resolveEffectiveInstalledVersion(prefs[keyInstalledTag])
         val skippedTag = prefs[keySkippedTag].orEmpty()
 
-        val release =
-          fetchLatestReleaseFromApi()
-            ?: return@withContext UpdateCheckResult.Error(
-              "No hay lanzamientos con APK publicados en GitHub Releases."
-            )
+        val repoSlug =
+          if (repoInputOverride != null) {
+            GitHubReleaseParser.normalizeRepoSlug(repoInputOverride)
+              ?: return@withContext UpdateCheckResult.Error(
+                "Formato inválido. Usa usuario/repositorio o pega la URL de GitHub."
+              )
+          } else {
+            prefs[keyGithubRepoSlug]?.let(GitHubReleaseParser::normalizeRepoSlug)
+              ?: DEFAULT_REPO_SLUG
+          }
 
-        if (!ignoreSkipped && skippedTag.equals(release.tagName, ignoreCase = true)) {
-          return@withContext UpdateCheckResult.UpToDate(
-            currentVersionLabel = currentVersion,
-            latestTag = release.tagName,
-          )
-        }
+        when (val apiFetch = fetchLatestReleaseFromApi(repoSlug)) {
+          is ApiFetchOutcome.FoundRelease -> {
+            val release = apiFetch.release
+            if (!ignoreSkipped && skippedTag.equals(release.tagName, ignoreCase = true)) {
+              return@withContext UpdateCheckResult.UpToDate(
+                currentVersionLabel = currentVersion,
+                latestTag = release.tagName,
+                repoSlug = repoSlug,
+              )
+            }
 
-        if (GitHubReleaseParser.isRemoteVersionNewer(release.tagName, currentVersion)) {
-          UpdateCheckResult.UpdateAvailable(
-            release = release,
-            currentVersionLabel = currentVersion,
-          )
-        } else {
-          UpdateCheckResult.UpToDate(
-            currentVersionLabel = currentVersion,
-            latestTag = release.tagName,
-          )
+            if (GitHubReleaseParser.isRemoteVersionNewer(release.tagName, currentVersion)) {
+              UpdateCheckResult.UpdateAvailable(
+                release = release,
+                currentVersionLabel = currentVersion,
+                repoSlug = repoSlug,
+              )
+            } else {
+              UpdateCheckResult.UpToDate(
+                currentVersionLabel = currentVersion,
+                latestTag = release.tagName,
+                repoSlug = repoSlug,
+              )
+            }
+          }
+
+          is ApiFetchOutcome.RepoNotFound -> UpdateCheckResult.RepoNotFound(repoSlug)
+          is ApiFetchOutcome.NoReleases -> UpdateCheckResult.NoReleasesPublished(repoSlug)
+          is ApiFetchOutcome.MissingApk -> UpdateCheckResult.NoApkAsset(repoSlug, apiFetch.tagName)
+          is ApiFetchOutcome.HttpError -> UpdateCheckResult.Error(apiFetch.message)
         }
       } catch (e: CancellationException) {
         throw e
+      } catch (_: UnknownHostException) {
+        UpdateCheckResult.Error("Sin conexión a internet. Verifica tu red e intenta de nuevo.")
+      } catch (e: IOException) {
+        UpdateCheckResult.Error(
+          "Error de conexión al consultar GitHub: ${e.localizedMessage ?: "revisa tu internet"}."
+        )
       } catch (e: Exception) {
         UpdateCheckResult.Error(
           e.localizedMessage ?: "No se pudo verificar si hay actualizaciones."
@@ -166,40 +242,111 @@ class AppUpdateRepository(
       }
     }
 
-  private fun fetchLatestReleaseFromApi(): AppReleaseInfo? {
+  private sealed interface ApiFetchOutcome {
+    data class FoundRelease(val release: AppReleaseInfo) : ApiFetchOutcome
+    data object RepoNotFound : ApiFetchOutcome
+    data object NoReleases : ApiFetchOutcome
+    data class MissingApk(val tagName: String) : ApiFetchOutcome
+    data class HttpError(val message: String) : ApiFetchOutcome
+  }
+
+  private fun fetchLatestReleaseFromApi(repoSlug: String): ApiFetchOutcome {
+    val latestUrl = latestReleaseUrlFor(repoSlug)
     val latestReq =
       Request.Builder()
-        .url(LATEST_RELEASE_URL)
-        .header("Accept", "application/vnd.github+json")
+        .url(latestUrl)
+        .header("Accept", ACCEPT_HEADER)
         .header("User-Agent", USER_AGENT)
         .build()
 
     httpClient.newCall(latestReq).execute().use { response ->
-      if (response.isSuccessful) {
-        val body = response.body?.string().orEmpty()
-        GitHubReleaseParser.parseLatestRelease(body)?.let { return it }
+      when (response.code) {
+        in 200..299 -> {
+          val body = response.body?.string().orEmpty()
+          return when (val outcome = GitHubReleaseParser.parseReleaseOutcome(body)) {
+            is ParsedReleaseOutcome.Ready -> ApiFetchOutcome.FoundRelease(outcome.release)
+            is ParsedReleaseOutcome.MissingApkAsset -> ApiFetchOutcome.MissingApk(outcome.tagName)
+            ParsedReleaseOutcome.InvalidOrEmpty -> ApiFetchOutcome.NoReleases
+          }
+        }
+        404 -> Unit // Verificar abajo si no existe el repositorio o si aún no tiene Releases
+        403, 429 ->
+          return ApiFetchOutcome.HttpError(
+            "Límite temporal de consultas a la API de GitHub alcanzado (HTTP ${response.code}). Intenta más tarde."
+          )
+        else ->
+          return ApiFetchOutcome.HttpError(
+            "Error HTTP ${response.code} al consultar GitHub Releases."
+          )
       }
     }
 
-    // Respaldo por si el release más reciente está marcado como prerelease
+    // Confirmar si el repositorio existe públicamente
+    val repoCheckReq =
+      Request.Builder()
+        .url(repoMetadataUrlFor(repoSlug))
+        .header("Accept", ACCEPT_HEADER)
+        .header("User-Agent", USER_AGENT)
+        .build()
+
+    httpClient.newCall(repoCheckReq).execute().use { repoResp ->
+      when (repoResp.code) {
+        404 -> return ApiFetchOutcome.RepoNotFound
+        403, 429 ->
+          return ApiFetchOutcome.HttpError(
+            "Límite temporal de consultas a la API de GitHub alcanzado (HTTP ${repoResp.code})."
+          )
+        !in 200..299 ->
+          return ApiFetchOutcome.HttpError(
+            "Error HTTP ${repoResp.code} al verificar el repositorio en GitHub."
+          )
+      }
+    }
+
+    // Respaldo por si el único release publicado está marcado como prerelease
     val listReq =
       Request.Builder()
-        .url(RELEASES_LIST_URL)
-        .header("Accept", "application/vnd.github+json")
+        .url(releasesListUrlFor(repoSlug))
+        .header("Accept", ACCEPT_HEADER)
         .header("User-Agent", USER_AGENT)
         .build()
 
     httpClient.newCall(listReq).execute().use { response ->
-      if (!response.isSuccessful) return null
+      if (!response.isSuccessful) {
+        return ApiFetchOutcome.NoReleases
+      }
       val body = response.body?.string().orEmpty()
-      val arr = runCatching { JSONArray(body) }.getOrNull() ?: return null
+      val arr = runCatching { JSONArray(body) }.getOrNull() ?: return ApiFetchOutcome.NoReleases
+      if (arr.length() == 0) return ApiFetchOutcome.NoReleases
+
+      var missingApkTag: String? = null
       for (i in 0 until arr.length()) {
         val itemJson = arr.optJSONObject(i)?.toString() ?: continue
-        val parsed = GitHubReleaseParser.parseLatestRelease(itemJson)
-        if (parsed != null) return parsed
+        when (val outcome = GitHubReleaseParser.parseReleaseOutcome(itemJson)) {
+          is ParsedReleaseOutcome.Ready -> return ApiFetchOutcome.FoundRelease(outcome.release)
+          is ParsedReleaseOutcome.MissingApkAsset -> {
+            if (missingApkTag == null) missingApkTag = outcome.tagName
+          }
+          ParsedReleaseOutcome.InvalidOrEmpty -> Unit
+        }
+      }
+      return if (missingApkTag != null) {
+        ApiFetchOutcome.MissingApk(missingApkTag)
+      } else {
+        ApiFetchOutcome.NoReleases
       }
     }
-    return null
+  }
+
+  private fun resolveEffectiveInstalledVersion(storedInstalledTag: String?): String {
+    val buildVersion = BuildConfig.VERSION_NAME.trim().ifBlank { "1.0" }
+    val stored = storedInstalledTag?.trim().orEmpty()
+    if (stored.isBlank()) return buildVersion
+    return if (GitHubReleaseParser.isRemoteVersionNewer(stored, buildVersion)) {
+      stored
+    } else {
+      buildVersion
+    }
   }
 
   suspend fun downloadApk(
@@ -207,8 +354,9 @@ class AppUpdateRepository(
     onProgress: (progress: Float, percent: Int, downloadedBytes: Long, totalBytes: Long) -> Unit,
   ): Result<File> =
     withContext(Dispatchers.IO) {
-      val partFile = File(appContext.cacheDir, "$APK_FILE_NAME.part")
-      val finalFile = targetApkFile
+      val dir = updatesCacheDir
+      val partFile = File(dir, "$APK_FILE_NAME.part")
+      val finalFile = File(dir, APK_FILE_NAME)
       try {
         if (partFile.exists()) partFile.delete()
         if (finalFile.exists()) finalFile.delete()
@@ -325,11 +473,19 @@ class AppUpdateRepository(
   companion object {
     const val REPO_OWNER = "nestorguzmandesarrollo-lang"
     const val REPO_NAME = "App-mila-"
-    const val LATEST_RELEASE_URL =
-      "https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/releases/latest"
-    const val RELEASES_LIST_URL =
-      "https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/releases?per_page=1"
-    const val APK_FILE_NAME = "mila_update.apk"
+    const val DEFAULT_REPO_SLUG = "$REPO_OWNER/$REPO_NAME"
+    const val UPDATES_SUBDIR = "updates"
+    const val APK_FILE_NAME = "app-update.apk"
+    private const val ACCEPT_HEADER = "application/vnd.github+json"
     private const val USER_AGENT = "MilaToluca-AndroidUpdater"
+
+    fun latestReleaseUrlFor(repoSlug: String): String =
+      "https://api.github.com/repos/$repoSlug/releases/latest"
+
+    fun repoMetadataUrlFor(repoSlug: String): String =
+      "https://api.github.com/repos/$repoSlug"
+
+    fun releasesListUrlFor(repoSlug: String): String =
+      "https://api.github.com/repos/$repoSlug/releases?per_page=1"
   }
 }
