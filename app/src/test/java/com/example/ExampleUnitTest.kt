@@ -14,96 +14,12 @@ class ExampleUnitTest {
   @Test
   fun bibleCatalog_hasAll66BooksAndNavigatesChapters() {
     assertEquals(66, BibleCatalog.allBooks.size)
-    assertEquals(39, BibleCatalog.oldTestamentBooks.size)
-    assertEquals(27, BibleCatalog.newTestamentBooks.size)
-    assertEquals("Génesis", BibleCatalog.oldTestamentBooks.first().name)
-    assertEquals("Malaquías", BibleCatalog.oldTestamentBooks.last().name)
-    assertEquals("Mateo", BibleCatalog.newTestamentBooks.first().name)
-    assertEquals("Apocalipsis", BibleCatalog.newTestamentBooks.last().name)
     assertEquals("Génesis", BibleCatalog.bookById(1).name)
     assertEquals("Apocalipsis", BibleCatalog.bookById(66).name)
-    assertNull(BibleCatalog.bookByIdOrNull(67))
     assertNull(BibleCatalog.previousChapter(1, 1))
     assertEquals(2 to 1, BibleCatalog.nextChapter(1, 50))
     assertEquals(1 to 50, BibleCatalog.previousChapter(2, 1))
     assertNull(BibleCatalog.nextChapter(66, 22))
-
-    // Exclusión estricta de libros deuterocanónicos / apócrifos y adiciones de Ester/Daniel
-    assertTrue(BibleCatalog.isExcludedApocryphalQuery("Tobías"))
-    assertTrue(BibleCatalog.isExcludedApocryphalQuery("Judit 5:2"))
-    assertTrue(BibleCatalog.isExcludedApocryphalQuery("Sabiduría 3:1"))
-    assertTrue(BibleCatalog.isExcludedApocryphalQuery("Eclesiástico"))
-    assertTrue(BibleCatalog.isExcludedApocryphalQuery("Sirácides 2:1"))
-    assertTrue(BibleCatalog.isExcludedApocryphalQuery("Baruc 3"))
-    assertTrue(BibleCatalog.isExcludedApocryphalQuery("1 Macabeos 2:1"))
-    assertTrue(BibleCatalog.isExcludedApocryphalQuery("2 Macabeos"))
-    assertTrue(BibleCatalog.isExcludedApocryphalQuery("Ester 11:1"))
-    assertTrue(BibleCatalog.isExcludedApocryphalQuery("Daniel 13:1"))
-    assertTrue(!BibleCatalog.isExcludedApocryphalQuery("sabiduría"))
-    assertNull(BibleCatalog.parseReference("Tobías 4:5"))
-    assertNull(BibleCatalog.parseReference("Eclesiástico 1:1"))
-    assertNull(BibleCatalog.parseReference("1 Macabeos 2:1"))
-    assertNull(BibleCatalog.parseReference("Ester 11"))
-    assertNull(BibleCatalog.parseReference("Daniel 13:1"))
-    assertTrue(BibleCatalog.isCanonicalChapter(17, 10))
-    assertTrue(!BibleCatalog.isCanonicalChapter(17, 11))
-    assertTrue(BibleCatalog.isCanonicalChapter(27, 12))
-    assertTrue(!BibleCatalog.isCanonicalChapter(27, 13))
-    assertTrue(!BibleCatalog.isCanonicalChapter(67, 1))
-
-    // Códigos USFM canónicos únicos para los 66 libros
-    assertEquals(66, BibleCatalog.allBooks.map { it.usfmCode }.distinct().size)
-    assertEquals("GEN", BibleCatalog.bookById(1).usfmCode)
-    assertEquals("PSA", BibleCatalog.bookById(19).usfmCode)
-    assertEquals("JHN", BibleCatalog.bookById(43).usfmCode)
-    assertEquals("REV", BibleCatalog.bookById(66).usfmCode)
-
-    // Dos versiones cristianas verificadas dentro de la app (RVR clásica y BLP lenguaje actual)
-    assertEquals(com.example.bible.BibleTranslation.RVR, com.example.bible.BibleTranslation.DEFAULT)
-    assertEquals(
-      listOf("RVR", "BLP"),
-      com.example.bible.BibleTranslation.entries.map { it.code },
-    )
-    assertEquals(
-      com.example.bible.BibleTranslation.RVR,
-      com.example.bible.BibleTranslation.fromCode("RV1960"),
-    )
-    assertEquals(
-      com.example.bible.BibleTranslation.RVR,
-      com.example.bible.BibleTranslation.fromCode("LBLA"),
-    )
-    assertEquals(
-      com.example.bible.BibleTranslation.BLP,
-      com.example.bible.BibleTranslation.fromCode("NTV"),
-    )
-    assertEquals(
-      com.example.bible.BibleTranslation.BLP,
-      com.example.bible.BibleTranslation.fromCode("NVI"),
-    )
-    assertEquals(
-      com.example.bible.BibleTranslation.BLP,
-      com.example.bible.BibleTranslation.fromCode("DHH"),
-    )
-
-    // Detección estricta de mensajes de protesta / bloqueo por derechos de autor
-    assertTrue(
-      com.example.bible.BibleRepository.isCopyrightOrProtestText(
-        "Biblica, Inc. me prohibió usar la traducción NIV en esta plataforma."
-      )
-    )
-    assertTrue(
-      com.example.bible.BibleRepository.isCopyrightOrProtestText(
-        "Este texto fue removido por derechos de autor."
-      )
-    )
-    assertTrue(
-      !com.example.bible.BibleRepository.isCopyrightOrProtestText(
-        "Jehová es mi pastor; nada me faltará."
-      )
-    )
-
-    val randomVerse = com.example.bible.BibleOfflineSeed.randomCanonicalVerse()
-    assertTrue(BibleCatalog.isCanonicalChapter(randomVerse.bookId, randomVerse.chapter))
   }
 
   @Test
@@ -316,342 +232,52 @@ class ExampleUnitTest {
   }
 
   @Test
-  fun presenceHelpers_filterFiveMinuteWindowOwnDeviceAndResolveDisplayName() {
-    assertEquals(25_000L, com.example.model.PRESENCE_HEARTBEAT_INTERVAL_MS)
-    assertEquals(300_000L, com.example.model.PRESENCE_ACTIVE_WINDOW_MS)
-
-    assertEquals(
-      "María López",
-      com.example.model.resolvePresenceDisplayName("  María López ", "maria@gmail.com"),
-    )
-    assertEquals(
-      "Carlos Ruiz",
-      com.example.model.resolvePresenceDisplayName("", "carlos@gmail.com", " Carlos Ruiz "),
-    )
-    assertEquals(
-      "pastor@lazosdeamor.mx",
-      com.example.model.resolvePresenceDisplayName("   ", " pastor@lazosdeamor.mx "),
-    )
-    assertEquals(
-      com.example.model.PRESENCE_DEFAULT_NAME,
-      com.example.model.resolvePresenceDisplayName(null, ""),
-    )
-
-    val now = 1_700_000_000_000L
-    val items =
+  fun triviaCatalog_containsAllFiveRequiredCategoriesWithValidQuestions() {
+    val expectedTitles =
       listOf(
-        com.example.model.OnlineUserPresence(
-          deviceId = "d1",
-          nombre = "Activo 4 min",
-          rol = com.example.model.PRESENCE_ROLE_CONGREGANT,
-          seccionActual = "Biblia",
-          enLinea = true,
-          ultimaActividadMillis = now - 240_000L,
-        ),
-        com.example.model.OnlineUserPresence(
-          deviceId = "d2",
-          nombre = "Pastor Néstor",
-          rol = com.example.model.PRESENCE_ROLE_ADMIN,
-          seccionActual = "Panel Pastoral",
-          enLinea = true,
-          ultimaActividadMillis = now - 10_000L,
-        ),
-        com.example.model.OnlineUserPresence(
-          deviceId = "d3",
-          nombre = "Fantasma Expirado 6 min",
-          rol = com.example.model.PRESENCE_ROLE_CONGREGANT,
-          seccionActual = "Inicio",
-          enLinea = true,
-          ultimaActividadMillis = now - 360_000L,
-        ),
-        com.example.model.OnlineUserPresence(
-          deviceId = "d4",
-          nombre = "Desconectado Explícito",
-          rol = com.example.model.PRESENCE_ROLE_CONGREGANT,
-          seccionActual = "Inicio",
-          enLinea = false,
-          ultimaActividadMillis = now - 5_000L,
-        ),
-        com.example.model.OnlineUserPresence(
-          deviceId = "own_dev",
-          nombre = "Dispositivo Propio",
-          rol = com.example.model.PRESENCE_ROLE_CONGREGANT,
-          seccionActual = "Inicio",
-          enLinea = true,
-          ultimaActividadMillis = now - 400_000L,
-        ),
+        "Antiguo Testamento",
+        "Citas bíblicas",
+        "Biblia",
+        "Nuevo Testamento",
+        "Personajes bíblicos",
       )
+    assertEquals(expectedTitles, com.example.model.TriviaCategory.entries.map { it.title })
 
-    val active =
-      com.example.model.filterActivePresence(
-        items = items,
-        nowMillis = now,
-        ownDeviceId = "own_dev",
-      )
-    assertEquals(listOf("d2", "d1", "own_dev"), active.map { it.deviceId })
-
-    val fallbackOnly =
-      com.example.model.filterActivePresence(
-        items = emptyList(),
-        nowMillis = now,
-        ownDeviceId = "own_dev",
-        ownFallbackPresence =
-          com.example.model.OnlineUserPresence(
-            deviceId = "own_dev",
-            nombre = "Yo",
-            rol = com.example.model.PRESENCE_ROLE_CONGREGANT,
-            seccionActual = "Inicio",
-            enLinea = true,
-            ultimaActividadMillis = now,
-          ),
-      )
-    assertEquals(1, fallbackOnly.size)
-    assertEquals("own_dev", fallbackOnly.first().deviceId)
-
-    assertEquals("Justo ahora", com.example.model.formatPresenceElapsed(now - 5_000L, now))
-    assertEquals("Hace 30 s", com.example.model.formatPresenceElapsed(now - 30_000L, now))
-    assertEquals("Hace 1 min", com.example.model.formatPresenceElapsed(now - 75_000L, now))
+    com.example.model.TriviaCategory.entries.forEach { category ->
+      val questions = com.example.model.TriviaCatalog.questionsForCategory(category)
+      assertTrue("La categoría ${category.title} debe tener preguntas", questions.size >= 5)
+      questions.forEach { q ->
+        assertTrue(q.question.isNotBlank())
+        assertEquals(4, q.options.size)
+        assertTrue(q.correctIndex in q.options.indices)
+        assertTrue(q.reference.isNotBlank())
+        assertTrue(q.explanation.isNotBlank())
+      }
+    }
   }
 
   @Test
-  fun congregationUsageStats_separatesVerifiedGmailAndVisitorsAndDeduplicatesLinkedDevice() {
+  fun articleCatalog_containsSubtitleTypesAndValidBibleReferences() {
+    assertEquals("Lecturas bíblicas para crecer", com.example.model.ArticleCatalog.SECTION_SUBTITLE)
     assertEquals(
-      "uid_ana",
-      com.example.model.resolveMemberDocumentId(" uid_ana ", "Ana@Gmail.com", "dev_1"),
+      "Artículos y Reflexiones para fortalecer la fe",
+      com.example.model.ArticleCatalog.COLLECTION_TITLE,
     )
-    assertEquals(
-      "ana_gmail_com",
-      com.example.model.resolveMemberDocumentId("", " Ana@Gmail.com ", "dev_1"),
-    )
-    assertEquals(
-      "dev_1",
-      com.example.model.resolveMemberDocumentId(null, "   ", "dev_1"),
-    )
+    val articles = com.example.model.ArticleCatalog.articles
+    assertTrue(articles.size >= 4)
+    assertTrue(articles.any { it.type == com.example.model.ArticleType.ARTICULO })
+    assertTrue(articles.any { it.type == com.example.model.ArticleType.REFLEXION })
 
-    val today = "2026-12-18"
-    val yesterday = "2026-12-17"
-    val members =
-      listOf(
-        // Primera cuenta Google en dev_1
-        com.example.model.AppMemberUsageRecord(
-          documentId = "uid_ana",
-          deviceId = "dev_1",
-          nombre = "Ana Gómez",
-          correo = "ana@gmail.com",
-          fotoUrl = "https://lh3.googleusercontent.com/ana.jpg",
-          identificadoGoogle = true,
-          rol = com.example.model.PRESENCE_ROLE_CONGREGANT,
-          fechaRegistroMillis = 1_000L,
-          ultimaConexionMillis = 5_000L,
-          diaActivo = today,
-          modeloDispositivo = "Pixel 8",
-          versionApp = "1.2",
-        ),
-        // Segunda cuenta Google distinta usando el mismo teléfono dev_1 (registro independiente)
-        com.example.model.AppMemberUsageRecord(
-          documentId = "uid_carlos",
-          deviceId = "dev_1",
-          nombre = "Carlos Pérez",
-          correo = "carlos@gmail.com",
-          fotoUrl = "https://lh3.googleusercontent.com/carlos.jpg",
-          identificadoGoogle = true,
-          rol = com.example.model.PRESENCE_ROLE_CONGREGANT,
-          fechaRegistroMillis = 2_000L,
-          ultimaConexionMillis = 6_000L,
-          diaActivo = today,
-          modeloDispositivo = "Pixel 8",
-          versionApp = "1.2",
-        ),
-        // Registro visitante previo del mismo dispositivo dev_1 (debe deduplicarse)
-        com.example.model.AppMemberUsageRecord(
-          documentId = "dev_1",
-          deviceId = "dev_1",
-          nombre = com.example.model.PRESENCE_VISITOR_NAME,
-          identificadoGoogle = false,
-          ultimaConexionMillis = 3_000L,
-          diaActivo = today,
-          modeloDispositivo = "Pixel 8",
-          versionApp = "1.2",
-        ),
-        // Visitante puro activo ayer
-        com.example.model.AppMemberUsageRecord(
-          documentId = "dev_2",
-          deviceId = "dev_2",
-          nombre = com.example.model.PRESENCE_VISITOR_NAME,
-          identificadoGoogle = false,
-          ultimaConexionMillis = 4_000L,
-          diaActivo = yesterday,
-          modeloDispositivo = "Samsung A54",
-          versionApp = "1.1",
-        ),
-      )
-
-    val stats =
-      com.example.model.computeCongregationUsageStats(
-        onlineUsers = emptyList(),
-        registeredMembers = members,
-        todayKey = today,
-      )
-
-    assertEquals(1, stats.onlineNowCount) // Siempre mínimo 1
-    assertEquals(2, stats.activeTodayCount) // Ana y Carlos activos hoy (dev_1 visitante deduplicado)
-    assertEquals(3, stats.totalMembersCount) // Ana + Carlos + dev_2
-    assertEquals(listOf("uid_carlos", "uid_ana"), stats.verifiedGoogleMembers.map { it.documentId })
-    assertEquals(listOf("dev_2"), stats.visitorMembers.map { it.documentId })
-  }
-
-  @Test
-  fun youtubeRssAndChannelExtraction_parseVideosThumbnailsAndDeduplicate() {
-    val sampleHtml =
-      """<html><head><meta itemprop="identifier" content="UCabcdefghij123456789012"></head><body>{"channelId":"UCabcdefghij123456789012"}</body></html>"""
-    assertEquals(
-      "UCabcdefghij123456789012",
-      com.example.model.extractChannelIdFromYoutubeHtml(sampleHtml),
-    )
-
-    val xml =
-      """
-      <?xml version="1.0" encoding="UTF-8"?>
-      <feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/" xmlns="http://www.w3.org/2005/Atom">
-        <title>Mila Toluca</title>
-        <entry>
-          <id>yt:video:dQw4w9WgXcQ</id>
-          <yt:videoId>dQw4w9WgXcQ</yt:videoId>
-          <title>Culto Dominical — La Gracia de Dios</title>
-          <link rel="alternate" href="https://www.youtube.com/watch?v=dQw4w9WgXcQ"/>
-          <author><name>Lazos de amor</name></author>
-          <published>2026-12-10T16:00:00Z</published>
-          <media:group><media:description>Romanos 8:1</media:description></media:group>
-        </entry>
-      </feed>
-      """.trimIndent()
-
-    val parsed = com.example.model.YouTubeRssParser.parseFeedXml(xml)
-    assertEquals(1, parsed.size)
-    val rssItem = parsed.first()
-    assertEquals("Culto Dominical — La Gracia de Dios", rssItem.titulo)
-    assertEquals("https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg", rssItem.resolvedThumbnailUrl)
-    assertEquals(
-      "https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=1&playsinline=1&rel=0&enablejsapi=1",
-      rssItem.integratedEmbedUrl(autoplay = true),
-    )
-    assertEquals(
-      "https://www.youtube.com/embed/dQw4w9WgXcQ?autoplay=0&playsinline=1&rel=0&enablejsapi=1",
-      rssItem.integratedEmbedUrl(autoplay = false),
-    )
-
-    val cloudItem =
-      rssItem.copy(
-        id = "dQw4w9WgXcQ",
-        titulo = "Culto Dominical (Editado)",
-        authorId = "pastor_uid",
-      )
-    val merged = com.example.model.mergeVideotecaSermons(listOf(cloudItem), parsed)
-    assertEquals(1, merged.size)
-    assertEquals("Culto Dominical (Editado)", merged.first().titulo)
-
-    val audioInfo =
-      com.example.model.buildEmbeddedVideoInfo("https://cdn.iglesia.org/audio/sermon1.mp3")
-    assertTrue(audioInfo.isValid)
-    assertEquals("audio", audioInfo.plataforma)
-  }
-
-  @Test
-  fun spotifyRssParser_extractsEpisodesAudioEnclosuresAndDeduplicatesWithCloud() {
-    assertTrue(com.example.model.isValidSpotifyRssUrl(""))
-    assertTrue(com.example.model.isValidSpotifyRssUrl("https://anchor.fm/s/12345abc/podcast/rss"))
-    assertTrue(!com.example.model.isValidSpotifyRssUrl("not-a-url"))
-
-    val rssXml =
-      """
-      <?xml version="1.0" encoding="UTF-8"?>
-      <rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">
-        <channel>
-          <title>Prédicas Lazos de amor</title>
-          <itunes:author>Iglesia Lazos de amor</itunes:author>
-          <itunes:image href="https://cdn.example.com/podcast-cover.jpg" />
-          <item>
-            <title><![CDATA[Caminando en Fe — Domingo]]></title>
-            <description><![CDATA[<p>Basado en <b>Hebreos 11:1</b>. Un mensaje de esperanza.</p>]]></description>
-            <link>https://podcasters.spotify.com/pod/show/lazos/episodes/caminando-en-fe</link>
-            <guid isPermaLink="false">ep-guid-2026/12:01</guid>
-            <pubDate>Sun, 13 Dec 2026 16:00:00 GMT</pubDate>
-            <enclosure url="https://d3ctxlq1ktw2nl.cloudfront.net/staging/audio/fe.mp3" length="12345678" type="audio/mpeg" />
-          </item>
-        </channel>
-      </rss>
-      """.trimIndent()
-
-    val episodes = com.example.model.SpotifyRssParser.parseFeedXml(rssXml)
-    assertEquals(1, episodes.size)
-    val ep = episodes.first()
-    assertEquals("Caminando en Fe — Domingo", ep.titulo)
-    assertEquals("Iglesia Lazos de amor", ep.predicador)
-    assertEquals("spotify_audio", ep.tipo)
-    assertEquals("spotify_audio", ep.plataforma)
-    assertEquals("🎧 Audio Spotify", ep.platformDisplayName)
-    assertTrue(ep.isSpotifyAudio)
-    assertTrue(ep.isNativeAudioPlayable)
-    assertEquals("https://d3ctxlq1ktw2nl.cloudfront.net/staging/audio/fe.mp3", ep.resolvedAudioStreamUrl)
-    assertEquals("https://cdn.example.com/podcast-cover.jpg", ep.resolvedThumbnailUrl)
-    assertTrue(ep.id.matches(Regex("^[a-zA-Z0-9_\\-]+$")))
-    assertTrue(ep.notas.contains("Hebreos 11:1"))
-
-    val cloudCopy = ep.copy(titulo = "Caminando en Fe (Firestore)")
-    val merged =
-      com.example.model.mergeVideotecaSermons(
-        cloudSermons = listOf(cloudCopy),
-        youtubeRssSermons = emptyList(),
-        spotifyRssSermons = episodes,
-      )
-    assertEquals(1, merged.size)
-    assertEquals("Caminando en Fe (Firestore)", merged.first().titulo)
-
-    assertEquals("00:00", com.example.ui.components.formatAudioTime(0L))
-    assertEquals("02:05", com.example.ui.components.formatAudioTime(125_000L))
-    assertEquals("1:01:05", com.example.ui.components.formatAudioTime(3_665_000L))
-  }
-
-  @Test
-  fun nativeYoutubePlayerFallback_detectsRestrictedEmbedErrorsAndWatchUrl() {
-    assertEquals("dQw4w9WgXcQ", com.example.model.extractCleanYouTubeId("dQw4w9WgXcQ"))
-    assertEquals("dQw4w9WgXcQ", com.example.model.extractCleanYouTubeId("dQw4w9WgXcQ?si=abc123&t=42"))
-    assertEquals("dQw4w9WgXcQ", com.example.model.extractCleanYouTubeId("https://youtu.be/dQw4w9WgXcQ?si=xyz987&t=15"))
-    assertEquals("dQw4w9WgXcQ", com.example.model.extractCleanYouTubeId("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=90s&feature=share"))
-    assertEquals("abc123XYZ00", com.example.model.extractCleanYouTubeId("https://www.youtube.com/live/abc123XYZ00?si=999"))
-    assertEquals("Sh0rtS_1234", com.example.model.extractCleanYouTubeId("https://youtube.com/shorts/Sh0rtS_1234?feature=share"))
-    assertEquals("", com.example.model.extractCleanYouTubeId("shortId"))
-    assertEquals("", com.example.model.extractCleanYouTubeId("https://youtu.be/tooLongVideoId12345"))
-
-    assertEquals(
-      "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
-      com.example.ui.components.buildYouTubeWatchUrl("https://youtu.be/dQw4w9WgXcQ?si=123"),
-    )
-    assertTrue(
-      com.example.ui.components.shouldFallbackToExternalYouTubeApp(
-        com.pierfrancescosoffritti.androidyoutubeplayer.core.player.PlayerConstants.PlayerError.VIDEO_NOT_PLAYABLE_IN_EMBEDDED_PLAYER
-      )
-    )
-    assertTrue(
-      !com.example.ui.components.shouldFallbackToExternalYouTubeApp(
-        com.pierfrancescosoffritti.androidyoutubeplayer.core.player.PlayerConstants.PlayerError.HTML_5_PLAYER
-      )
-    )
-    assertTrue(
-      com.example.ui.components.isYouTubeStateStalled(
-        com.pierfrancescosoffritti.androidyoutubeplayer.core.player.PlayerConstants.PlayerState.BUFFERING
-      )
-    )
-    assertTrue(
-      com.example.ui.components.isYouTubeStateStalled(
-        com.pierfrancescosoffritti.androidyoutubeplayer.core.player.PlayerConstants.PlayerState.UNKNOWN
-      )
-    )
-    assertTrue(
-      !com.example.ui.components.isYouTubeStateStalled(
-        com.pierfrancescosoffritti.androidyoutubeplayer.core.player.PlayerConstants.PlayerState.PLAYING
-      )
-    )
+    articles.forEach { article ->
+      assertTrue(article.title.isNotBlank())
+      assertTrue(article.excerpt.isNotBlank())
+      assertTrue(article.verseText.isNotBlank())
+      assertTrue(article.verseReference.isNotBlank())
+      assertTrue(article.paragraphs.isNotEmpty())
+      assertTrue(article.practicalStep.isNotBlank())
+      assertTrue(article.prayer.isNotBlank())
+      val book = BibleCatalog.bookById(article.bibleBookId)
+      assertTrue(article.bibleChapter in 1..book.chapters)
+    }
   }
 }
-

@@ -1,7 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -11,10 +9,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -32,9 +28,8 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.LocationOn
@@ -47,11 +42,10 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -68,75 +62,34 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.material.icons.filled.AccountCircle
-import androidx.compose.material.icons.filled.VerifiedUser
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
-import androidx.credentials.CredentialManager
-import coil.compose.AsyncImage
-import com.example.R
-import com.example.auth.onGoogleSignInClicked
-import com.example.auth.signOutGoogle
 import com.example.model.AppDestination
+import com.example.model.ArticleCatalog
+import com.example.model.ChurchArticle
 import com.example.model.ComunicadoUi
 import com.example.model.DailyReflection
+import com.example.model.DiscipuladoUi
 import com.example.model.LocationConfig
+import com.example.model.TriviaCategory
 import com.example.ui.FeaturedEventDisplay
-import com.example.ui.components.AnimatedChurchEmblem
+import com.example.ui.components.ChurchEmblemImage
 import com.example.ui.components.InfoBadgePill
-import com.example.ui.components.bounceOnPress
-import com.example.ui.theme.DarkHeroBannerEnd
-import com.example.ui.theme.DarkHeroBannerStart
-import com.example.ui.theme.IvoryText
-import com.example.ui.theme.LocalIsDarkTheme
-import com.example.ui.theme.WarmGoldAccent
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-
-private data class HomeExploreGridItem(
-  val title: String,
-  val subtitle: String,
-  val icon: ImageVector,
-  val testTag: String,
-  val isProtagonist: Boolean = false,
-  val protagonistTag: String? = null,
-  val onClick: () -> Unit,
-)
 
 @Composable
 fun HomeScreen(
   featuredEvent: FeaturedEventDisplay,
   locationConfig: LocationConfig,
   comunicado: ComunicadoUi,
+  discipulado: DiscipuladoUi,
   todayReflection: DailyReflection,
   isCloudSyncActive: Boolean,
-  isAdminAuthenticated: Boolean = false,
   isDarkMode: Boolean = false,
-  currentAppVersionLabel: String = "1.0",
-  isCheckingForUpdate: Boolean = false,
-  eventsCount: Int = 0,
-  nextEventTitle: String? = null,
-  hasUnreadPastorReply: Boolean = false,
-  onlineUsersCount: Int = 1,
-  isSignedInWithGoogle: Boolean = false,
-  currentUserDisplayName: String? = null,
-  currentUserEmail: String? = null,
-  currentUserPhotoUrl: String? = null,
-  onGoogleAuthChanged: () -> Unit = {},
-  onPresencePillClick: () -> Unit = {},
   onToggleDarkMode: () -> Unit = {},
-  onCheckForUpdates: () -> Unit = {},
   onNavigate: (AppDestination) -> Unit,
   onOpenPlanSalvacion: () -> Unit,
   onOpenCasasDePaz: () -> Unit,
@@ -144,9 +97,9 @@ fun HomeScreen(
   onOpenAvisos: () -> Unit,
   onOpenEstadoAnimo: () -> Unit,
   onOpenReflexionDelDia: () -> Unit,
-  onOpenMisionVision: () -> Unit = {},
-  onOpenEvents: () -> Unit = {},
-  onOpenPastoralChat: () -> Unit = {},
+  onOpenDiscipuladoSemanal: () -> Unit,
+  onOpenTriviaCategory: (TriviaCategory) -> Unit = {},
+  onOpenArticle: (ChurchArticle) -> Unit = {},
   onRequestAdminAccess: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -156,130 +109,9 @@ fun HomeScreen(
   // Estado discreto para acceso oculto manteniendo presionado el logo 3 segundos
   var holdProgress by remember { mutableFloatStateOf(0f) }
 
-  // Estado discreto para acceso oculto tocando 5 veces seguidas el título "Lazos de amor"
+  // Estado discreto para acceso oculto tocando 5 veces seguidas el título "Casa de Paz"
   var tapCount by remember { mutableIntStateOf(0) }
   var lastTapTimeMs by remember { mutableLongStateOf(0L) }
-
-  val exploreItems =
-    remember(
-      todayReflection,
-      comunicado.titulo,
-      locationConfig.addressLine,
-      eventsCount,
-      nextEventTitle,
-      hasUnreadPastorReply,
-      onOpenEstadoAnimo,
-      onOpenReflexionDelDia,
-      onOpenPastoralChat,
-      onOpenMisionVision,
-      onOpenAvisos,
-      onOpenEvents,
-      onNavigate,
-      onOpenPlanSalvacion,
-      onOpenCasasDePaz,
-      onOpenSemillero,
-    ) {
-      val eventsSubtitle =
-        when {
-          !nextEventTitle.isNullOrBlank() -> "Próximo: $nextEventTitle"
-          eventsCount > 0 -> "$eventsCount eventos próximos"
-          else -> "Próximos eventos y fechas"
-        }
-      listOf(
-        HomeExploreGridItem(
-          title = "¿Cómo te sientes hoy?",
-          subtitle = "Palabra bíblica según tu ánimo",
-          icon = Icons.Filled.VolunteerActivism,
-          testTag = "home_card_estado_animo",
-          isProtagonist = true,
-          protagonistTag = "Para ti",
-          onClick = onOpenEstadoAnimo,
-        ),
-        HomeExploreGridItem(
-          title = "Hablar con un Pastor",
-          subtitle =
-            if (hasUnreadPastorReply) "Tienes una nueva respuesta pastoral"
-            else "Consejería privada 1 a 1",
-          icon = Icons.Filled.Forum,
-          testTag = "home_card_consejeria_pastoral",
-          isProtagonist = true,
-          protagonistTag = if (hasUnreadPastorReply) "Nuevo" else "Privado",
-          onClick = onOpenPastoralChat,
-        ),
-        HomeExploreGridItem(
-          title = "Reflexión del día",
-          subtitle = todayReflection.verseReference,
-          icon = Icons.Filled.WbSunny,
-          testTag = "home_card_reflexion_del_dia",
-          isProtagonist = true,
-          protagonistTag = "Hoy",
-          onClick = onOpenReflexionDelDia,
-        ),
-        HomeExploreGridItem(
-          title = "Calendario y Eventos",
-          subtitle = eventsSubtitle,
-          icon = Icons.Filled.Event,
-          testTag = "home_card_eventos",
-          onClick = onOpenEvents,
-        ),
-        HomeExploreGridItem(
-          title = "Avisos y Comunicados",
-          subtitle = comunicado.titulo,
-          icon = Icons.Filled.Campaign,
-          testTag = "home_card_avisos",
-          onClick = onOpenAvisos,
-        ),
-        HomeExploreGridItem(
-          title = "Servicios y Prédicas",
-          subtitle = "En vivo, videoteca y horarios",
-          icon = Icons.Filled.CalendarMonth,
-          testTag = "home_card_servicios",
-          onClick = { onNavigate(AppDestination.SERVICIOS) },
-        ),
-        HomeExploreGridItem(
-          title = "Biblia",
-          subtitle = "NTV, NVI, DHH y RVR1960",
-          icon = Icons.Filled.MenuBook,
-          testTag = "home_card_biblia",
-          onClick = { onNavigate(AppDestination.BIBLIA) },
-        ),
-        HomeExploreGridItem(
-          title = "Plan de Salvación",
-          subtitle = "El mensaje de Jesús y fe",
-          icon = Icons.Filled.AutoAwesome,
-          testTag = "home_card_plan_salvacion",
-          onClick = onOpenPlanSalvacion,
-        ),
-        HomeExploreGridItem(
-          title = "Casas de Paz",
-          subtitle = "Casa 1 y 2 • Lunes y Jueves",
-          icon = Icons.Filled.Home,
-          testTag = "home_card_casas_de_paz",
-          onClick = onOpenCasasDePaz,
-        ),
-        HomeExploreGridItem(
-          title = "Semillero",
-          subtitle = "Formación y crecimiento",
-          icon = Icons.Filled.Spa,
-          testTag = "home_card_semillero",
-          onClick = onOpenSemillero,
-        ),
-        HomeExploreGridItem(
-          title = "Misión y Visión",
-          subtitle = "Nuestro propósito y pilares",
-          icon = Icons.Filled.Favorite,
-          testTag = "home_card_mision",
-          onClick = onOpenMisionVision,
-        ),
-        HomeExploreGridItem(
-          title = "Ubicación",
-          subtitle = locationConfig.addressLine,
-          icon = Icons.Filled.LocationOn,
-          testTag = "home_card_ubicacion",
-          onClick = { onNavigate(AppDestination.UBICACION) },
-        ),
-      )
-    }
 
   BoxWithConstraints(
     modifier =
@@ -289,75 +121,88 @@ fun HomeScreen(
     contentAlignment = Alignment.TopCenter,
   ) {
     val isCompactHeight = maxHeight < 660.dp
-    val horizontalPadding = if (maxWidth < 380.dp) 16.dp else 22.dp
-    val emblemSize = if (isCompactHeight) 142.dp else 164.dp
+    val horizontalPadding = if (maxWidth < 380.dp) 18.dp else 24.dp
+    val emblemSize = if (isCompactHeight) 172.dp else 208.dp
 
     Column(
       modifier =
         Modifier.widthIn(max = 620.dp)
           .fillMaxWidth()
           .verticalScroll(scrollState)
-          .padding(horizontal = horizontalPadding, vertical = 12.dp),
+          .padding(horizontal = horizontalPadding, vertical = 16.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-      // Barra superior rápida con indicador de comunidad e interruptor de Modo Oscuro (🌙 / ☀️)
-      HomeTopBar(
-        isDarkMode = isDarkMode,
-        onToggleDarkMode = onToggleDarkMode,
-      )
+      Spacer(modifier = Modifier.height(if (isCompactHeight) 6.dp else 12.dp))
 
-      Spacer(modifier = Modifier.height(if (isCompactHeight) 6.dp else 10.dp))
-
-      // Logotipo circular superior con gesto oculto de 3 segundos para Administrador
-      Box(
-        contentAlignment = Alignment.Center,
-        modifier =
-          Modifier.pointerInput(Unit) {
-              detectTapGestures(
-                onPress = {
-                  val holdJob =
-                    coroutineScope.launch {
-                      val totalMs = 3000L
-                      val stepMs = 50L
-                      var elapsed = 0L
-                      delay(250L)
-                      elapsed = 250L
-                      while (elapsed < totalMs) {
-                        holdProgress = (elapsed.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
-                        delay(stepMs)
-                        elapsed += stepMs
+      Box(modifier = Modifier.fillMaxWidth()) {
+        // Logotipo circular superior con gesto oculto de 3 segundos para Administrador
+        Box(
+          contentAlignment = Alignment.Center,
+          modifier =
+            Modifier.align(Alignment.Center)
+              .pointerInput(Unit) {
+                detectTapGestures(
+                  onPress = {
+                    val holdJob =
+                      coroutineScope.launch {
+                        val totalMs = 3000L
+                        val stepMs = 50L
+                        var elapsed = 0L
+                        delay(250L) // Pequeño umbral para no mostrar progreso en toques accidentales
+                        elapsed = 250L
+                        while (elapsed < totalMs) {
+                          holdProgress = (elapsed.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
+                          delay(stepMs)
+                          elapsed += stepMs
+                        }
+                        holdProgress = 0f
+                        onRequestAdminAccess()
                       }
-                      holdProgress = 0f
-                      onRequestAdminAccess()
-                    }
-                  tryAwaitRelease()
-                  holdJob.cancel()
-                  holdProgress = 0f
-                }
-              )
-            }
-            .testTag("home_emblem_image"),
-      ) {
-        AnimatedChurchEmblem(
-          size = emblemSize,
-          glowIntensity = 0.95f,
-          shadowElevation = 6.dp,
-        )
-        if (holdProgress > 0f) {
-          CircularProgressIndicator(
-            progress = { holdProgress },
-            modifier = Modifier.size(emblemSize + 8.dp),
-            color = MaterialTheme.colorScheme.primary,
-            strokeWidth = 3.dp,
-          )
+                    tryAwaitRelease()
+                    holdJob.cancel()
+                    holdProgress = 0f
+                  }
+                )
+              }
+              .testTag("home_emblem_image"),
+        ) {
+          ChurchEmblemImage(size = emblemSize)
+          if (holdProgress > 0f) {
+            CircularProgressIndicator(
+              progress = { holdProgress },
+              modifier = Modifier.size(emblemSize + 6.dp),
+              color = MaterialTheme.colorScheme.primary,
+              strokeWidth = 3.dp,
+            )
+          }
+        }
+
+        Surface(
+          shape = CircleShape,
+          color = MaterialTheme.colorScheme.surface,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+          shadowElevation = 2.dp,
+          modifier = Modifier.align(Alignment.TopEnd),
+        ) {
+          IconButton(
+            onClick = onToggleDarkMode,
+            modifier = Modifier.size(48.dp).testTag("home_dark_mode_toggle"),
+          ) {
+            Icon(
+              imageVector = if (isDarkMode) Icons.Filled.LightMode else Icons.Filled.DarkMode,
+              contentDescription =
+                if (isDarkMode) "Cambiar a modo claro" else "Cambiar a modo oscuro",
+              tint = MaterialTheme.colorScheme.primary,
+            )
+          }
         }
       }
 
-      Spacer(modifier = Modifier.height(if (isCompactHeight) 2.dp else 6.dp))
+      Spacer(modifier = Modifier.height(if (isCompactHeight) 10.dp else 16.dp))
 
       // Título con gesto oculto de 5 toques consecutivos para Administrador
       Text(
-        text = "Lazos de amor",
+        text = "Mila Toluca",
         style = MaterialTheme.typography.displayLarge,
         color = MaterialTheme.colorScheme.onBackground,
         textAlign = TextAlign.Center,
@@ -377,7 +222,7 @@ fun HomeScreen(
             .testTag("home_title_casa_de_paz"),
       )
 
-      Spacer(modifier = Modifier.height(8.dp))
+      Spacer(modifier = Modifier.height(10.dp))
 
       Box(
         modifier =
@@ -395,23 +240,15 @@ fun HomeScreen(
             )
       )
 
-      Spacer(modifier = Modifier.height(10.dp))
+      Spacer(modifier = Modifier.height(if (isCompactHeight) 14.dp else 20.dp))
 
-      OnlinePresenceHomePill(
-        onlineUsersCount = onlineUsersCount,
-        isAdminAuthenticated = isAdminAuthenticated,
-        onClick = onPresencePillClick,
-      )
-
-      Spacer(modifier = Modifier.height(if (isCompactHeight) 10.dp else 14.dp))
-
-      // Tarjeta destacada para el evento del día
+      // Tarjeta roja destacada para el evento del día
       TodayHighlightCard(
         featuredEvent = featuredEvent,
         onClick = { onNavigate(AppDestination.SERVICIOS) },
       )
 
-      Spacer(modifier = Modifier.height(12.dp))
+      Spacer(modifier = Modifier.height(14.dp))
 
       // Tarjeta visible de Avisos y Comunicados (sincronizada en tiempo real)
       ComunicadoHighlightCard(
@@ -420,634 +257,174 @@ fun HomeScreen(
         onClick = onOpenAvisos,
       )
 
-      Spacer(modifier = Modifier.height(18.dp))
+      Spacer(modifier = Modifier.height(14.dp))
 
-      // Cuadrícula compacta de 2 columnas bajo "EXPLORA NUESTRA IGLESIA"
+      // Tarjeta destacada de Reflexión del día (versículo de acuerdo al día)
+      ReflexionDelDiaHighlightCard(
+        reflection = todayReflection,
+        onClick = onOpenReflexionDelDia,
+      )
+
+      Spacer(modifier = Modifier.height(22.dp))
+
+      // Lista vertical de tarjetas bajo "EXPLORA NUESTRA IGLESIA"
       Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
-        Row(
-          modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
+        Text(
+          text = "EXPLORA NUESTRA IGLESIA",
+          style = MaterialTheme.typography.labelMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          fontWeight = FontWeight.Bold,
+          modifier = Modifier.padding(start = 4.dp),
+        )
+
+        HomeNavigationCard(
+          title = "Reflexión del día",
+          subtitle = "${todayReflection.verseReference} • ${todayReflection.theme}",
+          icon = Icons.Filled.WbSunny,
+          testTag = "home_card_reflexion_del_dia",
+          onClick = onOpenReflexionDelDia,
+        )
+
+        HomeNavigationCard(
+          title = "Avisos y Comunicados",
+          subtitle = comunicado.titulo,
+          icon = Icons.Filled.Campaign,
+          testTag = "home_card_avisos",
+          onClick = onOpenAvisos,
+        )
+
+        HomeNavigationCard(
+          title = "¿Cómo te sientes hoy?",
+          subtitle = "Recibe una palabra bíblica según tu estado de ánimo",
+          icon = Icons.Filled.VolunteerActivism,
+          testTag = "home_card_estado_animo",
+          onClick = onOpenEstadoAnimo,
+        )
+
+        HomeNavigationCard(
+          title = "Plan de Salvación",
+          subtitle = "El mensaje de Jesús y la Oración de Fe",
+          icon = Icons.Filled.AutoAwesome,
+          testTag = "home_card_plan_salvacion",
+          onClick = onOpenPlanSalvacion,
+        )
+
+        HomeNavigationCard(
+          title = "Misión y Visión",
+          subtitle = "Nuestro propósito, fe y pilares",
+          icon = Icons.Filled.Favorite,
+          testTag = "home_card_mision",
+          onClick = { onNavigate(AppDestination.MISION) },
+        )
+
+        HomeNavigationCard(
+          title = "Discipulado Semanal",
+          subtitle = discipulado.titulo,
+          icon = Icons.Filled.Groups,
+          testTag = "home_card_discipulado_semanal",
+          onClick = onOpenDiscipuladoSemanal,
+        )
+
+        HomeNavigationCard(
+          title = "Servicios y Discipulados",
+          subtitle = "Horarios semanales de Lunes a Domingo",
+          icon = Icons.Filled.CalendarMonth,
+          testTag = "home_card_servicios",
+          onClick = { onNavigate(AppDestination.SERVICIOS) },
+        )
+
+        HomeNavigationCard(
+          title = "Casas de Paz",
+          subtitle = "Casa de Paz 1 y 2 • Lunes y Jueves",
+          icon = Icons.Filled.Home,
+          testTag = "home_card_casas_de_paz",
+          onClick = onOpenCasasDePaz,
+        )
+
+        HomeNavigationCard(
+          title = "Semillero",
+          subtitle = "Formación espiritual y crecimiento en la Palabra",
+          icon = Icons.Filled.Spa,
+          testTag = "home_card_semillero",
+          onClick = onOpenSemillero,
+        )
+
+        HomeNavigationCard(
+          title = "Biblia",
+          subtitle = "Lectura Reina-Valera 1960 y buscador",
+          icon = Icons.Filled.MenuBook,
+          testTag = "home_card_biblia",
+          onClick = { onNavigate(AppDestination.BIBLIA) },
+        )
+
+        HomeNavigationCard(
+          title = "Ubicación",
+          subtitle = "${locationConfig.addressLine} • Google Maps",
+          icon = Icons.Filled.LocationOn,
+          testTag = "home_card_ubicacion",
+          onClick = { onNavigate(AppDestination.UBICACION) },
+        )
+      }
+
+      Spacer(modifier = Modifier.height(22.dp))
+
+      // Apartado "Trivias" con las 5 categorías de juegos bíblicos
+      Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        Text(
+          text = "Trivias",
+          style = MaterialTheme.typography.labelMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          fontWeight = FontWeight.Bold,
+          modifier = Modifier.padding(start = 4.dp).testTag("home_section_trivias"),
+        )
+
+        TriviaCategory.entries.forEach { category ->
+          TriviaCategoryCard(
+            category = category,
+            onClick = { onOpenTriviaCategory(category) },
+          )
+        }
+      }
+
+      Spacer(modifier = Modifier.height(22.dp))
+
+      // Apartado "Artículos" con lecturas y reflexiones para fortalecer la fe
+      Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        Column(modifier = Modifier.padding(start = 4.dp)) {
           Text(
-            text = "EXPLORA NUESTRA IGLESIA",
+            text = "Artículos",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontWeight = FontWeight.Bold,
+            modifier = Modifier.testTag("home_section_articulos"),
           )
+          Spacer(modifier = Modifier.height(2.dp))
           Text(
-            text = "${exploreItems.size} secciones",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.primary,
-            fontWeight = FontWeight.SemiBold,
+            text = ArticleCatalog.SECTION_SUBTITLE,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag("home_articulos_subtitle"),
           )
         }
 
-        val rows = remember(exploreItems) { exploreItems.chunked(2) }
-        rows.forEach { rowItems ->
-          Row(
-            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-          ) {
-            rowItems.forEach { item ->
-              HomeGridNavigationCard(
-                item = item,
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-              )
-            }
-          }
+        ArticleCatalog.articles.forEach { article ->
+          ArticlePreviewCard(
+            article = article,
+            onClick = { onOpenArticle(article) },
+          )
         }
       }
 
       Spacer(modifier = Modifier.height(16.dp))
-
-      // Tarjeta discreta de identificación opcional con cuenta Google (acceso libre para visitantes)
-      GoogleMemberIdentityCard(
-        isSignedInWithGoogle = isSignedInWithGoogle,
-        displayName = currentUserDisplayName,
-        email = currentUserEmail,
-        photoUrl = currentUserPhotoUrl,
-        onAuthChanged = onGoogleAuthChanged,
-      )
-
-      Spacer(modifier = Modifier.height(12.dp))
-
-      TextButton(
-        onClick = onCheckForUpdates,
-        enabled = !isCheckingForUpdate,
-        modifier = Modifier.testTag("home_check_updates_button"),
-      ) {
-        Text(
-          text =
-            if (isCheckingForUpdate) "🔄 Buscando actualizaciones..."
-            else "🔄 Buscar actualizaciones",
-          style = MaterialTheme.typography.labelMedium,
-          color = MaterialTheme.colorScheme.primary,
-          fontWeight = FontWeight.SemiBold,
-        )
-      }
-
-      Text(
-        text = "Versión instalada: $currentAppVersionLabel",
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
-
-      Spacer(modifier = Modifier.height(4.dp))
-
-      TextButton(
-        onClick = onRequestAdminAccess,
-        modifier = Modifier.testTag("home_pastoral_admin_button"),
-      ) {
-        Text(
-          text =
-            if (isAdminAuthenticated) "🔓 Panel Pastoral (Sesión Admin Activa)"
-            else "🔒 Acceso Pastoral / Admin",
-          style = MaterialTheme.typography.labelMedium,
-          color =
-            if (isAdminAuthenticated) MaterialTheme.colorScheme.primary
-            else MaterialTheme.colorScheme.onSurfaceVariant,
-          fontWeight = FontWeight.SemiBold,
-        )
-      }
-
-      Spacer(modifier = Modifier.height(14.dp))
-    }
-  }
-}
-
-@Composable
-private fun HomeTopBar(
-  isDarkMode: Boolean,
-  onToggleDarkMode: () -> Unit,
-) {
-  Row(
-    modifier = Modifier.fillMaxWidth(),
-    horizontalArrangement = Arrangement.SpaceBetween,
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    Surface(
-      shape = RoundedCornerShape(50),
-      color = MaterialTheme.colorScheme.surface,
-      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-      shadowElevation = 2.dp,
-    ) {
-      Row(
-        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(7.dp),
-      ) {
-        Box(
-          modifier =
-            Modifier.size(8.dp)
-              .clip(CircleShape)
-              .background(MaterialTheme.colorScheme.primary)
-        )
-        Text(
-          text = "Casa de Paz • Toluca",
-          style = MaterialTheme.typography.labelMedium,
-          color = MaterialTheme.colorScheme.onSurface,
-          fontWeight = FontWeight.SemiBold,
-        )
-      }
-    }
-
-    val toggleDescription =
-      if (isDarkMode) "Cambiar a modo claro" else "Cambiar a modo oscuro"
-    val toggleInteraction = remember { MutableInteractionSource() }
-    val animatedIconTint by
-      animateColorAsState(
-        targetValue = if (isDarkMode) WarmGoldAccent else MaterialTheme.colorScheme.primary,
-        animationSpec = tween(240),
-        label = "home_theme_icon_tint",
-      )
-
-    Surface(
-      onClick = onToggleDarkMode,
-      interactionSource = toggleInteraction,
-      shape = RoundedCornerShape(50),
-      color = MaterialTheme.colorScheme.surface,
-      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-      shadowElevation = 3.dp,
-      tonalElevation = 0.dp,
-      modifier =
-        Modifier.height(48.dp)
-          .bounceOnPress(toggleInteraction)
-          .semantics { contentDescription = toggleDescription }
-          .testTag("home_theme_toggle_button"),
-    ) {
-      Row(
-        modifier = Modifier.padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-      ) {
-        Icon(
-          imageVector = if (isDarkMode) Icons.Filled.LightMode else Icons.Filled.DarkMode,
-          contentDescription = null,
-          tint = animatedIconTint,
-          modifier = Modifier.size(18.dp),
-        )
-        Text(
-          text = if (isDarkMode) "☀️ Claro" else "🌙 Oscuro",
-          style = MaterialTheme.typography.labelMedium,
-          color = MaterialTheme.colorScheme.onSurface,
-          fontWeight = FontWeight.SemiBold,
-        )
-      }
-    }
-  }
-}
-
-@Composable
-private fun OnlinePresenceHomePill(
-  onlineUsersCount: Int,
-  isAdminAuthenticated: Boolean,
-  onClick: () -> Unit,
-) {
-  val label =
-    if (onlineUsersCount == 1) "🟢 1 conectado ahora"
-    else "🟢 $onlineUsersCount conectados ahora"
-  val containerColor =
-    if (isAdminAuthenticated) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-    else MaterialTheme.colorScheme.surface
-  val borderColor =
-    if (isAdminAuthenticated) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-    else MaterialTheme.colorScheme.outline
-
-  val pillContent: @Composable () -> Unit = {
-    Surface(
-      shape = RoundedCornerShape(50),
-      color = containerColor,
-      border = BorderStroke(1.dp, borderColor),
-      shadowElevation = 1.dp,
-    ) {
-      Row(
-        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-      ) {
-        Text(
-          text = label,
-          style = MaterialTheme.typography.labelMedium,
-          color = MaterialTheme.colorScheme.onSurface,
-          fontWeight = FontWeight.SemiBold,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
-        if (isAdminAuthenticated) {
-          Text(
-            text = "Ver",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.primary,
-            fontWeight = FontWeight.Bold,
-          )
-        }
-      }
-    }
-  }
-
-  if (isAdminAuthenticated) {
-    Box(
-      contentAlignment = Alignment.Center,
-      modifier =
-        Modifier.minimumInteractiveComponentSize()
-          .clip(RoundedCornerShape(50))
-          .clickable(onClick = onClick)
-          .padding(horizontal = 4.dp, vertical = 4.dp)
-          .semantics {
-            contentDescription = "$label. Toca para ver quiénes están conectados en el Panel Pastoral."
-          }
-          .testTag("home_online_presence_pill"),
-    ) {
-      pillContent()
-    }
-  } else {
-    Box(
-      contentAlignment = Alignment.Center,
-      modifier =
-        Modifier.semantics { contentDescription = label }
-          .testTag("home_online_presence_pill"),
-    ) {
-      pillContent()
-    }
-  }
-}
-
-@Composable
-private fun GoogleMemberIdentityCard(
-  isSignedInWithGoogle: Boolean,
-  displayName: String?,
-  email: String?,
-  photoUrl: String?,
-  onAuthChanged: () -> Unit,
-) {
-  val context = LocalContext.current
-  val scope = rememberCoroutineScope()
-  val credentialManager = remember(context) { CredentialManager.create(context) }
-  var isAuthBusy by remember { mutableStateOf(false) }
-  var authError by remember { mutableStateOf<String?>(null) }
-
-  Surface(
-    modifier = Modifier.fillMaxWidth().testTag("home_google_identity_card"),
-    shape = RoundedCornerShape(18.dp),
-    color = MaterialTheme.colorScheme.surface,
-    border =
-      BorderStroke(
-        1.dp,
-        if (isSignedInWithGoogle) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
-        else MaterialTheme.colorScheme.outline,
-      ),
-  ) {
-    Column(
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-      if (isSignedInWithGoogle) {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-          if (!photoUrl.isNullOrBlank()) {
-            AsyncImage(
-              model = photoUrl,
-              contentDescription = "Foto de perfil de cuenta Google",
-              contentScale = ContentScale.Crop,
-              modifier =
-                Modifier.size(38.dp)
-                  .clip(CircleShape)
-                  .background(MaterialTheme.colorScheme.primaryContainer),
-            )
-          } else {
-            Box(
-              modifier =
-                Modifier.size(38.dp)
-                  .clip(CircleShape)
-                  .background(MaterialTheme.colorScheme.primaryContainer),
-              contentAlignment = Alignment.Center,
-            ) {
-              Icon(
-                imageVector = Icons.Filled.VerifiedUser,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp),
-              )
-            }
-          }
-
-          Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-              Text(
-                text = displayName?.takeIf { it.isNotBlank() } ?: email.orEmpty().ifBlank { "Miembro" },
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-              )
-              Surface(
-                shape = RoundedCornerShape(50),
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
-              ) {
-                Text(
-                  text = stringResource(R.string.home_google_identity_verified_badge),
-                  style = MaterialTheme.typography.labelSmall,
-                  color = MaterialTheme.colorScheme.primary,
-                  fontWeight = FontWeight.Bold,
-                  maxLines = 1,
-                  modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                )
-              }
-            }
-            if (!email.isNullOrBlank()) {
-              Text(
-                text = email,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
-            }
-          }
-
-          TextButton(
-            onClick = {
-              if (isAuthBusy) return@TextButton
-              isAuthBusy = true
-              authError = null
-              signOutGoogle(
-                credentialManager = credentialManager,
-                scope = scope,
-                onSignOutComplete = {
-                  isAuthBusy = false
-                  onAuthChanged()
-                },
-              )
-            },
-            enabled = !isAuthBusy,
-            modifier =
-              Modifier.defaultMinSize(minHeight = 48.dp)
-                .testTag("home_google_signout_button"),
-          ) {
-            Text(
-              text = stringResource(R.string.home_google_identity_signout),
-              style = MaterialTheme.typography.labelMedium,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              fontWeight = FontWeight.SemiBold,
-            )
-          }
-        }
-      } else {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-          Box(
-            modifier =
-              Modifier.size(36.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)),
-            contentAlignment = Alignment.Center,
-          ) {
-            Icon(
-              imageVector = Icons.Filled.AccountCircle,
-              contentDescription = null,
-              tint = MaterialTheme.colorScheme.primary,
-              modifier = Modifier.size(20.dp),
-            )
-          }
-          Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-              text = stringResource(R.string.home_google_identity_title),
-              style = MaterialTheme.typography.labelLarge,
-              color = MaterialTheme.colorScheme.onSurface,
-              fontWeight = FontWeight.Bold,
-              maxLines = 2,
-              overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-              text = stringResource(R.string.home_google_identity_subtitle),
-              style = MaterialTheme.typography.labelSmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              maxLines = 2,
-              overflow = TextOverflow.Ellipsis,
-            )
-          }
-        }
-
-        OutlinedButton(
-          onClick = {
-            if (isAuthBusy) return@OutlinedButton
-            isAuthBusy = true
-            authError = null
-            onGoogleSignInClicked(
-              context = context,
-              credentialManager = credentialManager,
-              onAuthSuccess = {
-                isAuthBusy = false
-                onAuthChanged()
-              },
-              onAuthError = { err ->
-                isAuthBusy = false
-                authError = err
-              },
-              scope = scope,
-              onAuthCancelled = {
-                isAuthBusy = false
-              },
-            )
-          },
-          enabled = !isAuthBusy,
-          shape = RoundedCornerShape(12.dp),
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
-          colors =
-            ButtonDefaults.outlinedButtonColors(
-              contentColor = MaterialTheme.colorScheme.primary,
-            ),
-          modifier =
-            Modifier.fillMaxWidth()
-              .defaultMinSize(minHeight = 48.dp)
-              .testTag("home_google_identify_button"),
-        ) {
-          if (isAuthBusy) {
-            CircularProgressIndicator(
-              color = MaterialTheme.colorScheme.primary,
-              strokeWidth = 2.dp,
-              modifier = Modifier.size(18.dp),
-            )
-          } else {
-            Text(
-              text = stringResource(R.string.home_google_identity_cta),
-              style = MaterialTheme.typography.labelLarge,
-              fontWeight = FontWeight.SemiBold,
-            )
-          }
-        }
-      }
-
-      if (!authError.isNullOrBlank()) {
-        Text(
-          text = authError.orEmpty(),
-          style = MaterialTheme.typography.labelSmall,
-          color = MaterialTheme.colorScheme.error,
-        )
-      }
-    }
-  }
-}
-
-@Composable
-private fun HomeGridNavigationCard(
-  item: HomeExploreGridItem,
-  modifier: Modifier = Modifier,
-) {
-  val isDark = LocalIsDarkTheme.current
-  val accentColor = MaterialTheme.colorScheme.primary
-  val goldColor = if (isDark) WarmGoldAccent else MaterialTheme.colorScheme.primary
-  val interactionSource = remember { MutableInteractionSource() }
-
-  val targetBorderColor =
-    if (item.isProtagonist) {
-      if (isDark) WarmGoldAccent.copy(alpha = 0.55f) else accentColor.copy(alpha = 0.45f)
-    } else {
-      MaterialTheme.colorScheme.outline
-    }
-  val animatedBorderColor by
-    animateColorAsState(
-      targetValue = targetBorderColor,
-      animationSpec = tween(220),
-      label = "home_grid_border",
-    )
-
-  val cardBorder =
-    BorderStroke(
-      width = if (item.isProtagonist) 1.4.dp else 1.dp,
-      color = animatedBorderColor,
-    )
-
-  val iconContainerColor by
-    animateColorAsState(
-      targetValue =
-        if (item.isProtagonist) {
-          if (isDark) WarmGoldAccent.copy(alpha = 0.16f) else accentColor.copy(alpha = 0.15f)
-        } else {
-          accentColor.copy(alpha = 0.15f)
-        },
-      animationSpec = tween(220),
-      label = "home_grid_icon_bg",
-    )
-
-  val iconTint by
-    animateColorAsState(
-      targetValue = if (item.isProtagonist && isDark) WarmGoldAccent else accentColor,
-      animationSpec = tween(220),
-      label = "home_grid_icon_tint",
-    )
-
-  Card(
-    onClick = item.onClick,
-    interactionSource = interactionSource,
-    modifier = modifier.bounceOnPress(interactionSource).testTag(item.testTag),
-    shape = RoundedCornerShape(20.dp),
-    colors =
-      CardDefaults.cardColors(
-        containerColor = MaterialTheme.colorScheme.surface,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-      ),
-    border = cardBorder,
-    elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
-  ) {
-    Box(
-      modifier =
-        Modifier.fillMaxSize()
-          .then(
-            if (item.isProtagonist) {
-              Modifier.background(
-                Brush.verticalGradient(
-                  colors =
-                    listOf(
-                      goldColor.copy(alpha = if (isDark) 0.10f else 0.07f),
-                      Color.Transparent,
-                    )
-                )
-              )
-            } else {
-              Modifier
-            }
-          )
-          .padding(14.dp)
-    ) {
-      Column(
-        modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.SpaceBetween,
-      ) {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.Top,
-        ) {
-          Surface(
-            modifier = Modifier.size(44.dp),
-            shape = CircleShape,
-            color = iconContainerColor,
-            contentColor = iconTint,
-          ) {
-            Box(contentAlignment = Alignment.Center) {
-              Icon(
-                imageVector = item.icon,
-                contentDescription = null,
-                modifier = Modifier.size(22.dp),
-              )
-            }
-          }
-
-          if (item.isProtagonist && !item.protagonistTag.isNullOrBlank()) {
-            Surface(
-              shape = RoundedCornerShape(50),
-              color =
-                if (isDark) WarmGoldAccent.copy(alpha = 0.20f)
-                else accentColor.copy(alpha = 0.12f),
-              contentColor = if (isDark) WarmGoldAccent else accentColor,
-            ) {
-              Text(
-                text = item.protagonistTag,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-              )
-            }
-          }
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        Column {
-          Text(
-            text = item.title,
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurface,
-            fontWeight = FontWeight.Bold,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-          )
-          Spacer(modifier = Modifier.height(3.dp))
-          Text(
-            text = item.subtitle,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-          )
-        }
-      }
     }
   }
 }
@@ -1058,20 +435,15 @@ private fun ComunicadoHighlightCard(
   isCloudSyncActive: Boolean,
   onClick: () -> Unit,
 ) {
-  val interactionSource = remember { MutableInteractionSource() }
   Card(
     onClick = onClick,
-    interactionSource = interactionSource,
-    modifier =
-      Modifier.fillMaxWidth()
-        .bounceOnPress(interactionSource)
-        .testTag("home_avisos_highlight_card"),
+    modifier = Modifier.fillMaxWidth().testTag("home_avisos_highlight_card"),
     shape = RoundedCornerShape(20.dp),
     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
-    elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+    border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
   ) {
-    Column(modifier = Modifier.fillMaxWidth().padding(15.dp)) {
+    Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
       Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -1080,7 +452,7 @@ private fun ComunicadoHighlightCard(
         InfoBadgePill(
           text = "AVISOS Y COMUNICADOS",
           icon = Icons.Filled.Campaign,
-          containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+          containerColor = MaterialTheme.colorScheme.primaryContainer,
           contentColor = MaterialTheme.colorScheme.primary,
         )
         Text(
@@ -1091,7 +463,7 @@ private fun ComunicadoHighlightCard(
         )
       }
 
-      Spacer(modifier = Modifier.height(8.dp))
+      Spacer(modifier = Modifier.height(10.dp))
 
       Text(
         text = comunicado.titulo,
@@ -1110,7 +482,7 @@ private fun ComunicadoHighlightCard(
         color = MaterialTheme.colorScheme.primary,
       )
 
-      Spacer(modifier = Modifier.height(5.dp))
+      Spacer(modifier = Modifier.height(6.dp))
 
       Row(
         modifier = Modifier.fillMaxWidth(),
@@ -1137,42 +509,101 @@ private fun ComunicadoHighlightCard(
 }
 
 @Composable
+private fun ReflexionDelDiaHighlightCard(
+  reflection: DailyReflection,
+  onClick: () -> Unit,
+) {
+  Card(
+    onClick = onClick,
+    modifier = Modifier.fillMaxWidth().testTag("home_reflexion_highlight_card"),
+    shape = RoundedCornerShape(20.dp),
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+  ) {
+    Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        InfoBadgePill(
+          text = "REFLEXIÓN DEL DÍA",
+          icon = Icons.Filled.WbSunny,
+          containerColor = MaterialTheme.colorScheme.primaryContainer,
+          contentColor = MaterialTheme.colorScheme.primary,
+        )
+        Text(
+          text = reflection.theme,
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.primary,
+          fontWeight = FontWeight.SemiBold,
+        )
+      }
+
+      Spacer(modifier = Modifier.height(10.dp))
+
+      Text(
+        text = "\"${reflection.verseText}\"",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurface,
+        maxLines = 3,
+        overflow = TextOverflow.Ellipsis,
+      )
+
+      Spacer(modifier = Modifier.height(8.dp))
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(
+          text = reflection.verseReference,
+          style = MaterialTheme.typography.labelMedium,
+          color = MaterialTheme.colorScheme.primary,
+          fontWeight = FontWeight.Bold,
+          modifier = Modifier.weight(1f),
+        )
+        Icon(
+          imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+          contentDescription = "Abrir Reflexión del día",
+          tint = MaterialTheme.colorScheme.primary,
+          modifier = Modifier.size(18.dp),
+        )
+      }
+    }
+  }
+}
+
+@Composable
 private fun TodayHighlightCard(
   featuredEvent: FeaturedEventDisplay,
   onClick: () -> Unit,
 ) {
-  val isDark = LocalIsDarkTheme.current
-  val gradientColors =
-    if (isDark) {
-      listOf(DarkHeroBannerStart, DarkHeroBannerEnd)
-    } else {
-      listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary)
-    }
-  val contentInk = if (isDark) IvoryText else MaterialTheme.colorScheme.onPrimary
-  val interactionSource = remember { MutableInteractionSource() }
-
   Card(
     onClick = onClick,
-    interactionSource = interactionSource,
-    modifier =
-      Modifier.fillMaxWidth()
-        .bounceOnPress(interactionSource)
-        .testTag("home_today_card"),
+    modifier = Modifier.fillMaxWidth().testTag("home_today_card"),
     shape = RoundedCornerShape(22.dp),
     colors =
       CardDefaults.cardColors(
         containerColor = Color.Transparent,
-        contentColor = contentInk,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
       ),
-    border =
-      if (isDark) BorderStroke(1.dp, WarmGoldAccent.copy(alpha = 0.35f)) else null,
     elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
   ) {
     Box(
       modifier =
         Modifier.fillMaxWidth()
-          .background(Brush.linearGradient(colors = gradientColors))
-          .padding(16.dp)
+          .background(
+            Brush.linearGradient(
+              colors =
+                listOf(
+                  MaterialTheme.colorScheme.primary,
+                  MaterialTheme.colorScheme.secondary,
+                )
+            )
+          )
+          .padding(18.dp)
     ) {
       Column {
         Row(
@@ -1183,22 +614,20 @@ private fun TodayHighlightCard(
           InfoBadgePill(
             text = featuredEvent.badgeText,
             icon = Icons.Filled.Schedule,
-            containerColor =
-              if (isDark) WarmGoldAccent.copy(alpha = 0.22f)
-              else contentInk.copy(alpha = 0.18f),
-            contentColor = if (isDark) WarmGoldAccent else contentInk,
+            containerColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.18f),
+            contentColor = MaterialTheme.colorScheme.onPrimary,
           )
           if (featuredEvent.timeText.isNotBlank()) {
             Text(
               text = featuredEvent.timeText,
               style = MaterialTheme.typography.titleSmall,
-              color = contentInk,
+              color = MaterialTheme.colorScheme.onPrimary,
               fontWeight = FontWeight.Bold,
             )
           }
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
         Row(
           modifier = Modifier.fillMaxWidth(),
@@ -1209,14 +638,14 @@ private fun TodayHighlightCard(
             Text(
               text = featuredEvent.title,
               style = MaterialTheme.typography.headlineSmall,
-              color = contentInk,
+              color = MaterialTheme.colorScheme.onPrimary,
             )
             if (featuredEvent.subtitleAndLocation.isNotBlank()) {
               Spacer(modifier = Modifier.height(2.dp))
               Text(
                 text = featuredEvent.subtitleAndLocation,
                 style = MaterialTheme.typography.bodyMedium,
-                color = contentInk.copy(alpha = 0.90f),
+                color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.90f),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
               )
@@ -1226,10 +655,205 @@ private fun TodayHighlightCard(
           Icon(
             imageVector = Icons.AutoMirrored.Filled.ArrowForward,
             contentDescription = "Ver agenda semanal",
-            tint = contentInk,
+            tint = MaterialTheme.colorScheme.onPrimary,
             modifier = Modifier.size(20.dp),
           )
         }
+      }
+    }
+  }
+}
+
+@Composable
+private fun HomeNavigationCard(
+  title: String,
+  subtitle: String,
+  icon: ImageVector,
+  testTag: String,
+  onClick: () -> Unit,
+) {
+  Card(
+    onClick = onClick,
+    modifier = Modifier.fillMaxWidth().testTag(testTag),
+    shape = RoundedCornerShape(18.dp),
+    colors =
+      CardDefaults.cardColors(
+        containerColor = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+      ),
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Surface(
+        modifier = Modifier.size(44.dp),
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.primary,
+      ) {
+        Box(contentAlignment = Alignment.Center) {
+          Icon(
+            imageVector = icon,
+            contentDescription = null,
+            modifier = Modifier.size(22.dp),
+          )
+        }
+      }
+
+      Spacer(modifier = Modifier.width(14.dp))
+
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+          text = title,
+          style = MaterialTheme.typography.titleMedium,
+          color = MaterialTheme.colorScheme.onSurface,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+          text = subtitle,
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+
+      Spacer(modifier = Modifier.width(8.dp))
+
+      Surface(
+        modifier = Modifier.size(32.dp),
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.background,
+        contentColor = MaterialTheme.colorScheme.primary,
+      ) {
+        Box(contentAlignment = Alignment.Center) {
+          Icon(
+            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+            contentDescription = null,
+            modifier = Modifier.size(16.dp),
+          )
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun TriviaCategoryCard(
+  category: TriviaCategory,
+  onClick: () -> Unit,
+) {
+  Card(
+    onClick = onClick,
+    modifier = Modifier.fillMaxWidth().testTag("home_trivia_card_${category.id}"),
+    shape = RoundedCornerShape(20.dp),
+    colors =
+      CardDefaults.cardColors(
+        containerColor = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+      ),
+    border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
+    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Surface(
+        modifier = Modifier.size(44.dp),
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.primary,
+      ) {
+        Box(contentAlignment = Alignment.Center) {
+          Icon(
+            imageVector = category.icon,
+            contentDescription = null,
+            modifier = Modifier.size(22.dp),
+          )
+        }
+      }
+
+      Spacer(modifier = Modifier.width(14.dp))
+
+      Text(
+        text = category.title,
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.onSurface,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.weight(1f),
+      )
+
+      Spacer(modifier = Modifier.width(10.dp))
+
+      Icon(
+        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+        contentDescription = "Jugar trivia ${category.title}",
+        tint = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.size(18.dp),
+      )
+    }
+  }
+}
+
+@Composable
+private fun ArticlePreviewCard(
+  article: ChurchArticle,
+  onClick: () -> Unit,
+) {
+  Card(
+    onClick = onClick,
+    modifier = Modifier.fillMaxWidth().testTag("home_articulo_card_${article.id}"),
+    shape = RoundedCornerShape(20.dp),
+    colors =
+      CardDefaults.cardColors(
+        containerColor = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+      ),
+    border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
+    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+  ) {
+    Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+      InfoBadgePill(
+        text = article.type.badgeLabel.uppercase(),
+        containerColor = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.primary,
+      )
+
+      Spacer(modifier = Modifier.height(10.dp))
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = article.title,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            fontWeight = FontWeight.Bold,
+          )
+          Spacer(modifier = Modifier.height(4.dp))
+          Text(
+            text = article.excerpt,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+
+        Spacer(modifier = Modifier.width(10.dp))
+
+        Icon(
+          imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+          contentDescription = "Leer ${article.title}",
+          tint = MaterialTheme.colorScheme.primary,
+          modifier = Modifier.size(18.dp),
+        )
       }
     }
   }
