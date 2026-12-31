@@ -15,6 +15,8 @@ import androidx.core.content.ContextCompat
 import com.example.MainActivity
 import com.example.R
 import com.example.model.ChurchEventItem
+import com.example.model.DailyReflection
+import com.example.model.DailyReflectionCatalog
 import com.example.model.DiscipuladoItem
 import com.example.model.PastoralChatThread
 import com.example.model.PrayerRequestItem
@@ -47,10 +49,19 @@ object EventNotificationManager {
   const val SERMON_CHANNEL_DESCRIPTION =
     "Avisos de nuevas prédicas y transmisiones en vivo en Lazos de amor"
 
+  const val DAILY_REFLECTION_CHANNEL_ID = "lazos_amor_reflexion_diaria_channel"
+  const val DAILY_REFLECTION_CHANNEL_NAME = "Reflexión del día"
+  const val DAILY_REFLECTION_CHANNEL_DESCRIPTION =
+    "Versículo bíblico y reflexión devocional diaria en Lazos de amor"
+
+  const val ACTION_DAILY_REFLECTION_ALARM =
+    "com.example.notifications.ACTION_DAILY_REFLECTION_ALARM"
+
   const val EXTRA_OPEN_EVENTS = "extra_open_events"
   const val EXTRA_OPEN_PASTORAL_CHAT = "extra_open_pastoral_chat"
   const val EXTRA_OPEN_DISCIPULADO = "extra_open_discipulado"
   const val EXTRA_OPEN_SERVICES = "extra_open_services"
+  const val EXTRA_OPEN_DAILY_REFLECTION = "extra_open_daily_reflection"
   const val EXTRA_OPEN_PASTORAL_PANEL_CHAT = "extra_open_pastoral_panel_chat"
   const val EXTRA_OPEN_PASTORAL_PANEL_PRAYER = "extra_open_pastoral_panel_prayer"
   const val EXTRA_ADMIN_CHAT_ID = "extra_admin_chat_id"
@@ -63,6 +74,9 @@ object EventNotificationManager {
 
   const val REMINDER_TYPE_ONE_DAY = "1d"
   const val REMINDER_TYPE_TWO_HOURS = "2h"
+
+  private const val DAILY_REFLECTION_NOTIFICATION_ID = 7023
+  private const val DAILY_REFLECTION_ALARM_REQUEST_CODE = 7024
 
   private val ONE_DAY_MS = TimeUnit.DAYS.toMillis(1)
   private val TWO_HOURS_MS = TimeUnit.HOURS.toMillis(2)
@@ -119,6 +133,18 @@ object EventNotificationManager {
           }
         manager.createNotificationChannel(sermonChannel)
       }
+      if (manager.getNotificationChannel(DAILY_REFLECTION_CHANNEL_ID) == null) {
+        val reflectionChannel =
+          NotificationChannel(
+            DAILY_REFLECTION_CHANNEL_ID,
+            DAILY_REFLECTION_CHANNEL_NAME,
+            NotificationManager.IMPORTANCE_HIGH,
+          ).apply {
+            description = DAILY_REFLECTION_CHANNEL_DESCRIPTION
+            enableVibration(true)
+          }
+        manager.createNotificationChannel(reflectionChannel)
+      }
     }
   }
 
@@ -129,6 +155,110 @@ object EventNotificationManager {
     } else {
       true
     }
+
+  fun canPostNotifications(context: Context): Boolean =
+    hasNotificationPermission(context) &&
+      NotificationManagerCompat.from(context).areNotificationsEnabled()
+
+  fun notifyDailyReflection(
+    context: Context,
+    reflection: DailyReflection = DailyReflectionCatalog.reflectionForOffset(0),
+  ): Boolean {
+    ensureChannel(context)
+    if (!canPostNotifications(context)) return false
+
+    val body = "\"${reflection.verseText}\" — ${reflection.verseReference}"
+    val openIntent =
+      Intent(context, MainActivity::class.java).apply {
+        flags =
+          Intent.FLAG_ACTIVITY_NEW_TASK or
+            Intent.FLAG_ACTIVITY_CLEAR_TOP or
+            Intent.FLAG_ACTIVITY_SINGLE_TOP
+        putExtra(EXTRA_OPEN_DAILY_REFLECTION, true)
+      }
+    val contentIntent =
+      PendingIntent.getActivity(
+        context,
+        DAILY_REFLECTION_NOTIFICATION_ID,
+        openIntent,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+      )
+
+    val notification =
+      NotificationCompat.Builder(context, DAILY_REFLECTION_CHANNEL_ID)
+        .setSmallIcon(R.drawable.ic_event_calendar_notification)
+        .setContentTitle("Reflexión del día · Lazos de amor")
+        .setContentText(body)
+        .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+        .setPriority(NotificationCompat.PRIORITY_HIGH)
+        .setAutoCancel(true)
+        .setContentIntent(contentIntent)
+        .build()
+
+    return runCatching {
+      NotificationManagerCompat.from(context).notify(DAILY_REFLECTION_NOTIFICATION_ID, notification)
+      true
+    }.getOrDefault(false)
+  }
+
+  fun scheduleDailyReflectionAlarm(
+    context: Context,
+    hour: Int,
+    minute: Int,
+    lastNotifiedDateKey: String = "",
+    nowMillis: Long = System.currentTimeMillis(),
+  ): Long {
+    ensureChannel(context)
+    val triggerAt =
+      DailyReflectionNotificationStore.computeNextTriggerAtMillis(
+        hour = hour,
+        minute = minute,
+        nowMillis = nowMillis,
+        lastNotifiedDateKey = lastNotifiedDateKey,
+      )
+    val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return triggerAt
+    val pendingIntent = buildDailyReflectionAlarmPendingIntent(context)
+    runCatching {
+      alarmManager.setAndAllowWhileIdle(
+        AlarmManager.RTC_WAKEUP,
+        triggerAt,
+        pendingIntent,
+      )
+    }
+    return triggerAt
+  }
+
+  fun cancelDailyReflectionAlarm(context: Context) {
+    val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+    val intent =
+      Intent(context, DailyReflectionReceiver::class.java).apply {
+        action = ACTION_DAILY_REFLECTION_ALARM
+      }
+    val existing =
+      PendingIntent.getBroadcast(
+        context,
+        DAILY_REFLECTION_ALARM_REQUEST_CODE,
+        intent,
+        PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+      )
+    if (existing != null) {
+      alarmManager.cancel(existing)
+      existing.cancel()
+    }
+  }
+
+  private fun buildDailyReflectionAlarmPendingIntent(context: Context): PendingIntent {
+    val intent =
+      Intent(context, DailyReflectionReceiver::class.java).apply {
+        action = ACTION_DAILY_REFLECTION_ALARM
+      }
+    return PendingIntent.getBroadcast(
+      context,
+      DAILY_REFLECTION_ALARM_REQUEST_CODE,
+      intent,
+      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+  }
 
   fun notifyNewEvent(context: Context, event: ChurchEventItem): Boolean {
     ensureChannel(context)

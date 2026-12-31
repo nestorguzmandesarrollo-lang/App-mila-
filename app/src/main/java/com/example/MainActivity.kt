@@ -9,9 +9,16 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -20,14 +27,22 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -38,6 +53,7 @@ import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
@@ -48,6 +64,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -93,8 +110,10 @@ import com.example.ui.screens.SemilleroScreen
 import com.example.ui.screens.ServicesScreen
 import com.example.ui.screens.TriviaGameScreen
 import com.example.ui.theme.CasaDePazTheme
+import com.example.ui.theme.CrimsonPrimary
 import com.example.ui.theme.DarkCardSurface
 import com.example.ui.theme.DarkCharcoalCanvas
+import com.example.ui.theme.PureWhite
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
@@ -102,6 +121,7 @@ private data class NotificationNavPayload(
   val openEvents: Boolean,
   val eventId: String?,
   val openPastoralChat: Boolean,
+  val openDailyReflection: Boolean = false,
   val nonce: Long = System.nanoTime(),
 )
 
@@ -146,6 +166,7 @@ class MainActivity : ComponentActivity() {
           openEvents = target.openEvents,
           eventId = target.eventId,
           openPastoralChat = target.openPastoralChat,
+          openDailyReflection = target.openDailyReflection,
         )
         pendingNotificationNav.value = null
       }
@@ -176,12 +197,15 @@ class MainActivity : ComponentActivity() {
     val eventId = intent.getStringExtra(EventNotificationManager.EXTRA_EVENT_ID)
     val openPastoralChat =
       intent.getBooleanExtra(EventNotificationManager.EXTRA_OPEN_PASTORAL_CHAT, false)
-    if (openEvents || openPastoralChat) {
+    val openDailyReflection =
+      intent.getBooleanExtra(EventNotificationManager.EXTRA_OPEN_DAILY_REFLECTION, false)
+    if (openEvents || openPastoralChat || openDailyReflection) {
       pendingNotificationNav.value =
         NotificationNavPayload(
           openEvents = openEvents,
           eventId = eventId,
           openPastoralChat = openPastoralChat,
+          openDailyReflection = openDailyReflection,
         )
     }
   }
@@ -211,6 +235,7 @@ fun CasaDePazApp(
     val credentialManager = CredentialManager.create(context)
     attemptAutoSignIn(context, credentialManager)
     viewModel.refreshAuthState()
+    viewModel.refreshNotificationCapability()
     viewModel.checkForUpdates(ignoreSkipped = false)
   }
 
@@ -374,6 +399,12 @@ fun CasaDePazApp(
           viewModel.closeReflexionDelDia()
           navigateTo(AppDestination.BIBLIA)
         },
+        notificationPrefs = uiState.dailyReflectionPrefs,
+        canPostNotifications = uiState.canDeliverBackgroundNotification,
+        onSetReminderEnabled = viewModel::setDailyReflectionReminderEnabled,
+        onSetReminderTime = viewModel::setDailyReflectionReminderTime,
+        onScreenOpened = viewModel::markDailyReflectionReadToday,
+        onRefreshNotificationPermission = viewModel::refreshNotificationCapability,
       )
     }
 
@@ -500,36 +531,54 @@ fun CasaDePazApp(
 
               VerticalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outline)
 
-              Box(modifier = Modifier.weight(1f).fillMaxSize()) {
-                CasaDePazScreenSwitch(
-                  currentDestination = currentDestination,
-                  uiState = uiState,
-                  bibleViewModel = bibleViewModel,
-                  onToggleDarkMode = viewModel::toggleDarkMode,
-                  onOpenSettings = viewModel::openSettings,
-                  onNavigate = navigateTo,
-                  onOpenPlanSalvacion = viewModel::openPlanSalvacion,
-                  onOpenMissionVision = viewModel::openMissionVision,
-                  onOpenCasasDePaz = viewModel::openCasasDePaz,
-                  onOpenSemillero = viewModel::openSemillero,
-                  onOpenAvisos = viewModel::openAvisos,
-                  onOpenEstadoAnimo = viewModel::openEstadoAnimo,
-                  onOpenReflexionDelDia = viewModel::openReflexionDelDia,
-                  onOpenTriviaCategory = viewModel::openTriviaCategory,
-                  onCloseTriviaCategory = viewModel::closeTriviaCategory,
-                  onOpenArticle = viewModel::openArticle,
-                  onCloseArticle = viewModel::closeArticle,
-                  onOpenEvents = { viewModel.openEvents() },
-                  onOpenPastoralChat = viewModel::openPastoralChat,
-                  onRequestAdminAccess = viewModel::openAdminPinDialog,
-                  onSelectFilter = viewModel::selectScheduleFilter,
-                  onToggleExpand = viewModel::toggleScheduleExpanded,
-                  onGoogleAuthSuccess = viewModel::refreshAuthState,
-                  onSubmitPrayerRequest = viewModel::submitPrayerRequest,
-                  onShowMessage = { message ->
-                    coroutineScope.launch { snackbarHostState.showSnackbar(message) }
-                  },
-                )
+              Column(modifier = Modifier.weight(1f).fillMaxSize()) {
+                AnimatedVisibility(
+                  visible =
+                    uiState.shouldShowDailyReflectionBanner &&
+                      uiState.activeTriviaCategory == null &&
+                      uiState.activeArticleId == null,
+                  enter = expandVertically() + fadeIn(),
+                  exit = shrinkVertically() + fadeOut(),
+                ) {
+                  DailyReflectionTopBanner(
+                    verseReference = uiState.todayReflection.verseReference,
+                    verseText = uiState.todayReflection.verseText,
+                    onOpenReflection = viewModel::openReflexionDelDia,
+                    onDismiss = viewModel::dismissDailyReflectionBannerToday,
+                  )
+                }
+
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                  CasaDePazScreenSwitch(
+                    currentDestination = currentDestination,
+                    uiState = uiState,
+                    bibleViewModel = bibleViewModel,
+                    onToggleDarkMode = viewModel::toggleDarkMode,
+                    onOpenSettings = viewModel::openSettings,
+                    onNavigate = navigateTo,
+                    onOpenPlanSalvacion = viewModel::openPlanSalvacion,
+                    onOpenMissionVision = viewModel::openMissionVision,
+                    onOpenCasasDePaz = viewModel::openCasasDePaz,
+                    onOpenSemillero = viewModel::openSemillero,
+                    onOpenAvisos = viewModel::openAvisos,
+                    onOpenEstadoAnimo = viewModel::openEstadoAnimo,
+                    onOpenReflexionDelDia = viewModel::openReflexionDelDia,
+                    onOpenTriviaCategory = viewModel::openTriviaCategory,
+                    onCloseTriviaCategory = viewModel::closeTriviaCategory,
+                    onOpenArticle = viewModel::openArticle,
+                    onCloseArticle = viewModel::closeArticle,
+                    onOpenEvents = { viewModel.openEvents() },
+                    onOpenPastoralChat = viewModel::openPastoralChat,
+                    onRequestAdminAccess = viewModel::openAdminPinDialog,
+                    onSelectFilter = viewModel::selectScheduleFilter,
+                    onToggleExpand = viewModel::toggleScheduleExpanded,
+                    onGoogleAuthSuccess = viewModel::refreshAuthState,
+                    onSubmitPrayerRequest = viewModel::submitPrayerRequest,
+                    onShowMessage = { message ->
+                      coroutineScope.launch { snackbarHostState.showSnackbar(message) }
+                    },
+                  )
+                }
               }
             }
           }
@@ -582,41 +631,59 @@ fun CasaDePazApp(
               }
             },
           ) { innerPadding ->
-            Box(
+            Column(
               modifier =
                 Modifier.fillMaxSize()
                   .padding(innerPadding)
                   .windowInsetsPadding(WindowInsets(0))
             ) {
-              CasaDePazScreenSwitch(
-                currentDestination = currentDestination,
-                uiState = uiState,
-                bibleViewModel = bibleViewModel,
-                onToggleDarkMode = viewModel::toggleDarkMode,
-                onOpenSettings = viewModel::openSettings,
-                onNavigate = navigateTo,
-                onOpenPlanSalvacion = viewModel::openPlanSalvacion,
-                onOpenMissionVision = viewModel::openMissionVision,
-                onOpenCasasDePaz = viewModel::openCasasDePaz,
-                onOpenSemillero = viewModel::openSemillero,
-                onOpenAvisos = viewModel::openAvisos,
-                onOpenEstadoAnimo = viewModel::openEstadoAnimo,
-                onOpenReflexionDelDia = viewModel::openReflexionDelDia,
-                onOpenTriviaCategory = viewModel::openTriviaCategory,
-                onCloseTriviaCategory = viewModel::closeTriviaCategory,
-                onOpenArticle = viewModel::openArticle,
-                onCloseArticle = viewModel::closeArticle,
-                onOpenEvents = { viewModel.openEvents() },
-                onOpenPastoralChat = viewModel::openPastoralChat,
-                onRequestAdminAccess = viewModel::openAdminPinDialog,
-                onSelectFilter = viewModel::selectScheduleFilter,
-                onToggleExpand = viewModel::toggleScheduleExpanded,
-                onGoogleAuthSuccess = viewModel::refreshAuthState,
-                onSubmitPrayerRequest = viewModel::submitPrayerRequest,
-                onShowMessage = { message ->
-                  coroutineScope.launch { snackbarHostState.showSnackbar(message) }
-                },
-              )
+              AnimatedVisibility(
+                visible =
+                  uiState.shouldShowDailyReflectionBanner &&
+                    uiState.activeTriviaCategory == null &&
+                    uiState.activeArticleId == null,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut(),
+              ) {
+                DailyReflectionTopBanner(
+                  verseReference = uiState.todayReflection.verseReference,
+                  verseText = uiState.todayReflection.verseText,
+                  onOpenReflection = viewModel::openReflexionDelDia,
+                  onDismiss = viewModel::dismissDailyReflectionBannerToday,
+                )
+              }
+
+              Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                CasaDePazScreenSwitch(
+                  currentDestination = currentDestination,
+                  uiState = uiState,
+                  bibleViewModel = bibleViewModel,
+                  onToggleDarkMode = viewModel::toggleDarkMode,
+                  onOpenSettings = viewModel::openSettings,
+                  onNavigate = navigateTo,
+                  onOpenPlanSalvacion = viewModel::openPlanSalvacion,
+                  onOpenMissionVision = viewModel::openMissionVision,
+                  onOpenCasasDePaz = viewModel::openCasasDePaz,
+                  onOpenSemillero = viewModel::openSemillero,
+                  onOpenAvisos = viewModel::openAvisos,
+                  onOpenEstadoAnimo = viewModel::openEstadoAnimo,
+                  onOpenReflexionDelDia = viewModel::openReflexionDelDia,
+                  onOpenTriviaCategory = viewModel::openTriviaCategory,
+                  onCloseTriviaCategory = viewModel::closeTriviaCategory,
+                  onOpenArticle = viewModel::openArticle,
+                  onCloseArticle = viewModel::closeArticle,
+                  onOpenEvents = { viewModel.openEvents() },
+                  onOpenPastoralChat = viewModel::openPastoralChat,
+                  onRequestAdminAccess = viewModel::openAdminPinDialog,
+                  onSelectFilter = viewModel::selectScheduleFilter,
+                  onToggleExpand = viewModel::toggleScheduleExpanded,
+                  onGoogleAuthSuccess = viewModel::refreshAuthState,
+                  onSubmitPrayerRequest = viewModel::submitPrayerRequest,
+                  onShowMessage = { message ->
+                    coroutineScope.launch { snackbarHostState.showSnackbar(message) }
+                  },
+                )
+              }
             }
           }
         }
@@ -786,6 +853,83 @@ private fun CasaDePazScreenSwitch(
           onOpenCasasDePaz = onOpenCasasDePaz,
         )
       AppDestination.BIBLIA -> BibliaScreen(viewModel = bibleViewModel)
+    }
+  }
+}
+
+@Composable
+private fun DailyReflectionTopBanner(
+  verseReference: String,
+  verseText: String,
+  onOpenReflection: () -> Unit,
+  onDismiss: () -> Unit,
+) {
+  Surface(
+    color = CrimsonPrimary,
+    contentColor = PureWhite,
+    shadowElevation = 2.dp,
+    modifier =
+      Modifier
+        .fillMaxWidth()
+        .clickable(onClick = onOpenReflection)
+        .testTag("daily_reflection_fallback_banner"),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Surface(
+        modifier = Modifier.size(32.dp),
+        shape = CircleShape,
+        color = PureWhite.copy(alpha = 0.18f),
+      ) {
+        Box(contentAlignment = Alignment.Center) {
+          Icon(
+            imageVector = Icons.Filled.WbSunny,
+            contentDescription = null,
+            tint = PureWhite,
+            modifier = Modifier.size(18.dp),
+          )
+        }
+      }
+
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+          text = "Reflexión del día · Lazos de amor",
+          style = MaterialTheme.typography.labelMedium,
+          color = PureWhite,
+          fontWeight = FontWeight.Bold,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+          text = "\"$verseText\" — $verseReference",
+          style = MaterialTheme.typography.bodySmall,
+          color = PureWhite.copy(alpha = 0.92f),
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+
+      Text(
+        text = "Leer",
+        style = MaterialTheme.typography.labelMedium,
+        color = PureWhite,
+        fontWeight = FontWeight.Bold,
+      )
+
+      IconButton(
+        onClick = onDismiss,
+        modifier = Modifier.testTag("daily_reflection_banner_dismiss_button"),
+      ) {
+        Icon(
+          imageVector = Icons.Filled.Close,
+          contentDescription = "Cerrar aviso",
+          tint = PureWhite,
+          modifier = Modifier.size(18.dp),
+        )
+      }
     }
   }
 }

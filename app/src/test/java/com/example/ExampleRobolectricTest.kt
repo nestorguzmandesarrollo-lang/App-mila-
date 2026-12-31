@@ -393,5 +393,116 @@ class ExampleRobolectricTest {
     viewModel.closeArticle()
     assertNull(viewModel.uiState.value.activeArticleId)
   }
+
+  @Test
+  fun `daily reflection store defaults to 8am, computes next trigger, and deduplicates same-day delivery`() {
+    runBlocking {
+      val context = ApplicationProvider.getApplicationContext<Context>()
+      val store = com.example.notifications.DailyReflectionNotificationStore(context)
+      val initial = store.getPrefs()
+      assertEquals(8, initial.hour)
+      assertEquals(0, initial.minute)
+      assertFalse(initial.enabled)
+
+      val tz = java.util.TimeZone.getTimeZone("America/Mexico_City")
+      val morningCal =
+        java.util.Calendar.getInstance(tz).apply {
+          set(2026, java.util.Calendar.DECEMBER, 30, 7, 15, 0)
+          set(java.util.Calendar.MILLISECOND, 0)
+        }
+      val todayKey =
+        com.example.notifications.DailyReflectionNotificationStore.localDateKey(
+          morningCal.timeInMillis,
+          tz,
+        )
+      assertEquals("2026-12-30", todayKey)
+
+      // Antes de las 8:00 a. m. programa para hoy a las 8:00 a. m.
+      val triggerBeforeEight =
+        com.example.notifications.DailyReflectionNotificationStore.computeNextTriggerAtMillis(
+          hour = 8,
+          minute = 0,
+          nowMillis = morningCal.timeInMillis,
+          lastNotifiedDateKey = "",
+          timeZone = tz,
+        )
+      val triggerCal1 =
+        java.util.Calendar.getInstance(tz).apply { timeInMillis = triggerBeforeEight }
+      assertEquals(30, triggerCal1.get(java.util.Calendar.DAY_OF_MONTH))
+      assertEquals(8, triggerCal1.get(java.util.Calendar.HOUR_OF_DAY))
+      assertEquals(0, triggerCal1.get(java.util.Calendar.MINUTE))
+
+      // Si ya se notificó hoy, programa para mañana a las 8:00 a. m.
+      val triggerAlreadyNotified =
+        com.example.notifications.DailyReflectionNotificationStore.computeNextTriggerAtMillis(
+          hour = 8,
+          minute = 0,
+          nowMillis = morningCal.timeInMillis,
+          lastNotifiedDateKey = todayKey,
+          timeZone = tz,
+        )
+      val triggerCal2 =
+        java.util.Calendar.getInstance(tz).apply { timeInMillis = triggerAlreadyNotified }
+      assertEquals(31, triggerCal2.get(java.util.Calendar.DAY_OF_MONTH))
+
+      // Después de la hora configurada programa para mañana
+      val afternoonCal =
+        java.util.Calendar.getInstance(tz).apply {
+          set(2026, java.util.Calendar.DECEMBER, 30, 9, 30, 0)
+          set(java.util.Calendar.MILLISECOND, 0)
+        }
+      val triggerAfterEight =
+        com.example.notifications.DailyReflectionNotificationStore.computeNextTriggerAtMillis(
+          hour = 8,
+          minute = 0,
+          nowMillis = afternoonCal.timeInMillis,
+          lastNotifiedDateKey = "",
+          timeZone = tz,
+        )
+      val triggerCal3 =
+        java.util.Calendar.getInstance(tz).apply { timeInMillis = triggerAfterEight }
+      assertEquals(31, triggerCal3.get(java.util.Calendar.DAY_OF_MONTH))
+
+      // Persistencia en DataStore
+      val updatedEnabled = store.setEnabled(true)
+      assertTrue(updatedEnabled.enabled)
+      val updatedTime = store.setTime(6, 45)
+      assertEquals(6, updatedTime.hour)
+      assertEquals(45, updatedTime.minute)
+      assertEquals(
+        "6:45 a. m.",
+        com.example.notifications.DailyReflectionNotificationStore.formatTime12Hour(6, 45),
+      )
+
+      store.markNotifiedToday(todayKey)
+      assertFalse(
+        com.example.notifications.DailyReflectionNotificationStore.isDueTodayAndUnnotified(
+          store.getPrefs(),
+          afternoonCal.timeInMillis,
+          tz,
+        ),
+      )
+    }
+  }
+
+  @Test
+  fun `daily reflection notification intent opens full screen and dismisses fallback banner`() {
+    val app = ApplicationProvider.getApplicationContext<Application>()
+    val viewModel = com.example.ui.ChurchViewModel(app)
+
+    viewModel.handleNotificationIntent(
+      openEvents = false,
+      eventId = null,
+      openPastoralChat = false,
+      openDailyReflection = true,
+    )
+
+    assertTrue(viewModel.uiState.value.isReflexionDelDiaOpen)
+    assertFalse(viewModel.uiState.value.shouldShowDailyReflectionBanner)
+
+    viewModel.closeReflexionDelDia()
+    assertFalse(viewModel.uiState.value.isReflexionDelDiaOpen)
+    assertFalse(viewModel.uiState.value.shouldShowDailyReflectionBanner)
+  }
 }
 

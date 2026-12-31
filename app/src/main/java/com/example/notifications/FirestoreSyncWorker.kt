@@ -13,7 +13,9 @@ import com.example.data.DiscipuladoRepository
 import com.example.data.EventRepository
 import com.example.data.SermonRepository
 import com.example.data.isFirestoreOfflineOrTransientError
+import com.example.model.DailyReflectionCatalog
 import com.google.firebase.FirebaseApp
+import java.util.Calendar
 import java.util.concurrent.TimeUnit
 
 /**
@@ -94,6 +96,23 @@ class FirestoreSyncWorker(
         }
       },
     )
+
+    val reflectionStore = DailyReflectionNotificationStore(applicationContext)
+    val reflectionPrefs = reflectionStore.getPrefs()
+    if (DailyReflectionNotificationStore.isDueTodayAndUnnotified(reflectionPrefs, now)) {
+      val todayKey = DailyReflectionNotificationStore.localDateKey(now)
+      val reflection = DailyReflectionCatalog.reflectionForCalendar(Calendar.getInstance())
+      if (EventNotificationManager.notifyDailyReflection(applicationContext, reflection)) {
+        reflectionStore.markNotifiedToday(todayKey)
+        EventNotificationManager.scheduleDailyReflectionAlarm(
+          context = applicationContext,
+          hour = reflectionPrefs.hour,
+          minute = reflectionPrefs.minute,
+          lastNotifiedDateKey = todayKey,
+          nowMillis = now,
+        )
+      }
+    }
 
     return if (transientFailure &&
       discipuladosResult.isFailure &&

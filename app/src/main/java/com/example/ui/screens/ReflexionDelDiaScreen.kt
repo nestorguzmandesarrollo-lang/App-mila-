@@ -1,7 +1,11 @@
 package com.example.ui.screens
 
+import android.Manifest
 import android.content.Intent
+import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -18,12 +22,14 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -31,9 +37,13 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Today
 import androidx.compose.material.icons.filled.WbSunny
+import androidx.compose.material.icons.outlined.NotificationsNone
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -45,15 +55,26 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.TimePickerDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -67,23 +88,100 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.app.NotificationManagerCompat
 import com.example.model.DailyReflectionCatalog
+import com.example.notifications.DailyReflectionNotificationPrefs
+import com.example.notifications.DailyReflectionNotificationStore
+import com.example.notifications.EventNotificationManager
 import com.example.ui.components.InfoBadgePill
 import com.example.ui.components.PageTitleHeader
-import java.util.Calendar
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReflexionDelDiaScreen(
   onBack: () -> Unit,
   onOpenBibleReference: (bookId: Int, chapter: Int, verse: Int) -> Unit,
+  notificationPrefs: DailyReflectionNotificationPrefs = DailyReflectionNotificationPrefs(),
+  canPostNotifications: Boolean = true,
+  onSetReminderEnabled: (Boolean) -> Unit = {},
+  onSetReminderTime: (hour: Int, minute: Int) -> Unit = { _, _ -> },
+  onScreenOpened: () -> Unit = {},
+  onRefreshNotificationPermission: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   BackHandler(onBack = onBack)
 
   val context = LocalContext.current
   val scrollState = rememberScrollState()
+  val snackbarHostState = remember { SnackbarHostState() }
+  val coroutineScope = rememberCoroutineScope()
   var dayOffset by rememberSaveable { mutableIntStateOf(0) }
+  var showTimePickerDialog by remember { mutableStateOf(false) }
+
+  LaunchedEffect(Unit) {
+    onScreenOpened()
+    onRefreshNotificationPermission()
+  }
+
+  val formattedReminderTime =
+    remember(notificationPrefs.hour, notificationPrefs.minute) {
+      DailyReflectionNotificationStore.formatTime12Hour(
+        notificationPrefs.hour,
+        notificationPrefs.minute,
+      )
+    }
+
+  val notificationPermissionLauncher =
+    rememberLauncherForActivityResult(
+      contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+      onRefreshNotificationPermission()
+      if (granted) {
+        onSetReminderEnabled(true)
+        coroutineScope.launch {
+          snackbarHostState.showSnackbar(
+            "Recordatorio diario activado a las $formattedReminderTime",
+          )
+        }
+      } else {
+        onSetReminderEnabled(false)
+        coroutineScope.launch {
+          snackbarHostState.showSnackbar(
+            "Permiso de notificaciones denegado. Verás un aviso interno al abrir la app.",
+          )
+        }
+      }
+    }
+
+  val handleToggleReminder: (Boolean) -> Unit = { wantEnable ->
+    if (!wantEnable) {
+      onSetReminderEnabled(false)
+      coroutineScope.launch {
+        snackbarHostState.showSnackbar("Recordatorio diario desactivado")
+      }
+    } else if (
+      Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        !EventNotificationManager.hasNotificationPermission(context)
+    ) {
+      notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    } else {
+      onSetReminderEnabled(true)
+      onRefreshNotificationPermission()
+      val osEnabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
+      coroutineScope.launch {
+        if (osEnabled) {
+          snackbarHostState.showSnackbar(
+            "Recordatorio diario activado a las $formattedReminderTime",
+          )
+        } else {
+          snackbarHostState.showSnackbar(
+            "Activa las notificaciones del sistema; mientras tanto verás un aviso en la app.",
+          )
+        }
+      }
+    }
+  }
 
   val targetCalendar = remember(dayOffset) { DailyReflectionCatalog.calendarForOffset(dayOffset) }
   val reflection = remember(dayOffset) { DailyReflectionCatalog.reflectionForCalendar(targetCalendar) }
@@ -118,6 +216,7 @@ fun ReflexionDelDiaScreen(
     modifier = modifier.fillMaxSize(),
     containerColor = MaterialTheme.colorScheme.background,
     contentWindowInsets = WindowInsets.safeDrawing,
+    snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
     topBar = {
       TopAppBar(
         title = {
@@ -140,6 +239,20 @@ fun ReflexionDelDiaScreen(
           }
         },
         actions = {
+          IconButton(
+            onClick = { handleToggleReminder(!notificationPrefs.enabled) },
+            modifier = Modifier.testTag("reflexion_top_bell_button"),
+          ) {
+            Icon(
+              imageVector =
+                if (notificationPrefs.enabled) Icons.Filled.NotificationsActive
+                else Icons.Outlined.NotificationsNone,
+              contentDescription =
+                if (notificationPrefs.enabled) "Desactivar recordatorio diario"
+                else "Activar recordatorio diario",
+              tint = MaterialTheme.colorScheme.primary,
+            )
+          }
           IconButton(
             onClick = shareReflection,
             modifier = Modifier.testTag("reflexion_top_share_button"),
@@ -247,6 +360,105 @@ fun ReflexionDelDiaScreen(
                 tint = MaterialTheme.colorScheme.primary,
               )
             }
+          }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // Control discreto de notificación diaria con campana y selector de hora
+        Surface(
+          modifier = Modifier.fillMaxWidth().testTag("reflexion_reminder_card"),
+          shape = RoundedCornerShape(16.dp),
+          color = MaterialTheme.colorScheme.surface,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Surface(
+              modifier = Modifier.size(36.dp),
+              shape = CircleShape,
+              color = MaterialTheme.colorScheme.primaryContainer,
+            ) {
+              Box(contentAlignment = Alignment.Center) {
+                Icon(
+                  imageVector =
+                    if (notificationPrefs.enabled) Icons.Filled.NotificationsActive
+                    else Icons.Outlined.NotificationsNone,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.primary,
+                  modifier = Modifier.size(18.dp),
+                )
+              }
+            }
+
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = "Recordatorio diario",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+              Text(
+                text =
+                  when {
+                    notificationPrefs.enabled && canPostNotifications ->
+                      "Todos los días a las $formattedReminderTime"
+                    notificationPrefs.enabled && !canPostNotifications ->
+                      "Notificaciones del sistema bloqueadas"
+                    else -> "Actívalo para recibirla a las $formattedReminderTime"
+                  },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+
+            Surface(
+              onClick = { showTimePickerDialog = true },
+              shape = RoundedCornerShape(12.dp),
+              color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+              modifier =
+                Modifier
+                  .minimumInteractiveComponentSize()
+                  .heightIn(min = 36.dp)
+                  .testTag("reflexion_reminder_time_button"),
+            ) {
+              Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.Schedule,
+                  contentDescription = "Elegir hora del recordatorio",
+                  tint = MaterialTheme.colorScheme.primary,
+                  modifier = Modifier.size(15.dp),
+                )
+                Text(
+                  text = formattedReminderTime,
+                  style = MaterialTheme.typography.labelMedium,
+                  color = MaterialTheme.colorScheme.primary,
+                  fontWeight = FontWeight.SemiBold,
+                )
+              }
+            }
+
+            Switch(
+              checked = notificationPrefs.enabled,
+              onCheckedChange = handleToggleReminder,
+              colors =
+                SwitchDefaults.colors(
+                  checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                  checkedTrackColor = MaterialTheme.colorScheme.primary,
+                ),
+              modifier = Modifier.testTag("reflexion_reminder_switch"),
+            )
           }
         }
 
@@ -459,5 +671,78 @@ fun ReflexionDelDiaScreen(
         Spacer(modifier = Modifier.height(24.dp))
       }
     }
+  }
+
+  if (showTimePickerDialog) {
+    val timePickerState =
+      rememberTimePickerState(
+        initialHour = notificationPrefs.hour,
+        initialMinute = notificationPrefs.minute,
+        is24Hour = false,
+      )
+    AlertDialog(
+      onDismissRequest = { showTimePickerDialog = false },
+      containerColor = MaterialTheme.colorScheme.surface,
+      title = {
+        Text(
+          text = "Hora de notificación diaria",
+          style = MaterialTheme.typography.titleMedium,
+          fontWeight = FontWeight.Bold,
+          color = MaterialTheme.colorScheme.onSurface,
+        )
+      },
+      text = {
+        Box(
+          modifier = Modifier.fillMaxWidth(),
+          contentAlignment = Alignment.Center,
+        ) {
+          TimePicker(
+            state = timePickerState,
+            colors =
+              TimePickerDefaults.colors(
+                selectorColor = MaterialTheme.colorScheme.primary,
+                timeSelectorSelectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                timeSelectorSelectedContentColor = MaterialTheme.colorScheme.primary,
+                periodSelectorSelectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                periodSelectorSelectedContentColor = MaterialTheme.colorScheme.primary,
+              ),
+          )
+        }
+      },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            onSetReminderTime(timePickerState.hour, timePickerState.minute)
+            showTimePickerDialog = false
+            val newTimeLabel =
+              DailyReflectionNotificationStore.formatTime12Hour(
+                timePickerState.hour,
+                timePickerState.minute,
+              )
+            coroutineScope.launch {
+              snackbarHostState.showSnackbar("Hora configurada: $newTimeLabel")
+            }
+          },
+          modifier = Modifier.testTag("reflexion_time_picker_save_button"),
+        ) {
+          Text(
+            text = "Guardar",
+            color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.Bold,
+          )
+        }
+      },
+      dismissButton = {
+        TextButton(
+          onClick = { showTimePickerDialog = false },
+          modifier = Modifier.testTag("reflexion_time_picker_cancel_button"),
+        ) {
+          Text(
+            text = "Cancelar",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      },
+    )
   }
 }

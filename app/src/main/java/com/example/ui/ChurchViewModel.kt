@@ -40,6 +40,8 @@ import com.example.model.ScheduleFilter
 import com.example.model.ScheduleItem
 import com.example.model.SermonItem
 import com.example.model.TriviaCategory
+import com.example.notifications.DailyReflectionNotificationPrefs
+import com.example.notifications.DailyReflectionNotificationStore
 import com.example.notifications.EventNotificationManager
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
@@ -123,12 +125,27 @@ data class ChurchUiState(
   val isReflexionDelDiaOpen: Boolean = false,
   val activeTriviaCategory: TriviaCategory? = null,
   val activeArticleId: String? = null,
+  val dailyReflectionPrefs: DailyReflectionNotificationPrefs = DailyReflectionNotificationPrefs(),
+  val isDailyReflectionPrefsLoaded: Boolean = false,
+  val canDeliverBackgroundNotification: Boolean = true,
 ) {
   val latestDiscipulado: DiscipuladoItem?
     get() = discipulados.firstOrNull()
 
   val todayReflection: DailyReflection
     get() = DailyReflectionCatalog.reflectionForOffset(0)
+
+  val shouldShowDailyReflectionBanner: Boolean
+    get() {
+      if (!isDailyReflectionPrefsLoaded) return false
+      val todayKey = DailyReflectionNotificationStore.localDateKey()
+      val unreadToday = dailyReflectionPrefs.lastReadDateKey != todayKey
+      val dismissedToday = dailyReflectionPrefs.lastBannerDismissedDateKey == todayKey
+      if (!unreadToday || dismissedToday) return false
+      return !dailyReflectionPrefs.enabled ||
+        !canDeliverBackgroundNotification ||
+        DailyReflectionNotificationStore.isDueTodayAndUnnotified(dailyReflectionPrefs)
+    }
 
   val allSchedules: List<ScheduleItem>
     get() = contentConfig.weeklySchedule
@@ -209,6 +226,7 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
   private val eventRepository = EventRepository(appContext)
   private val pastoralChatRepository = PastoralChatRepository(appContext)
   private val appUpdateRepository = AppUpdateRepository(appContext)
+  private val dailyReflectionStore = DailyReflectionNotificationStore(appContext)
 
   private val _uiState = MutableStateFlow(ChurchUiState())
   val uiState: StateFlow<ChurchUiState> = _uiState.asStateFlow()
@@ -259,6 +277,26 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
       _uiState.update { it.copy(chatIdentity = identity) }
       pastoralChatRepository.observeLocalIdentity().collect { updated ->
         _uiState.update { it.copy(chatIdentity = updated) }
+      }
+    }
+    viewModelScope.launch {
+      dailyReflectionStore.prefsFlow.collect { prefs ->
+        val canPost = EventNotificationManager.canPostNotifications(appContext)
+        _uiState.update {
+          it.copy(
+            dailyReflectionPrefs = prefs,
+            isDailyReflectionPrefsLoaded = true,
+            canDeliverBackgroundNotification = canPost,
+          )
+        }
+        if (prefs.enabled && canPost) {
+          EventNotificationManager.scheduleDailyReflectionAlarm(
+            context = appContext,
+            hour = prefs.hour,
+            minute = prefs.minute,
+            lastNotifiedDateKey = prefs.lastNotifiedDateKey,
+          )
+        }
       }
     }
     observeAuthAndCloudData()
@@ -888,10 +926,93 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
 
   fun openReflexionDelDia() {
     _uiState.update { it.copy(isReflexionDelDiaOpen = true) }
+    markDailyReflectionReadToday()
   }
 
   fun closeReflexionDelDia() {
     _uiState.update { it.copy(isReflexionDelDiaOpen = false) }
+  }
+
+  fun refreshNotificationCapability() {
+    val canPost = EventNotificationManager.canPostNotifications(appContext)
+    val prefs = _uiState.value.dailyReflectionPrefs
+    _uiState.update { it.copy(canDeliverBackgroundNotification = canPost) }
+    if (prefs.enabled && canPost) {
+      EventNotificationManager.scheduleDailyReflectionAlarm(
+        context = appContext,
+        hour = prefs.hour,
+        minute = prefs.minute,
+        lastNotifiedDateKey = prefs.lastNotifiedDateKey,
+      )
+    }
+  }
+
+  fun setDailyReflectionReminderEnabled(enabled: Boolean) {
+    viewModelScope.launch {
+      val updated = dailyReflectionStore.setEnabled(enabled)
+      val canPost = EventNotificationManager.canPostNotifications(appContext)
+      _uiState.update {
+        it.copy(
+          dailyReflectionPrefs = updated,
+          canDeliverBackgroundNotification = canPost,
+        )
+      }
+      if (enabled && canPost) {
+        EventNotificationManager.scheduleDailyReflectionAlarm(
+          context = appContext,
+          hour = updated.hour,
+          minute = updated.minute,
+          lastNotifiedDateKey = updated.lastNotifiedDateKey,
+        )
+      } else if (!enabled) {
+        EventNotificationManager.cancelDailyReflectionAlarm(appContext)
+      }
+    }
+  }
+
+  fun setDailyReflectionReminderTime(hour: Int, minute: Int) {
+    viewModelScope.launch {
+      val updated = dailyReflectionStore.setTime(hour, minute)
+      val canPost = EventNotificationManager.canPostNotifications(appContext)
+      _uiState.update {
+        it.copy(
+          dailyReflectionPrefs = updated,
+          canDeliverBackgroundNotification = canPost,
+        )
+      }
+      if (updated.enabled && canPost) {
+        EventNotificationManager.scheduleDailyReflectionAlarm(
+          context = appContext,
+          hour = updated.hour,
+          minute = updated.minute,
+          lastNotifiedDateKey = updated.lastNotifiedDateKey,
+        )
+      }
+    }
+  }
+
+  fun markDailyReflectionReadToday() {
+    val todayKey = DailyReflectionNotificationStore.localDateKey()
+    _uiState.update {
+      it.copy(
+        dailyReflectionPrefs = it.dailyReflectionPrefs.copy(lastReadDateKey = todayKey),
+      )
+    }
+    viewModelScope.launch {
+      dailyReflectionStore.markReadToday(todayKey)
+    }
+  }
+
+  fun dismissDailyReflectionBannerToday() {
+    val todayKey = DailyReflectionNotificationStore.localDateKey()
+    _uiState.update {
+      it.copy(
+        dailyReflectionPrefs = it.dailyReflectionPrefs.copy(lastBannerDismissedDateKey = todayKey),
+      )
+    }
+    viewModelScope.launch {
+      dailyReflectionStore.markBannerDismissedToday(todayKey)
+    }
   }
 
   fun openSettings() {
@@ -971,8 +1092,14 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
     openEvents: Boolean,
     eventId: String?,
     openPastoralChat: Boolean,
+    openDailyReflection: Boolean = false,
   ) {
     when {
+      openDailyReflection -> {
+        closeAllOverlays()
+        _uiState.update { it.copy(currentDestination = AppDestination.INICIO) }
+        openReflexionDelDia()
+      }
       openPastoralChat -> {
         closeAllOverlays()
         openPastoralChat()
