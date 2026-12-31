@@ -324,4 +324,57 @@ class ExampleUnitTest {
     assertEquals(0.85f, repo.normalizeFontScale(0.4f), 0.0001f)
     assertEquals(1.35f, repo.normalizeFontScale(2.0f), 0.0001f)
   }
+
+  @Test
+  fun readingPlanCatalog_coversAll66BooksAnd1189ChaptersAcross365And180Days() {
+    val oneYear =
+      com.example.bible.ReadingPlanCatalog.planFor(com.example.bible.ReadingPlanDuration.ONE_YEAR)
+    val sixMonths =
+      com.example.bible.ReadingPlanCatalog.planFor(com.example.bible.ReadingPlanDuration.SIX_MONTHS)
+
+    assertEquals(365, oneYear.size)
+    assertEquals(180, sixMonths.size)
+    assertEquals("Génesis 1–3", oneYear.first().portionLabel)
+    assertEquals("Génesis 1–6", sixMonths.first().portionLabel)
+
+    val expectedCanonicalChapters =
+      BibleCatalog.allBooks.flatMap { book ->
+        (1..book.chapters).map { chapter -> book.id to chapter }
+      }
+    assertEquals(1189, expectedCanonicalChapters.size)
+
+    fun flattenPlanChapters(days: List<com.example.bible.ReadingPlanDay>): List<Pair<Int, Int>> =
+      days.flatMap { day ->
+        day.segments.flatMap { seg ->
+          (seg.startChapter..seg.endChapter).map { chap -> seg.bookId to chap }
+        }
+      }
+
+    assertEquals(expectedCanonicalChapters, flattenPlanChapters(oneYear))
+    assertEquals(expectedCanonicalChapters, flattenPlanChapters(sixMonths))
+  }
+
+  @Test
+  fun readingPlanUiState_tracksIndependentProgressAndFilters() {
+    val state =
+      com.example.bible.ReadingPlanUiState(
+        selectedDuration = com.example.bible.ReadingPlanDuration.ONE_YEAR,
+        selectedFilter = com.example.bible.ReadingPlanFilter.COMPLETED,
+        completedOneYearDays = setOf(1, 2, 10),
+        completedSixMonthsDays = setOf(4),
+      )
+    assertEquals(3, state.completedCount)
+    assertEquals(365, state.totalDays)
+    assertEquals(1, state.progressPercent)
+    assertEquals(listOf(1, 2, 10), state.visibleDays.map { it.dayNumber })
+
+    val sixMonthsState =
+      state.copy(
+        selectedDuration = com.example.bible.ReadingPlanDuration.SIX_MONTHS,
+        selectedFilter = com.example.bible.ReadingPlanFilter.ALL,
+      )
+    assertEquals(1, sixMonthsState.completedCount)
+    assertEquals(180, sixMonthsState.totalDays)
+    assertEquals(setOf(1, 2, 10), sixMonthsState.completedOneYearDays)
+  }
 }

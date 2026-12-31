@@ -94,6 +94,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.auth.attemptAutoSignIn
 import com.example.bible.BibliaScreen
 import com.example.bible.BibleViewModel
+import com.example.bible.ReadingPlanViewModel
 import com.example.data.ChurchContentRepository
 import com.example.model.AppDestination
 import com.example.model.ArticleCatalog
@@ -122,6 +123,7 @@ import com.example.ui.screens.LocationScreen
 import com.example.ui.screens.MissionVisionScreen
 import com.example.ui.screens.PastoralChatScreen
 import com.example.ui.screens.PlanSalvacionScreen
+import com.example.ui.screens.PlanesLecturaScreen
 import com.example.ui.screens.ReflexionDelDiaScreen
 import com.example.ui.screens.SemilleroScreen
 import com.example.ui.screens.ServicesScreen
@@ -230,6 +232,7 @@ fun CasaDePazApp(
   viewModel: ChurchViewModel = viewModel(),
   bibleViewModel: BibleViewModel = viewModel(),
   moodWordViewModel: MoodWordViewModel = viewModel(),
+  readingPlanViewModel: ReadingPlanViewModel = viewModel(),
 ) {
   val context = LocalContext.current
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -278,6 +281,7 @@ fun CasaDePazApp(
       uiState.isAvisosOpen ||
       uiState.isEstadoAnimoOpen ||
       uiState.isReflexionDelDiaOpen ||
+      uiState.isPlanesLecturaOpen ||
       uiState.isSettingsOpen ||
       uiState.isMissionVisionOpen ||
       uiState.isPlanSalvacionOpen ||
@@ -396,6 +400,7 @@ fun CasaDePazApp(
                       onOpenAvisos = viewModel::openAvisos,
                       onOpenEstadoAnimo = viewModel::openEstadoAnimo,
                       onOpenReflexionDelDia = viewModel::openReflexionDelDia,
+                      onOpenPlanesLectura = viewModel::openPlanesLectura,
                       onOpenTriviaCategory = viewModel::openTriviaCategory,
                       onCloseTriviaCategory = viewModel::closeTriviaCategory,
                       onOpenArticle = viewModel::openArticle,
@@ -521,6 +526,7 @@ fun CasaDePazApp(
                   onOpenAvisos = viewModel::openAvisos,
                   onOpenEstadoAnimo = viewModel::openEstadoAnimo,
                   onOpenReflexionDelDia = viewModel::openReflexionDelDia,
+                  onOpenPlanesLectura = viewModel::openPlanesLectura,
                   onOpenTriviaCategory = viewModel::openTriviaCategory,
                   onCloseTriviaCategory = viewModel::closeTriviaCategory,
                   onOpenArticle = viewModel::openArticle,
@@ -566,6 +572,24 @@ fun CasaDePazApp(
           viewModel.closePlanSalvacion()
           navigateTo(AppDestination.SERVICIOS)
         },
+      )
+    }
+
+    FastScreenOverlay(visible = uiState.isPlanesLecturaOpen) {
+      val readingPlanState by readingPlanViewModel.uiState.collectAsStateWithLifecycle()
+      PlanesLecturaScreen(
+        state = readingPlanState,
+        onSelectDuration = readingPlanViewModel::selectDuration,
+        onSelectFilter = readingPlanViewModel::selectFilter,
+        onSelectMonthFilter = readingPlanViewModel::selectMonthFilter,
+        onToggleDay = readingPlanViewModel::toggleDayCompleted,
+        onResetActivePlan = readingPlanViewModel::resetActivePlanProgress,
+        onOpenBiblePortion = { bookId, chapter ->
+          bibleViewModel.openReference(bookId = bookId, chapter = chapter, verse = null)
+          viewModel.closePlanesLectura()
+          navigateTo(AppDestination.BIBLIA)
+        },
+        onBack = viewModel::closePlanesLectura,
       )
     }
 
@@ -970,6 +994,7 @@ private fun CasaDePazScreenSwitch(
   onOpenAvisos: () -> Unit,
   onOpenEstadoAnimo: () -> Unit,
   onOpenReflexionDelDia: () -> Unit,
+  onOpenPlanesLectura: () -> Unit,
   onOpenTriviaCategory: (TriviaCategory) -> Unit,
   onCloseTriviaCategory: () -> Unit,
   onOpenArticle: (String) -> Unit,
@@ -1018,6 +1043,7 @@ private fun CasaDePazScreenSwitch(
             onOpenAvisos = onOpenAvisos,
             onOpenEstadoAnimo = onOpenEstadoAnimo,
             onOpenReflexionDelDia = onOpenReflexionDelDia,
+            onOpenPlanesLectura = onOpenPlanesLectura,
             onOpenTriviaCategory = onOpenTriviaCategory,
             onOpenArticle = { article -> onOpenArticle(article.id) },
             onRequestAdminAccess = onRequestAdminAccess,

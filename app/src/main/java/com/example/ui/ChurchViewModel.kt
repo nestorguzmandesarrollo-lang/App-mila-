@@ -124,6 +124,7 @@ data class ChurchUiState(
   val isAvisosOpen: Boolean = false,
   val isEstadoAnimoOpen: Boolean = false,
   val isReflexionDelDiaOpen: Boolean = false,
+  val isPlanesLecturaOpen: Boolean = false,
   val activeTriviaCategory: TriviaCategory? = null,
   val activeArticleId: String? = null,
   val dailyReflectionPrefs: DailyReflectionNotificationPrefs = DailyReflectionNotificationPrefs(),
@@ -1069,6 +1070,14 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
     _uiState.update { it.copy(isMissionVisionOpen = false) }
   }
 
+  fun openPlanesLectura() {
+    _uiState.update { it.copy(isPlanesLecturaOpen = true) }
+  }
+
+  fun closePlanesLectura() {
+    _uiState.update { it.copy(isPlanesLecturaOpen = false) }
+  }
+
   fun openTriviaCategory(category: TriviaCategory) {
     _uiState.update {
       it.copy(
@@ -1165,6 +1174,7 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
         isPastoralChatOpen = false,
         isSettingsOpen = false,
         isMissionVisionOpen = false,
+        isPlanesLecturaOpen = false,
         activeTriviaCategory = null,
         activeArticleId = null,
       )

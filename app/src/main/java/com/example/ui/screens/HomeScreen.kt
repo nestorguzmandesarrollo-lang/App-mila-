@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.DarkMode
@@ -111,6 +112,7 @@ fun HomeScreen(
   onOpenAvisos: () -> Unit,
   onOpenEstadoAnimo: () -> Unit,
   onOpenReflexionDelDia: () -> Unit,
+  onOpenPlanesLectura: () -> Unit = {},
   onOpenTriviaCategory: (TriviaCategory) -> Unit = {},
   onOpenArticle: (ChurchArticle) -> Unit = {},
   onRequestAdminAccess: () -> Unit,
@@ -188,6 +190,13 @@ fun HomeScreen(
           icon = Icons.Filled.Spa,
           testTag = "home_card_semillero",
           onClick = onOpenSemillero,
+        ),
+        HomeNavEntry(
+          title = "Planes de Lectura",
+          subtitle = "Lee los 66 libros de la Biblia en 1 año o 6 meses",
+          icon = Icons.Filled.AutoStories,
+          testTag = "home_card_planes_lectura",
+          onClick = onOpenPlanesLectura,
         ),
         HomeNavEntry(
           title = "Biblia",
