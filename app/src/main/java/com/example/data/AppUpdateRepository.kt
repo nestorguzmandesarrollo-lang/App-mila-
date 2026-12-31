@@ -437,9 +437,7 @@ class AppUpdateRepository(
     Intent(
       Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
       Uri.parse("package:${appContext.packageName}"),
-    ).apply {
-      addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    }
+    )
 
   fun createInstallApkIntent(apkFile: File): Intent {
     val contentUri =
