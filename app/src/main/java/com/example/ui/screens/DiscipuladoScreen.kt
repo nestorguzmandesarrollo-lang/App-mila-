@@ -112,6 +112,7 @@ fun DiscipuladoScreen(
   initialFocusedDiscipuladoId: String? = null,
   onFocusedDiscipuladoConsumed: () -> Unit = {},
   onBack: (() -> Unit)? = null,
+  isActiveTab: Boolean = true,
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
@@ -124,7 +125,7 @@ fun DiscipuladoScreen(
   var authError by remember { mutableStateOf<String?>(null) }
   var selectedDiscipulado by remember { mutableStateOf<DiscipuladoItem?>(null) }
 
-  BackHandler(enabled = selectedDiscipulado != null || onBack != null) {
+  BackHandler(enabled = isActiveTab && (selectedDiscipulado != null || onBack != null)) {
     if (selectedDiscipulado != null) {
       selectedDiscipulado = null
     } else {
@@ -263,7 +264,7 @@ fun DiscipuladoScreen(
       AnimatedContent(
         targetState = selectedDiscipulado,
         transitionSpec = {
-          fadeIn(animationSpec = tween(260)) togetherWith fadeOut(animationSpec = tween(200))
+          fadeIn(animationSpec = tween(160)) togetherWith fadeOut(animationSpec = tween(150))
         },
         label = "discipulado_detail_transition",
         modifier = Modifier.fillMaxSize(),
@@ -557,7 +558,11 @@ private fun DiscipuladoListContent(
           }
         }
       } else {
-        items(items = discipulados, key = { it.id }) { item ->
+        items(
+          items = discipulados,
+          key = { it.id },
+          contentType = { "discipulado_card" },
+        ) { item ->
           DiscipuladoListCard(
             item = item,
             onClick = { onSelectDiscipulado(item) },

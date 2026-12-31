@@ -59,19 +59,83 @@ import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.WarmGoldAccent
 import kotlinx.coroutines.launch
 
+import android.content.res.Resources
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import kotlin.math.roundToInt
+
+private object EmblemBitmapCache {
+  @Volatile
+  private var cachedId: Int = 0
+  @Volatile
+  private var cachedTargetPx: Int = 0
+  @Volatile
+  private var cachedBitmap: ImageBitmap? = null
+
+  fun getOrLoad(resources: Resources, resId: Int, targetPx: Int): ImageBitmap {
+    val safeTarget = targetPx.coerceAtLeast(128)
+    val existing = cachedBitmap
+    if (existing != null && cachedId == resId && cachedTargetPx >= safeTarget) {
+      return existing
+    }
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeResource(resources, resId, bounds)
+    var inSampleSize = 1
+    while (bounds.outWidth / (inSampleSize * 2) >= safeTarget &&
+      bounds.outHeight / (inSampleSize * 2) >= safeTarget
+    ) {
+      inSampleSize *= 2
+    }
+    val decoded =
+      BitmapFactory.decodeResource(
+        resources,
+        resId,
+        BitmapFactory.Options().apply { this.inSampleSize = inSampleSize },
+      )
+    val scaled =
+      if (decoded != null && (decoded.width > safeTarget * 1.4f || decoded.height > safeTarget * 1.4f)) {
+        val ratio = minOf(safeTarget.toFloat() / decoded.width, safeTarget.toFloat() / decoded.height)
+        val w = (decoded.width * ratio).roundToInt().coerceAtLeast(1)
+        val h = (decoded.height * ratio).roundToInt().coerceAtLeast(1)
+        Bitmap.createScaledBitmap(decoded, w, h, true).also {
+          if (it !== decoded) decoded.recycle()
+        }
+      } else {
+        decoded
+      }
+    val result = scaled?.asImageBitmap()
+    if (result != null) {
+      cachedId = resId
+      cachedTargetPx = safeTarget
+      cachedBitmap = result
+      return result
+    }
+    return ImageBitmap(1, 1)
+  }
+}
+
 @Composable
 fun ChurchEmblemImage(
   modifier: Modifier = Modifier,
   size: Dp = 200.dp,
 ) {
-  val emblemBitmap = ImageBitmap.imageResource(id = R.drawable.church_emblem)
+  val context = LocalContext.current
+  val density = LocalDensity.current
+  val targetPx = with(density) { size.roundToPx() }
+  val emblemBitmap =
+    remember(targetPx) {
+      EmblemBitmapCache.getOrLoad(context.resources, R.drawable.church_emblem, targetPx)
+    }
   val emblemDescription = stringResource(id = R.string.emblem_content_description)
 
   Surface(
     modifier = modifier.size(size),
     shape = CircleShape,
     color = Color.White,
-    shadowElevation = 4.dp,
+    shadowElevation = 2.dp,
     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
     tonalElevation = 0.dp,
   ) {
@@ -79,7 +143,7 @@ fun ChurchEmblemImage(
       bitmap = emblemBitmap,
       contentDescription = emblemDescription,
       contentScale = ContentScale.Fit,
-      filterQuality = FilterQuality.High,
+      filterQuality = FilterQuality.Medium,
       modifier = Modifier.fillMaxSize().clip(CircleShape),
     )
   }
@@ -93,7 +157,13 @@ fun AnimatedChurchEmblem(
   shadowElevation: Dp = 8.dp,
 ) {
   val isDark = LocalIsDarkTheme.current
-  val emblemBitmap = ImageBitmap.imageResource(id = R.drawable.church_emblem)
+  val context = LocalContext.current
+  val density = LocalDensity.current
+  val targetPx = with(density) { size.roundToPx() }
+  val emblemBitmap =
+    remember(targetPx) {
+      EmblemBitmapCache.getOrLoad(context.resources, R.drawable.church_emblem, targetPx)
+    }
   val emblemDescription = stringResource(id = R.string.emblem_content_description)
 
   // Entrada suave: escala 0.82f -> 1.0f con spring y aparición gradual
@@ -237,7 +307,7 @@ fun AnimatedChurchEmblem(
           bitmap = emblemBitmap,
           contentDescription = emblemDescription,
           contentScale = ContentScale.Fit,
-          filterQuality = FilterQuality.High,
+          filterQuality = FilterQuality.Medium,
           modifier = Modifier.fillMaxSize(),
         )
 

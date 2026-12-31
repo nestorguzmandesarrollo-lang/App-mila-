@@ -10,12 +10,12 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -59,6 +59,8 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -68,6 +70,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -81,6 +84,7 @@ import com.example.bible.BibliaScreen
 import com.example.bible.BibleViewModel
 import com.example.model.AppDestination
 import com.example.model.ArticleCatalog
+import com.example.model.ChurchArticle
 import com.example.model.ScheduleFilter
 import com.example.model.TriviaCategory
 import com.example.notifications.EventNotificationManager
@@ -219,7 +223,6 @@ fun CasaDePazApp(
 ) {
   val context = LocalContext.current
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-  val moodUiState by moodWordViewModel.uiState.collectAsStateWithLifecycle()
   val destinations = AppDestination.entries
 
   val unknownSourcesLauncher =
@@ -249,8 +252,411 @@ fun CasaDePazApp(
     viewModel.selectDestination(destination)
   }
 
-  when {
-    uiState.isAdminPanelOpen -> {
+  val anyOverlayOpen =
+    uiState.isAdminPanelOpen ||
+      uiState.isPanelPastoralOpen ||
+      uiState.isEventsScreenOpen ||
+      uiState.isPastoralChatOpen ||
+      uiState.isAvisosOpen ||
+      uiState.isEstadoAnimoOpen ||
+      uiState.isReflexionDelDiaOpen ||
+      uiState.isSettingsOpen ||
+      uiState.isMissionVisionOpen ||
+      uiState.isPlanSalvacionOpen ||
+      uiState.isCasasDePazOpen ||
+      uiState.isSemilleroOpen
+
+  Box(modifier = Modifier.fillMaxSize()) {
+    BackHandler(enabled = currentDestination != AppDestination.INICIO && !anyOverlayOpen) {
+      navigateTo(AppDestination.INICIO)
+    }
+
+    BoxWithConstraints(
+      modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
+    ) {
+      val useNavigationRail = maxWidth >= 600.dp
+
+      if (useNavigationRail) {
+        Scaffold(
+          containerColor = MaterialTheme.colorScheme.background,
+          contentWindowInsets = WindowInsets.safeDrawing,
+          snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        ) { innerPadding ->
+          Row(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+            NavigationRail(
+              containerColor = MaterialTheme.colorScheme.surface,
+              header = {
+                Spacer(modifier = Modifier.height(12.dp))
+                ChurchEmblemImage(size = 48.dp)
+                Spacer(modifier = Modifier.height(12.dp))
+              },
+              modifier = Modifier.fillMaxHeight(),
+            ) {
+              destinations.forEach { destination ->
+                val selected = destination == currentDestination
+                NavigationRailItem(
+                  selected = selected,
+                  onClick = { navigateTo(destination) },
+                  icon = {
+                    Icon(
+                      imageVector =
+                        if (selected) destination.selectedIcon else destination.unselectedIcon,
+                      contentDescription = destination.label,
+                    )
+                  },
+                  label = {
+                    Text(
+                      text = destination.label,
+                      style = MaterialTheme.typography.labelSmall,
+                      fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                    )
+                  },
+                  colors =
+                    NavigationRailItemDefaults.colors(
+                      selectedIconColor = MaterialTheme.colorScheme.primary,
+                      selectedTextColor = MaterialTheme.colorScheme.primary,
+                      indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                      unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                      unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    ),
+                  modifier = Modifier.testTag(destination.testTag),
+                )
+              }
+            }
+
+            VerticalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outline)
+
+            Column(modifier = Modifier.weight(1f).fillMaxSize()) {
+              AnimatedVisibility(
+                visible =
+                  uiState.shouldShowDailyReflectionBanner &&
+                    uiState.activeTriviaCategory == null &&
+                    uiState.activeArticleId == null,
+                enter = expandVertically() + fadeIn(tween(160)),
+                exit = shrinkVertically() + fadeOut(tween(150)),
+              ) {
+                DailyReflectionTopBanner(
+                  verseReference = uiState.todayReflection.verseReference,
+                  verseText = uiState.todayReflection.verseText,
+                  onOpenReflection = viewModel::openReflexionDelDia,
+                  onDismiss = viewModel::dismissDailyReflectionBannerToday,
+                )
+              }
+
+              Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                CasaDePazScreenSwitch(
+                  currentDestination = currentDestination,
+                  anyOverlayOpen = anyOverlayOpen,
+                  uiState = uiState,
+                  bibleViewModel = bibleViewModel,
+                  onToggleDarkMode = viewModel::toggleDarkMode,
+                  onOpenSettings = viewModel::openSettings,
+                  onNavigate = navigateTo,
+                  onOpenPlanSalvacion = viewModel::openPlanSalvacion,
+                  onOpenMissionVision = viewModel::openMissionVision,
+                  onOpenCasasDePaz = viewModel::openCasasDePaz,
+                  onOpenSemillero = viewModel::openSemillero,
+                  onOpenAvisos = viewModel::openAvisos,
+                  onOpenEstadoAnimo = viewModel::openEstadoAnimo,
+                  onOpenReflexionDelDia = viewModel::openReflexionDelDia,
+                  onOpenTriviaCategory = viewModel::openTriviaCategory,
+                  onCloseTriviaCategory = viewModel::closeTriviaCategory,
+                  onOpenArticle = viewModel::openArticle,
+                  onCloseArticle = viewModel::closeArticle,
+                  onOpenEvents = { viewModel.openEvents() },
+                  onOpenPastoralChat = viewModel::openPastoralChat,
+                  onRequestAdminAccess = viewModel::openAdminPinDialog,
+                  onSelectFilter = viewModel::selectScheduleFilter,
+                  onToggleExpand = viewModel::toggleScheduleExpanded,
+                  onGoogleAuthSuccess = viewModel::refreshAuthState,
+                  onSubmitPrayerRequest = viewModel::submitPrayerRequest,
+                  onShowMessage = { message ->
+                    coroutineScope.launch { snackbarHostState.showSnackbar(message) }
+                  },
+                )
+              }
+            }
+          }
+        }
+      } else {
+        Scaffold(
+          containerColor = MaterialTheme.colorScheme.background,
+          contentWindowInsets = WindowInsets.statusBars,
+          snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+          bottomBar = {
+            Column(modifier = Modifier.background(MaterialTheme.colorScheme.surface)) {
+              HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outline)
+              NavigationBar(
+                containerColor = MaterialTheme.colorScheme.surface,
+                tonalElevation = 0.dp,
+                windowInsets = WindowInsets.navigationBars,
+              ) {
+                destinations.forEach { destination ->
+                  val selected = destination == currentDestination
+                  NavigationBarItem(
+                    selected = selected,
+                    onClick = { navigateTo(destination) },
+                    icon = {
+                      Icon(
+                        imageVector =
+                          if (selected) destination.selectedIcon else destination.unselectedIcon,
+                        contentDescription = destination.label,
+                      )
+                    },
+                    label = {
+                      Text(
+                        text = destination.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                    },
+                    colors =
+                      NavigationBarItemDefaults.colors(
+                        selectedIconColor = MaterialTheme.colorScheme.primary,
+                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                      ),
+                    modifier = Modifier.testTag(destination.testTag),
+                  )
+                }
+              }
+            }
+          },
+        ) { innerPadding ->
+          Column(
+            modifier =
+              Modifier.fillMaxSize()
+                .padding(innerPadding)
+                .windowInsetsPadding(WindowInsets(0))
+          ) {
+            AnimatedVisibility(
+              visible =
+                uiState.shouldShowDailyReflectionBanner &&
+                  uiState.activeTriviaCategory == null &&
+                  uiState.activeArticleId == null,
+              enter = expandVertically() + fadeIn(tween(160)),
+              exit = shrinkVertically() + fadeOut(tween(150)),
+            ) {
+              DailyReflectionTopBanner(
+                verseReference = uiState.todayReflection.verseReference,
+                verseText = uiState.todayReflection.verseText,
+                onOpenReflection = viewModel::openReflexionDelDia,
+                onDismiss = viewModel::dismissDailyReflectionBannerToday,
+              )
+            }
+
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+              CasaDePazScreenSwitch(
+                currentDestination = currentDestination,
+                anyOverlayOpen = anyOverlayOpen,
+                uiState = uiState,
+                bibleViewModel = bibleViewModel,
+                onToggleDarkMode = viewModel::toggleDarkMode,
+                onOpenSettings = viewModel::openSettings,
+                onNavigate = navigateTo,
+                onOpenPlanSalvacion = viewModel::openPlanSalvacion,
+                onOpenMissionVision = viewModel::openMissionVision,
+                onOpenCasasDePaz = viewModel::openCasasDePaz,
+                onOpenSemillero = viewModel::openSemillero,
+                onOpenAvisos = viewModel::openAvisos,
+                onOpenEstadoAnimo = viewModel::openEstadoAnimo,
+                onOpenReflexionDelDia = viewModel::openReflexionDelDia,
+                onOpenTriviaCategory = viewModel::openTriviaCategory,
+                onCloseTriviaCategory = viewModel::closeTriviaCategory,
+                onOpenArticle = viewModel::openArticle,
+                onCloseArticle = viewModel::closeArticle,
+                onOpenEvents = { viewModel.openEvents() },
+                onOpenPastoralChat = viewModel::openPastoralChat,
+                onRequestAdminAccess = viewModel::openAdminPinDialog,
+                onSelectFilter = viewModel::selectScheduleFilter,
+                onToggleExpand = viewModel::toggleScheduleExpanded,
+                onGoogleAuthSuccess = viewModel::refreshAuthState,
+                onSubmitPrayerRequest = viewModel::submitPrayerRequest,
+                onShowMessage = { message ->
+                  coroutineScope.launch { snackbarHostState.showSnackbar(message) }
+                },
+              )
+            }
+          }
+        }
+      }
+    }
+
+    // Vistas secundarias sobre el Scaffold persistente: regreso inmediato sin desmontar Inicio
+    FastScreenOverlay(visible = uiState.isMissionVisionOpen) {
+      MissionVisionScreen(
+        onOpenPlanSalvacion = {
+          viewModel.closeMissionVision()
+          viewModel.openPlanSalvacion()
+        },
+        onBack = viewModel::closeMissionVision,
+      )
+    }
+
+    FastScreenOverlay(visible = uiState.isPlanSalvacionOpen) {
+      PlanSalvacionScreen(
+        onBack = viewModel::closePlanSalvacion,
+        onGoToBible = {
+          viewModel.closePlanSalvacion()
+          navigateTo(AppDestination.BIBLIA)
+        },
+        onGoToServices = {
+          viewModel.closePlanSalvacion()
+          navigateTo(AppDestination.SERVICIOS)
+        },
+      )
+    }
+
+    FastScreenOverlay(visible = uiState.isCasasDePazOpen) {
+      CasasDePazScreen(onBack = viewModel::closeCasasDePaz)
+    }
+
+    FastScreenOverlay(visible = uiState.isSemilleroOpen) {
+      SemilleroScreen(
+        onBack = viewModel::closeSemillero,
+        onGoToBible = {
+          viewModel.closeSemillero()
+          navigateTo(AppDestination.BIBLIA)
+        },
+        onGoToServices = {
+          viewModel.closeSemillero()
+          navigateTo(AppDestination.SERVICIOS)
+        },
+      )
+    }
+
+    FastScreenOverlay(visible = uiState.isAvisosOpen) {
+      AvisosComunicadosScreen(
+        comunicado = uiState.comunicado,
+        isSignedInWithGoogle = uiState.isSignedInWithGoogle,
+        isCloudSyncActive = uiState.isCloudSyncActive,
+        cloudSyncError = uiState.cloudSyncError,
+        onGoogleAuthSuccess = viewModel::refreshAuthState,
+        onBack = viewModel::closeAvisos,
+      )
+    }
+
+    FastScreenOverlay(visible = uiState.isEstadoAnimoOpen) {
+      val moodUiState by moodWordViewModel.uiState.collectAsStateWithLifecycle()
+      EstadoAnimoScreen(
+        state = moodUiState,
+        onSelectEmotion = moodWordViewModel::selectEmotion,
+        onCustomTextChanged = moodWordViewModel::updateCustomText,
+        onRequestWord = moodWordViewModel::requestPastoralWord,
+        onUseOfflineFallback = moodWordViewModel::showOfflineFallbackWord,
+        onBack = viewModel::closeEstadoAnimo,
+      )
+    }
+
+    FastScreenOverlay(visible = uiState.isReflexionDelDiaOpen) {
+      ReflexionDelDiaScreen(
+        onBack = viewModel::closeReflexionDelDia,
+        onOpenBibleReference = { bookId, chapter, verse ->
+          bibleViewModel.openReference(bookId = bookId, chapter = chapter, verse = verse)
+          viewModel.closeReflexionDelDia()
+          navigateTo(AppDestination.BIBLIA)
+        },
+        notificationPrefs = uiState.dailyReflectionPrefs,
+        canPostNotifications = uiState.canDeliverBackgroundNotification,
+        onSetReminderEnabled = viewModel::setDailyReflectionReminderEnabled,
+        onSetReminderTime = viewModel::setDailyReflectionReminderTime,
+        onScreenOpened = viewModel::markDailyReflectionReadToday,
+        onRefreshNotificationPermission = viewModel::refreshNotificationCapability,
+      )
+    }
+
+    FastScreenOverlay(visible = uiState.isEventsScreenOpen) {
+      EventsScreen(
+        events = uiState.events,
+        isCloudSyncActive = uiState.isEventsSyncActive,
+        eventsSyncError = uiState.eventsSyncError,
+        initialFocusedEventId = uiState.focusedEventId,
+        onBack = viewModel::closeEvents,
+      )
+    }
+
+    FastScreenOverlay(visible = uiState.isPastoralChatOpen) {
+      PastoralChatScreen(
+        identity = uiState.chatIdentity,
+        thread = uiState.congregantThread,
+        messages = uiState.congregantMessages,
+        isSignedInWithGoogle = uiState.isSignedInWithGoogle,
+        isSending = uiState.isSendingChatMessage,
+        chatError = uiState.congregantChatError,
+        onGoogleAuthSuccess = viewModel::refreshAuthState,
+        onSaveCongregantName = viewModel::saveCongregantName,
+        onSendMessage = viewModel::sendCongregantMessage,
+        onBack = viewModel::closePastoralChat,
+      )
+    }
+
+    FastScreenOverlay(visible = uiState.isSettingsOpen) {
+      AjustesScreen(
+        savedRepoSlug = uiState.githubRepoSlug,
+        currentVersionLabel = uiState.currentVersionLabel,
+        manualUpdateStatus = uiState.manualUpdateStatus,
+        isDarkMode = uiState.isDarkMode,
+        onToggleDarkMode = viewModel::toggleDarkMode,
+        onSaveRepository = { rawInput, onDone ->
+          viewModel.saveGithubRepo(rawInput = rawInput, onDone = onDone)
+        },
+        onCheckUpdatesNow = viewModel::checkForUpdatesFromSettings,
+        onOpenUpdateDialogForRelease = viewModel::openUpdateDialogForRelease,
+        onBack = viewModel::closeSettings,
+      )
+    }
+
+    FastScreenOverlay(visible = uiState.isPanelPastoralOpen) {
+      PredicasAdminScreen(
+        sermons = uiState.sermons,
+        events = uiState.events,
+        discipulados = uiState.discipulados,
+        prayerRequests = uiState.prayerRequests,
+        prayerRequestsError = uiState.prayerRequestsError,
+        adminChatThreads = uiState.adminChatThreads,
+        selectedAdminChatId = uiState.selectedAdminChatId,
+        adminChatMessages = uiState.adminChatMessages,
+        adminChatsError = uiState.adminChatsError,
+        isSendingChatReply = uiState.isSendingPastorReply,
+        isSermonsSyncActive = uiState.isSermonsSyncActive,
+        ofrendasConfig = uiState.ofrendasConfig,
+        adminSession = uiState.adminSession,
+        adminConfig = uiState.adminConfig,
+        isSignedInWithGoogle = uiState.isSignedInWithGoogle,
+        currentUserEmail = uiState.currentUserEmail,
+        isMutating = uiState.isMutatingSermon,
+        isMutatingEvent = uiState.isMutatingEvent,
+        isMutatingDiscipulado = uiState.isMutatingDiscipulado,
+        onGoogleAuthChanged = viewModel::refreshAuthState,
+        onCreatePredica = viewModel::createPredica,
+        onToggleLive = viewModel::toggleSermonLive,
+        onUpdatePredica = viewModel::updatePredica,
+        onDeletePredica = viewModel::deletePredica,
+        onCreateDiscipulado = viewModel::createDiscipulado,
+        onUpdateDiscipulado = viewModel::updateDiscipulado,
+        onDeleteDiscipulado = viewModel::deleteDiscipulado,
+        onCreateEvent = viewModel::createEvent,
+        onUpdateEvent = viewModel::updateEvent,
+        onDeleteEvent = viewModel::deleteEvent,
+        onDeletePrayerRequest = viewModel::deletePrayerRequest,
+        onSelectAdminChatThread = viewModel::selectAdminChatThread,
+        onSendPastorChatReply = viewModel::sendPastorChatReply,
+        onSetAdminChatArchived = viewModel::setAdminChatArchived,
+        onSaveOfrendasConfig = viewModel::saveOfrendasConfig,
+        onSaveAdminAccessConfig = viewModel::saveAdminAccessConfig,
+        onOpenGeneralChurchAdmin = viewModel::openGeneralChurchAdminFromPastoral,
+        onSignOutAdmin = viewModel::signOutAdmin,
+        onClose = viewModel::closePanelPastoral,
+      )
+    }
+
+    FastScreenOverlay(visible = uiState.isAdminPanelOpen) {
       AdminPanelScreen(
         initialConfig = uiState.contentConfig,
         initialComunicado = uiState.comunicado,
@@ -299,396 +705,6 @@ fun CasaDePazApp(
         },
       )
     }
-
-    uiState.isPanelPastoralOpen -> {
-      PredicasAdminScreen(
-        sermons = uiState.sermons,
-        events = uiState.events,
-        discipulados = uiState.discipulados,
-        prayerRequests = uiState.prayerRequests,
-        prayerRequestsError = uiState.prayerRequestsError,
-        adminChatThreads = uiState.adminChatThreads,
-        selectedAdminChatId = uiState.selectedAdminChatId,
-        adminChatMessages = uiState.adminChatMessages,
-        adminChatsError = uiState.adminChatsError,
-        isSendingChatReply = uiState.isSendingPastorReply,
-        isSermonsSyncActive = uiState.isSermonsSyncActive,
-        ofrendasConfig = uiState.ofrendasConfig,
-        adminSession = uiState.adminSession,
-        adminConfig = uiState.adminConfig,
-        isSignedInWithGoogle = uiState.isSignedInWithGoogle,
-        currentUserEmail = uiState.currentUserEmail,
-        isMutating = uiState.isMutatingSermon,
-        isMutatingEvent = uiState.isMutatingEvent,
-        isMutatingDiscipulado = uiState.isMutatingDiscipulado,
-        onGoogleAuthChanged = viewModel::refreshAuthState,
-        onCreatePredica = viewModel::createPredica,
-        onToggleLive = viewModel::toggleSermonLive,
-        onUpdatePredica = viewModel::updatePredica,
-        onDeletePredica = viewModel::deletePredica,
-        onCreateDiscipulado = viewModel::createDiscipulado,
-        onUpdateDiscipulado = viewModel::updateDiscipulado,
-        onDeleteDiscipulado = viewModel::deleteDiscipulado,
-        onCreateEvent = viewModel::createEvent,
-        onUpdateEvent = viewModel::updateEvent,
-        onDeleteEvent = viewModel::deleteEvent,
-        onDeletePrayerRequest = viewModel::deletePrayerRequest,
-        onSelectAdminChatThread = viewModel::selectAdminChatThread,
-        onSendPastorChatReply = viewModel::sendPastorChatReply,
-        onSetAdminChatArchived = viewModel::setAdminChatArchived,
-        onSaveOfrendasConfig = viewModel::saveOfrendasConfig,
-        onSaveAdminAccessConfig = viewModel::saveAdminAccessConfig,
-        onOpenGeneralChurchAdmin = viewModel::openGeneralChurchAdminFromPastoral,
-        onSignOutAdmin = viewModel::signOutAdmin,
-        onClose = viewModel::closePanelPastoral,
-      )
-    }
-
-    uiState.isEventsScreenOpen -> {
-      EventsScreen(
-        events = uiState.events,
-        isCloudSyncActive = uiState.isEventsSyncActive,
-        eventsSyncError = uiState.eventsSyncError,
-        initialFocusedEventId = uiState.focusedEventId,
-        onBack = viewModel::closeEvents,
-      )
-    }
-
-    uiState.isPastoralChatOpen -> {
-      PastoralChatScreen(
-        identity = uiState.chatIdentity,
-        thread = uiState.congregantThread,
-        messages = uiState.congregantMessages,
-        isSignedInWithGoogle = uiState.isSignedInWithGoogle,
-        isSending = uiState.isSendingChatMessage,
-        chatError = uiState.congregantChatError,
-        onGoogleAuthSuccess = viewModel::refreshAuthState,
-        onSaveCongregantName = viewModel::saveCongregantName,
-        onSendMessage = viewModel::sendCongregantMessage,
-        onBack = viewModel::closePastoralChat,
-      )
-    }
-
-    uiState.isAvisosOpen -> {
-      AvisosComunicadosScreen(
-        comunicado = uiState.comunicado,
-        isSignedInWithGoogle = uiState.isSignedInWithGoogle,
-        isCloudSyncActive = uiState.isCloudSyncActive,
-        cloudSyncError = uiState.cloudSyncError,
-        onGoogleAuthSuccess = viewModel::refreshAuthState,
-        onBack = viewModel::closeAvisos,
-      )
-    }
-
-    uiState.isEstadoAnimoOpen -> {
-      EstadoAnimoScreen(
-        state = moodUiState,
-        onSelectEmotion = moodWordViewModel::selectEmotion,
-        onCustomTextChanged = moodWordViewModel::updateCustomText,
-        onRequestWord = moodWordViewModel::requestPastoralWord,
-        onUseOfflineFallback = moodWordViewModel::showOfflineFallbackWord,
-        onBack = viewModel::closeEstadoAnimo,
-      )
-    }
-
-    uiState.isReflexionDelDiaOpen -> {
-      ReflexionDelDiaScreen(
-        onBack = viewModel::closeReflexionDelDia,
-        onOpenBibleReference = { bookId, chapter, verse ->
-          bibleViewModel.openReference(bookId = bookId, chapter = chapter, verse = verse)
-          viewModel.closeReflexionDelDia()
-          navigateTo(AppDestination.BIBLIA)
-        },
-        notificationPrefs = uiState.dailyReflectionPrefs,
-        canPostNotifications = uiState.canDeliverBackgroundNotification,
-        onSetReminderEnabled = viewModel::setDailyReflectionReminderEnabled,
-        onSetReminderTime = viewModel::setDailyReflectionReminderTime,
-        onScreenOpened = viewModel::markDailyReflectionReadToday,
-        onRefreshNotificationPermission = viewModel::refreshNotificationCapability,
-      )
-    }
-
-    uiState.isSettingsOpen -> {
-      AjustesScreen(
-        savedRepoSlug = uiState.githubRepoSlug,
-        currentVersionLabel = uiState.currentVersionLabel,
-        manualUpdateStatus = uiState.manualUpdateStatus,
-        isDarkMode = uiState.isDarkMode,
-        onToggleDarkMode = viewModel::toggleDarkMode,
-        onSaveRepository = { rawInput, onDone ->
-          viewModel.saveGithubRepo(rawInput = rawInput, onDone = onDone)
-        },
-        onCheckUpdatesNow = viewModel::checkForUpdatesFromSettings,
-        onOpenUpdateDialogForRelease = viewModel::openUpdateDialogForRelease,
-        onBack = viewModel::closeSettings,
-      )
-    }
-
-    uiState.isMissionVisionOpen -> {
-      MissionVisionScreen(
-        onOpenPlanSalvacion = {
-          viewModel.closeMissionVision()
-          viewModel.openPlanSalvacion()
-        },
-        onBack = viewModel::closeMissionVision,
-      )
-    }
-
-    uiState.isPlanSalvacionOpen -> {
-      PlanSalvacionScreen(
-        onBack = viewModel::closePlanSalvacion,
-        onGoToBible = {
-          viewModel.closePlanSalvacion()
-          navigateTo(AppDestination.BIBLIA)
-        },
-        onGoToServices = {
-          viewModel.closePlanSalvacion()
-          navigateTo(AppDestination.SERVICIOS)
-        },
-      )
-    }
-
-    uiState.isCasasDePazOpen -> {
-      CasasDePazScreen(
-        onBack = viewModel::closeCasasDePaz,
-      )
-    }
-
-    uiState.isSemilleroOpen -> {
-      SemilleroScreen(
-        onBack = viewModel::closeSemillero,
-        onGoToBible = {
-          viewModel.closeSemillero()
-          navigateTo(AppDestination.BIBLIA)
-        },
-        onGoToServices = {
-          viewModel.closeSemillero()
-          navigateTo(AppDestination.SERVICIOS)
-        },
-      )
-    }
-
-    else -> {
-      BackHandler(enabled = currentDestination != AppDestination.INICIO) {
-        navigateTo(AppDestination.INICIO)
-      }
-
-      BoxWithConstraints(
-        modifier =
-          Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
-      ) {
-        val useNavigationRail = maxWidth >= 600.dp
-
-        if (useNavigationRail) {
-          Scaffold(
-            containerColor = MaterialTheme.colorScheme.background,
-            contentWindowInsets = WindowInsets.safeDrawing,
-            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-          ) { innerPadding ->
-            Row(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-              NavigationRail(
-                containerColor = MaterialTheme.colorScheme.surface,
-                header = {
-                  Spacer(modifier = Modifier.height(12.dp))
-                  ChurchEmblemImage(size = 48.dp)
-                  Spacer(modifier = Modifier.height(12.dp))
-                },
-                modifier = Modifier.fillMaxHeight(),
-              ) {
-                destinations.forEach { destination ->
-                  val selected = destination == currentDestination
-                  NavigationRailItem(
-                    selected = selected,
-                    onClick = { navigateTo(destination) },
-                    icon = {
-                      Icon(
-                        imageVector =
-                          if (selected) destination.selectedIcon else destination.unselectedIcon,
-                        contentDescription = destination.label,
-                      )
-                    },
-                    label = {
-                      Text(
-                        text = destination.label,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                      )
-                    },
-                    colors =
-                      NavigationRailItemDefaults.colors(
-                        selectedIconColor = MaterialTheme.colorScheme.primary,
-                        selectedTextColor = MaterialTheme.colorScheme.primary,
-                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                      ),
-                    modifier = Modifier.testTag(destination.testTag),
-                  )
-                }
-              }
-
-              VerticalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outline)
-
-              Column(modifier = Modifier.weight(1f).fillMaxSize()) {
-                AnimatedVisibility(
-                  visible =
-                    uiState.shouldShowDailyReflectionBanner &&
-                      uiState.activeTriviaCategory == null &&
-                      uiState.activeArticleId == null,
-                  enter = expandVertically() + fadeIn(),
-                  exit = shrinkVertically() + fadeOut(),
-                ) {
-                  DailyReflectionTopBanner(
-                    verseReference = uiState.todayReflection.verseReference,
-                    verseText = uiState.todayReflection.verseText,
-                    onOpenReflection = viewModel::openReflexionDelDia,
-                    onDismiss = viewModel::dismissDailyReflectionBannerToday,
-                  )
-                }
-
-                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                  CasaDePazScreenSwitch(
-                    currentDestination = currentDestination,
-                    uiState = uiState,
-                    bibleViewModel = bibleViewModel,
-                    onToggleDarkMode = viewModel::toggleDarkMode,
-                    onOpenSettings = viewModel::openSettings,
-                    onNavigate = navigateTo,
-                    onOpenPlanSalvacion = viewModel::openPlanSalvacion,
-                    onOpenMissionVision = viewModel::openMissionVision,
-                    onOpenCasasDePaz = viewModel::openCasasDePaz,
-                    onOpenSemillero = viewModel::openSemillero,
-                    onOpenAvisos = viewModel::openAvisos,
-                    onOpenEstadoAnimo = viewModel::openEstadoAnimo,
-                    onOpenReflexionDelDia = viewModel::openReflexionDelDia,
-                    onOpenTriviaCategory = viewModel::openTriviaCategory,
-                    onCloseTriviaCategory = viewModel::closeTriviaCategory,
-                    onOpenArticle = viewModel::openArticle,
-                    onCloseArticle = viewModel::closeArticle,
-                    onOpenEvents = { viewModel.openEvents() },
-                    onOpenPastoralChat = viewModel::openPastoralChat,
-                    onRequestAdminAccess = viewModel::openAdminPinDialog,
-                    onSelectFilter = viewModel::selectScheduleFilter,
-                    onToggleExpand = viewModel::toggleScheduleExpanded,
-                    onGoogleAuthSuccess = viewModel::refreshAuthState,
-                    onSubmitPrayerRequest = viewModel::submitPrayerRequest,
-                    onShowMessage = { message ->
-                      coroutineScope.launch { snackbarHostState.showSnackbar(message) }
-                    },
-                  )
-                }
-              }
-            }
-          }
-        } else {
-          Scaffold(
-            containerColor = MaterialTheme.colorScheme.background,
-            contentWindowInsets = WindowInsets.statusBars,
-            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-            bottomBar = {
-              Column(modifier = Modifier.background(MaterialTheme.colorScheme.surface)) {
-                HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outline)
-                NavigationBar(
-                  containerColor = MaterialTheme.colorScheme.surface,
-                  tonalElevation = 0.dp,
-                  windowInsets = WindowInsets.navigationBars,
-                ) {
-                  destinations.forEach { destination ->
-                    val selected = destination == currentDestination
-                    NavigationBarItem(
-                      selected = selected,
-                      onClick = { navigateTo(destination) },
-                      icon = {
-                        Icon(
-                          imageVector =
-                            if (selected) destination.selectedIcon else destination.unselectedIcon,
-                          contentDescription = destination.label,
-                        )
-                      },
-                      label = {
-                        Text(
-                          text = destination.label,
-                          style = MaterialTheme.typography.labelSmall,
-                          fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                          maxLines = 1,
-                          overflow = TextOverflow.Ellipsis,
-                        )
-                      },
-                      colors =
-                        NavigationBarItemDefaults.colors(
-                          selectedIconColor = MaterialTheme.colorScheme.primary,
-                          selectedTextColor = MaterialTheme.colorScheme.primary,
-                          indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                          unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                          unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        ),
-                      modifier = Modifier.testTag(destination.testTag),
-                    )
-                  }
-                }
-              }
-            },
-          ) { innerPadding ->
-            Column(
-              modifier =
-                Modifier.fillMaxSize()
-                  .padding(innerPadding)
-                  .windowInsetsPadding(WindowInsets(0))
-            ) {
-              AnimatedVisibility(
-                visible =
-                  uiState.shouldShowDailyReflectionBanner &&
-                    uiState.activeTriviaCategory == null &&
-                    uiState.activeArticleId == null,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut(),
-              ) {
-                DailyReflectionTopBanner(
-                  verseReference = uiState.todayReflection.verseReference,
-                  verseText = uiState.todayReflection.verseText,
-                  onOpenReflection = viewModel::openReflexionDelDia,
-                  onDismiss = viewModel::dismissDailyReflectionBannerToday,
-                )
-              }
-
-              Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                CasaDePazScreenSwitch(
-                  currentDestination = currentDestination,
-                  uiState = uiState,
-                  bibleViewModel = bibleViewModel,
-                  onToggleDarkMode = viewModel::toggleDarkMode,
-                  onOpenSettings = viewModel::openSettings,
-                  onNavigate = navigateTo,
-                  onOpenPlanSalvacion = viewModel::openPlanSalvacion,
-                  onOpenMissionVision = viewModel::openMissionVision,
-                  onOpenCasasDePaz = viewModel::openCasasDePaz,
-                  onOpenSemillero = viewModel::openSemillero,
-                  onOpenAvisos = viewModel::openAvisos,
-                  onOpenEstadoAnimo = viewModel::openEstadoAnimo,
-                  onOpenReflexionDelDia = viewModel::openReflexionDelDia,
-                  onOpenTriviaCategory = viewModel::openTriviaCategory,
-                  onCloseTriviaCategory = viewModel::closeTriviaCategory,
-                  onOpenArticle = viewModel::openArticle,
-                  onCloseArticle = viewModel::closeArticle,
-                  onOpenEvents = { viewModel.openEvents() },
-                  onOpenPastoralChat = viewModel::openPastoralChat,
-                  onRequestAdminAccess = viewModel::openAdminPinDialog,
-                  onSelectFilter = viewModel::selectScheduleFilter,
-                  onToggleExpand = viewModel::toggleScheduleExpanded,
-                  onGoogleAuthSuccess = viewModel::refreshAuthState,
-                  onSubmitPrayerRequest = viewModel::submitPrayerRequest,
-                  onShowMessage = { message ->
-                    coroutineScope.launch { snackbarHostState.showSnackbar(message) }
-                  },
-                )
-              }
-            }
-          }
-        }
-      }
-    }
   }
 
   if (uiState.isPinDialogVisible) {
@@ -727,8 +743,61 @@ fun CasaDePazApp(
 }
 
 @Composable
+private fun FastScreenOverlay(
+  visible: Boolean,
+  content: @Composable () -> Unit,
+) {
+  AnimatedVisibility(
+    visible = visible,
+    enter =
+      fadeIn(animationSpec = tween(durationMillis = 160)) +
+        slideInVertically(animationSpec = tween(durationMillis = 160)) { it / 28 },
+    exit = fadeOut(animationSpec = tween(durationMillis = 150)),
+  ) {
+    content()
+  }
+}
+
+@Composable
+private fun PersistentTabContainer(
+  currentDestination: AppDestination,
+  modifier: Modifier = Modifier,
+  tabContent: @Composable (AppDestination) -> Unit,
+) {
+  val visitedDestinations = remember { mutableStateListOf(AppDestination.INICIO) }
+  if (currentDestination !in visitedDestinations) {
+    visitedDestinations.add(currentDestination)
+  }
+
+  Layout(
+    content = {
+      visitedDestinations.forEach { destination ->
+        key(destination) {
+          Box(modifier = Modifier.fillMaxSize()) {
+            tabContent(destination)
+          }
+        }
+      }
+    },
+    modifier = modifier.fillMaxSize(),
+  ) { measurables, constraints ->
+    val activeIndex = visitedDestinations.indexOf(currentDestination)
+    val activePlaceable =
+      if (activeIndex in measurables.indices) {
+        measurables[activeIndex].measure(constraints)
+      } else {
+        null
+      }
+    layout(constraints.maxWidth, constraints.maxHeight) {
+      activePlaceable?.place(0, 0)
+    }
+  }
+}
+
+@Composable
 private fun CasaDePazScreenSwitch(
   currentDestination: AppDestination,
+  anyOverlayOpen: Boolean,
   uiState: ChurchUiState,
   bibleViewModel: BibleViewModel,
   onToggleDarkMode: () -> Unit,
@@ -754,63 +823,80 @@ private fun CasaDePazScreenSwitch(
   onSubmitPrayerRequest: (nombre: String, mensaje: String, sermonTitulo: String, onDone: (Boolean, String) -> Unit) -> Unit,
   onShowMessage: (String) -> Unit,
 ) {
-  val bibleUiState by bibleViewModel.uiState.collectAsStateWithLifecycle()
-
-  Crossfade(
-    targetState = currentDestination,
-    animationSpec = tween(durationMillis = 180),
-    label = "casa_de_paz_destination_crossfade",
+  PersistentTabContainer(
+    currentDestination = currentDestination,
     modifier = Modifier.fillMaxSize(),
   ) { destination ->
     when (destination) {
       AppDestination.INICIO -> {
-        val selectedTrivia = uiState.activeTriviaCategory
+        var lastTriviaCategory by remember { mutableStateOf<TriviaCategory?>(null) }
+        if (uiState.activeTriviaCategory != null) {
+          lastTriviaCategory = uiState.activeTriviaCategory
+        }
+        var lastArticle by remember { mutableStateOf<ChurchArticle?>(null) }
         val selectedArticle = uiState.activeArticleId?.let(ArticleCatalog::articleById)
-        when {
-          selectedTrivia != null ->
-            TriviaGameScreen(
-              category = selectedTrivia,
-              fontSizeSp = bibleUiState.fontSizeSp,
-              onIncreaseFontSize = bibleViewModel::increaseFontSize,
-              onDecreaseFontSize = bibleViewModel::decreaseFontSize,
-              onBack = onCloseTriviaCategory,
-            )
-          selectedArticle != null ->
-            ArticuloLecturaScreen(
-              article = selectedArticle,
-              fontSizeSp = bibleUiState.fontSizeSp,
-              onIncreaseFontSize = bibleViewModel::increaseFontSize,
-              onDecreaseFontSize = bibleViewModel::decreaseFontSize,
-              onOpenBibleReference = { bookId, chapter, verse ->
-                bibleViewModel.openReference(bookId = bookId, chapter = chapter, verse = verse)
-                onCloseArticle()
-                onNavigate(AppDestination.BIBLIA)
-              },
-              onBack = onCloseArticle,
-            )
-          else ->
-            HomeScreen(
-              featuredEvent = uiState.activeFeaturedDisplay,
-              locationConfig = uiState.contentConfig.location,
-              comunicado = uiState.comunicado,
-              latestDiscipulado = uiState.latestDiscipulado,
-              todayReflection = uiState.todayReflection,
-              isCloudSyncActive = uiState.isCloudSyncActive,
-              isDarkMode = uiState.isDarkMode,
-              onToggleDarkMode = onToggleDarkMode,
-              onOpenSettings = onOpenSettings,
-              onNavigate = onNavigate,
-              onOpenPlanSalvacion = onOpenPlanSalvacion,
-              onOpenMissionVision = onOpenMissionVision,
-              onOpenCasasDePaz = onOpenCasasDePaz,
-              onOpenSemillero = onOpenSemillero,
-              onOpenAvisos = onOpenAvisos,
-              onOpenEstadoAnimo = onOpenEstadoAnimo,
-              onOpenReflexionDelDia = onOpenReflexionDelDia,
-              onOpenTriviaCategory = onOpenTriviaCategory,
-              onOpenArticle = { article -> onOpenArticle(article.id) },
-              onRequestAdminAccess = onRequestAdminAccess,
-            )
+        if (selectedArticle != null) {
+          lastArticle = selectedArticle
+        }
+
+        Box(modifier = Modifier.fillMaxSize()) {
+          HomeScreen(
+            featuredEvent = uiState.activeFeaturedDisplay,
+            locationConfig = uiState.contentConfig.location,
+            comunicado = uiState.comunicado,
+            latestDiscipulado = uiState.latestDiscipulado,
+            todayReflection = uiState.todayReflection,
+            isCloudSyncActive = uiState.isCloudSyncActive,
+            isDarkMode = uiState.isDarkMode,
+            onToggleDarkMode = onToggleDarkMode,
+            onOpenSettings = onOpenSettings,
+            onNavigate = onNavigate,
+            onOpenPlanSalvacion = onOpenPlanSalvacion,
+            onOpenMissionVision = onOpenMissionVision,
+            onOpenCasasDePaz = onOpenCasasDePaz,
+            onOpenSemillero = onOpenSemillero,
+            onOpenAvisos = onOpenAvisos,
+            onOpenEstadoAnimo = onOpenEstadoAnimo,
+            onOpenReflexionDelDia = onOpenReflexionDelDia,
+            onOpenTriviaCategory = onOpenTriviaCategory,
+            onOpenArticle = { article -> onOpenArticle(article.id) },
+            onRequestAdminAccess = onRequestAdminAccess,
+          )
+
+          FastScreenOverlay(
+            visible = uiState.activeTriviaCategory != null && lastTriviaCategory != null
+          ) {
+            val categoryToShow = lastTriviaCategory
+            if (categoryToShow != null) {
+              val bibleUiState by bibleViewModel.uiState.collectAsStateWithLifecycle()
+              TriviaGameScreen(
+                category = categoryToShow,
+                fontSizeSp = bibleUiState.fontSizeSp,
+                onIncreaseFontSize = bibleViewModel::increaseFontSize,
+                onDecreaseFontSize = bibleViewModel::decreaseFontSize,
+                onBack = onCloseTriviaCategory,
+              )
+            }
+          }
+
+          FastScreenOverlay(visible = selectedArticle != null && lastArticle != null) {
+            val articleToShow = lastArticle
+            if (articleToShow != null) {
+              val bibleUiState by bibleViewModel.uiState.collectAsStateWithLifecycle()
+              ArticuloLecturaScreen(
+                article = articleToShow,
+                fontSizeSp = bibleUiState.fontSizeSp,
+                onIncreaseFontSize = bibleViewModel::increaseFontSize,
+                onDecreaseFontSize = bibleViewModel::decreaseFontSize,
+                onOpenBibleReference = { bookId, chapter, verse ->
+                  bibleViewModel.openReference(bookId = bookId, chapter = chapter, verse = verse)
+                  onCloseArticle()
+                  onNavigate(AppDestination.BIBLIA)
+                },
+                onBack = onCloseArticle,
+              )
+            }
+          }
         }
       }
       AppDestination.DISCIPULADO ->
@@ -820,6 +906,7 @@ private fun CasaDePazScreenSwitch(
           discipuladosSyncError = uiState.discipuladoSyncError,
           isSignedInWithGoogle = uiState.isSignedInWithGoogle,
           onGoogleAuthSuccess = onGoogleAuthSuccess,
+          isActiveTab = currentDestination == AppDestination.DISCIPULADO && !anyOverlayOpen,
         )
       AppDestination.SERVICIOS ->
         ServicesScreen(

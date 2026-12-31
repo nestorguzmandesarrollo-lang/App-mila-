@@ -312,7 +312,7 @@ fun BibliaScreen(
                   contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 28.dp),
                   verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                  item {
+                  item(key = "chapter_header", contentType = "chapter_header") {
                     Row(
                       modifier = Modifier.fillMaxWidth(),
                       horizontalArrangement = Arrangement.SpaceBetween,
@@ -335,8 +335,36 @@ fun BibliaScreen(
                     Spacer(modifier = Modifier.height(4.dp))
                   }
 
-                  items(items = state.verses, key = { it.number }) { verse ->
+                  items(
+                    items = state.verses,
+                    key = { it.number },
+                    contentType = { "verse_row" },
+                  ) { verse ->
                     val isHighlighted = state.selectedVerse == verse.number
+                    val primaryColor = MaterialTheme.colorScheme.primary
+                    val onSurfaceColor = MaterialTheme.colorScheme.onSurface
+                    val annotatedVerse =
+                      remember(verse.number, verse.text, state.fontSizeSp, primaryColor, onSurfaceColor) {
+                        buildAnnotatedString {
+                          withStyle(
+                            SpanStyle(
+                              color = primaryColor,
+                              fontWeight = FontWeight.Bold,
+                              fontSize = (state.fontSizeSp * 0.82f).sp,
+                            )
+                          ) {
+                            append("${verse.number}  ")
+                          }
+                          withStyle(
+                            SpanStyle(
+                              color = onSurfaceColor,
+                              fontSize = state.fontSizeSp.sp,
+                            )
+                          ) {
+                            append(verse.text)
+                          }
+                        }
+                      }
                     Surface(
                       modifier =
                         Modifier.fillMaxWidth()
@@ -360,26 +388,7 @@ fun BibliaScreen(
                         verticalAlignment = Alignment.Top,
                       ) {
                         Text(
-                          text =
-                            buildAnnotatedString {
-                              withStyle(
-                                SpanStyle(
-                                  color = MaterialTheme.colorScheme.primary,
-                                  fontWeight = FontWeight.Bold,
-                                  fontSize = (state.fontSizeSp * 0.82f).sp,
-                                )
-                              ) {
-                                append("${verse.number}  ")
-                              }
-                              withStyle(
-                                SpanStyle(
-                                  color = MaterialTheme.colorScheme.onSurface,
-                                  fontSize = state.fontSizeSp.sp,
-                                )
-                              ) {
-                                append(verse.text)
-                              }
-                            },
+                          text = annotatedVerse,
                           lineHeight = (state.fontSizeSp * 1.55f).sp,
                           modifier = Modifier.weight(1f),
                         )
@@ -883,7 +892,11 @@ private fun BibleSearchResultsSection(
             verticalArrangement = Arrangement.spacedBy(10.dp),
             contentPadding = PaddingValues(bottom = 28.dp),
           ) {
-            items(results) { match ->
+            items(
+              items = results,
+              key = { "${it.bookId}_${it.chapter}_${it.verse}" },
+              contentType = { "search_match" },
+            ) { match ->
               Card(
                 onClick = { onSelectMatch(match) },
                 modifier = Modifier.fillMaxWidth(),

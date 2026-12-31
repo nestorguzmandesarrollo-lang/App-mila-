@@ -128,12 +128,10 @@ data class ChurchUiState(
   val dailyReflectionPrefs: DailyReflectionNotificationPrefs = DailyReflectionNotificationPrefs(),
   val isDailyReflectionPrefsLoaded: Boolean = false,
   val canDeliverBackgroundNotification: Boolean = true,
+  val todayReflection: DailyReflection = DailyReflectionCatalog.reflectionForOffset(0),
 ) {
   val latestDiscipulado: DiscipuladoItem?
     get() = discipulados.firstOrNull()
-
-  val todayReflection: DailyReflection
-    get() = DailyReflectionCatalog.reflectionForOffset(0)
 
   val shouldShowDailyReflectionBanner: Boolean
     get() {
@@ -936,7 +934,13 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
   fun refreshNotificationCapability() {
     val canPost = EventNotificationManager.canPostNotifications(appContext)
     val prefs = _uiState.value.dailyReflectionPrefs
-    _uiState.update { it.copy(canDeliverBackgroundNotification = canPost) }
+    val freshReflection = DailyReflectionCatalog.reflectionForOffset(0)
+    _uiState.update {
+      it.copy(
+        canDeliverBackgroundNotification = canPost,
+        todayReflection = freshReflection,
+      )
+    }
     if (prefs.enabled && canPost) {
       EventNotificationManager.scheduleDailyReflectionAlarm(
         context = appContext,
@@ -993,9 +997,11 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
 
   fun markDailyReflectionReadToday() {
     val todayKey = DailyReflectionNotificationStore.localDateKey()
+    val freshReflection = DailyReflectionCatalog.reflectionForOffset(0)
     _uiState.update {
       it.copy(
         dailyReflectionPrefs = it.dailyReflectionPrefs.copy(lastReadDateKey = todayKey),
+        todayReflection = freshReflection,
       )
     }
     viewModelScope.launch {

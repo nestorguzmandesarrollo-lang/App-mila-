@@ -89,7 +89,7 @@ fun SplashScreenOverlay(
 
   AnimatedVisibility(
     visible = visible,
-    exit = fadeOut(animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing)),
+    exit = fadeOut(animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing)),
     modifier = modifier,
   ) {
     val infiniteTransition = rememberInfiniteTransition(label = "splash_ambient_glow")
@@ -108,7 +108,7 @@ fun SplashScreenOverlay(
     val bgColor by
       animateColorAsState(
         targetValue = if (isDark) DarkCharcoalCanvas else WarmIvoryPaper,
-        animationSpec = tween(durationMillis = 350, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
         label = "splash_bg_color",
       )
     val accentCrimson = if (isDark) DarkCrimsonPrimary else CrimsonPrimary
@@ -118,10 +118,16 @@ fun SplashScreenOverlay(
       modifier =
         Modifier.fillMaxSize()
           .background(bgColor)
-          .clickable(
-            interactionSource = remember { MutableInteractionSource() },
-            indication = null,
-            onClick = onSplashFinished,
+          .then(
+            if (visible) {
+              Modifier.clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onSplashFinished,
+              )
+            } else {
+              Modifier
+            }
           )
           .semantics { contentDescription = "Pantalla de bienvenida de Lazos de amor" }
           .testTag("splash_screen_overlay"),

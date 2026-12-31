@@ -1,7 +1,7 @@
 package com.example.ui.theme
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -10,12 +10,14 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 
 val LocalIsDarkTheme = staticCompositionLocalOf { false }
 
-private const val THEME_TRANSITION_MS = 350
+private const val THEME_TRANSITION_MS = 180
 
 private val CasaDePazLightColorScheme =
   lightColorScheme(
@@ -77,46 +79,38 @@ private val CasaDePazDarkColorScheme =
     onErrorContainer = SemanticErrorDark,
   )
 
-@Composable
-private fun animateThemeColor(target: Color, label: String): Color {
-  val animated by
-    animateColorAsState(
-      targetValue = target,
-      animationSpec = tween(durationMillis = THEME_TRANSITION_MS, easing = FastOutSlowInEasing),
-      label = label,
-    )
-  return animated
-}
-
-@Composable
-private fun ColorScheme.animateTo(target: ColorScheme): ColorScheme =
-  copy(
-    primary = animateThemeColor(target.primary, "primary"),
-    onPrimary = animateThemeColor(target.onPrimary, "onPrimary"),
-    primaryContainer = animateThemeColor(target.primaryContainer, "primaryContainer"),
-    onPrimaryContainer = animateThemeColor(target.onPrimaryContainer, "onPrimaryContainer"),
-    secondary = animateThemeColor(target.secondary, "secondary"),
-    onSecondary = animateThemeColor(target.onSecondary, "onSecondary"),
-    secondaryContainer = animateThemeColor(target.secondaryContainer, "secondaryContainer"),
-    onSecondaryContainer = animateThemeColor(target.onSecondaryContainer, "onSecondaryContainer"),
-    tertiary = animateThemeColor(target.tertiary, "tertiary"),
-    onTertiary = animateThemeColor(target.onTertiary, "onTertiary"),
-    background = animateThemeColor(target.background, "background"),
-    onBackground = animateThemeColor(target.onBackground, "onBackground"),
-    surface = animateThemeColor(target.surface, "surface"),
-    onSurface = animateThemeColor(target.onSurface, "onSurface"),
-    surfaceVariant = animateThemeColor(target.surfaceVariant, "surfaceVariant"),
-    onSurfaceVariant = animateThemeColor(target.onSurfaceVariant, "onSurfaceVariant"),
-    surfaceContainerLowest = animateThemeColor(target.surfaceContainerLowest, "surfaceContainerLowest"),
-    surfaceContainerLow = animateThemeColor(target.surfaceContainerLow, "surfaceContainerLow"),
-    surfaceContainer = animateThemeColor(target.surfaceContainer, "surfaceContainer"),
-    surfaceContainerHigh = animateThemeColor(target.surfaceContainerHigh, "surfaceContainerHigh"),
-    outline = animateThemeColor(target.outline, "outline"),
-    outlineVariant = animateThemeColor(target.outlineVariant, "outlineVariant"),
-    error = animateThemeColor(target.error, "error"),
-    onError = animateThemeColor(target.onError, "onError"),
-    errorContainer = animateThemeColor(target.errorContainer, "errorContainer"),
-    onErrorContainer = animateThemeColor(target.onErrorContainer, "onErrorContainer"),
+private fun lerpColorScheme(
+  light: ColorScheme,
+  dark: ColorScheme,
+  fraction: Float,
+): ColorScheme =
+  light.copy(
+    primary = lerp(light.primary, dark.primary, fraction),
+    onPrimary = lerp(light.onPrimary, dark.onPrimary, fraction),
+    primaryContainer = lerp(light.primaryContainer, dark.primaryContainer, fraction),
+    onPrimaryContainer = lerp(light.onPrimaryContainer, dark.onPrimaryContainer, fraction),
+    secondary = lerp(light.secondary, dark.secondary, fraction),
+    onSecondary = lerp(light.onSecondary, dark.onSecondary, fraction),
+    secondaryContainer = lerp(light.secondaryContainer, dark.secondaryContainer, fraction),
+    onSecondaryContainer = lerp(light.onSecondaryContainer, dark.onSecondaryContainer, fraction),
+    tertiary = lerp(light.tertiary, dark.tertiary, fraction),
+    onTertiary = lerp(light.onTertiary, dark.onTertiary, fraction),
+    background = lerp(light.background, dark.background, fraction),
+    onBackground = lerp(light.onBackground, dark.onBackground, fraction),
+    surface = lerp(light.surface, dark.surface, fraction),
+    onSurface = lerp(light.onSurface, dark.onSurface, fraction),
+    surfaceVariant = lerp(light.surfaceVariant, dark.surfaceVariant, fraction),
+    onSurfaceVariant = lerp(light.onSurfaceVariant, dark.onSurfaceVariant, fraction),
+    surfaceContainerLowest = lerp(light.surfaceContainerLowest, dark.surfaceContainerLowest, fraction),
+    surfaceContainerLow = lerp(light.surfaceContainerLow, dark.surfaceContainerLow, fraction),
+    surfaceContainer = lerp(light.surfaceContainer, dark.surfaceContainer, fraction),
+    surfaceContainerHigh = lerp(light.surfaceContainerHigh, dark.surfaceContainerHigh, fraction),
+    outline = lerp(light.outline, dark.outline, fraction),
+    outlineVariant = lerp(light.outlineVariant, dark.outlineVariant, fraction),
+    error = lerp(light.error, dark.error, fraction),
+    onError = lerp(light.onError, dark.onError, fraction),
+    errorContainer = lerp(light.errorContainer, dark.errorContainer, fraction),
+    onErrorContainer = lerp(light.onErrorContainer, dark.onErrorContainer, fraction),
   )
 
 @Composable
@@ -124,12 +118,23 @@ fun CasaDePazTheme(
   darkTheme: Boolean = false,
   content: @Composable () -> Unit,
 ) {
-  val targetScheme =
-    if (darkTheme) CasaDePazDarkColorScheme else CasaDePazLightColorScheme
-  val animatedColorScheme = targetScheme.animateTo(targetScheme)
+  val darkFraction by
+    animateFloatAsState(
+      targetValue = if (darkTheme) 1f else 0f,
+      animationSpec = tween(durationMillis = THEME_TRANSITION_MS, easing = FastOutSlowInEasing),
+      label = "theme_dark_fraction",
+    )
+  val activeScheme =
+    remember(darkFraction) {
+      when {
+        darkFraction <= 0.001f -> CasaDePazLightColorScheme
+        darkFraction >= 0.999f -> CasaDePazDarkColorScheme
+        else -> lerpColorScheme(CasaDePazLightColorScheme, CasaDePazDarkColorScheme, darkFraction)
+      }
+    }
   CompositionLocalProvider(LocalIsDarkTheme provides darkTheme) {
     MaterialTheme(
-      colorScheme = animatedColorScheme,
+      colorScheme = activeScheme,
       typography = AppTypography,
       content = content,
     )

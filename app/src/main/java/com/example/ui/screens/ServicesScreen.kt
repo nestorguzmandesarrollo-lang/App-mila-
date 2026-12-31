@@ -751,7 +751,11 @@ fun ServicesScreen(
             }
           }
         } else {
-          items(items = archivedSermons, key = { it.id }) { sermon ->
+          items(
+            items = archivedSermons,
+            key = { it.id },
+            contentType = { "sermon_card" },
+          ) { sermon ->
             SermonArchiveCard(
               sermon = sermon,
               onClick = { activeSermonDetail = sermon },
@@ -795,7 +799,11 @@ fun ServicesScreen(
           }
         }
 
-        items(items = schedules, key = { it.id }) { item ->
+        items(
+          items = schedules,
+          key = { it.id },
+          contentType = { "schedule_card" },
+        ) { item ->
           val isToday = item.dayOfWeekCalendar == todayDayOfWeek
           val isExpanded = expandedScheduleId == item.id
 

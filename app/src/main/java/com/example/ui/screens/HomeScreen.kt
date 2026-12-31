@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,10 +19,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -66,6 +68,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.model.AppDestination
 import com.example.model.ArticleCatalog
@@ -80,6 +83,14 @@ import com.example.ui.components.ChurchEmblemImage
 import com.example.ui.components.InfoBadgePill
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+private data class HomeNavEntry(
+  val title: String,
+  val subtitle: String,
+  val icon: ImageVector,
+  val testTag: String,
+  val onClick: () -> Unit,
+)
 
 @Composable
 fun HomeScreen(
@@ -105,15 +116,95 @@ fun HomeScreen(
   onRequestAdminAccess: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val scrollState = rememberScrollState()
-  val coroutineScope = rememberCoroutineScope()
+  val listState = rememberLazyListState()
 
-  // Estado discreto para acceso oculto manteniendo presionado el logo 3 segundos
-  var holdProgress by remember { mutableFloatStateOf(0f) }
-
-  // Estado discreto para acceso oculto tocando 5 veces seguidas el título "Casa de Paz"
-  var tapCount by remember { mutableIntStateOf(0) }
-  var lastTapTimeMs by remember { mutableLongStateOf(0L) }
+  val navEntries =
+    remember(
+      todayReflection,
+      comunicado.titulo,
+      latestDiscipulado?.titulo,
+      locationConfig.addressLine,
+    ) {
+      listOf(
+        HomeNavEntry(
+          title = "Reflexión del día",
+          subtitle = "${todayReflection.verseReference} • ${todayReflection.theme}",
+          icon = Icons.Filled.WbSunny,
+          testTag = "home_card_reflexion_del_dia",
+          onClick = onOpenReflexionDelDia,
+        ),
+        HomeNavEntry(
+          title = "Avisos y Comunicados",
+          subtitle = comunicado.titulo,
+          icon = Icons.Filled.Campaign,
+          testTag = "home_card_avisos",
+          onClick = onOpenAvisos,
+        ),
+        HomeNavEntry(
+          title = "¿Cómo te sientes hoy?",
+          subtitle = "Recibe una palabra bíblica según tu estado de ánimo",
+          icon = Icons.Filled.VolunteerActivism,
+          testTag = "home_card_estado_animo",
+          onClick = onOpenEstadoAnimo,
+        ),
+        HomeNavEntry(
+          title = "Plan de Salvación",
+          subtitle = "El mensaje de Jesús y la Oración de Fe",
+          icon = Icons.Filled.AutoAwesome,
+          testTag = "home_card_plan_salvacion",
+          onClick = onOpenPlanSalvacion,
+        ),
+        HomeNavEntry(
+          title = "Misión y Visión",
+          subtitle = "Nuestro propósito, fe y pilares",
+          icon = Icons.Filled.Favorite,
+          testTag = "home_card_mision",
+          onClick = onOpenMissionVision,
+        ),
+        HomeNavEntry(
+          title = "Discipulado Semanal",
+          subtitle = latestDiscipulado?.titulo ?: "Estudios semanales y versículos clave",
+          icon = Icons.Filled.Groups,
+          testTag = "home_card_discipulado_semanal",
+          onClick = { onNavigate(AppDestination.DISCIPULADO) },
+        ),
+        HomeNavEntry(
+          title = "Servicios y Discipulados",
+          subtitle = "Horarios semanales de Lunes a Domingo",
+          icon = Icons.Filled.CalendarMonth,
+          testTag = "home_card_servicios",
+          onClick = { onNavigate(AppDestination.SERVICIOS) },
+        ),
+        HomeNavEntry(
+          title = "Casas de Paz",
+          subtitle = "Casa de Paz 1 y 2 • Lunes y Jueves",
+          icon = Icons.Filled.Home,
+          testTag = "home_card_casas_de_paz",
+          onClick = onOpenCasasDePaz,
+        ),
+        HomeNavEntry(
+          title = "Semillero",
+          subtitle = "Formación espiritual y crecimiento en la Palabra",
+          icon = Icons.Filled.Spa,
+          testTag = "home_card_semillero",
+          onClick = onOpenSemillero,
+        ),
+        HomeNavEntry(
+          title = "Biblia",
+          subtitle = "Lectura Reina-Valera 1960 y buscador",
+          icon = Icons.Filled.MenuBook,
+          testTag = "home_card_biblia",
+          onClick = { onNavigate(AppDestination.BIBLIA) },
+        ),
+        HomeNavEntry(
+          title = "Ubicación",
+          subtitle = "${locationConfig.addressLine} • Google Maps",
+          icon = Icons.Filled.LocationOn,
+          testTag = "home_card_ubicacion",
+          onClick = { onNavigate(AppDestination.UBICACION) },
+        ),
+      )
+    }
 
   BoxWithConstraints(
     modifier =
@@ -126,305 +217,108 @@ fun HomeScreen(
     val horizontalPadding = if (maxWidth < 380.dp) 18.dp else 24.dp
     val emblemSize = if (isCompactHeight) 172.dp else 208.dp
 
-    Column(
-      modifier =
-        Modifier.widthIn(max = 620.dp)
-          .fillMaxWidth()
-          .verticalScroll(scrollState)
-          .padding(horizontal = horizontalPadding, vertical = 16.dp),
+    LazyColumn(
+      state = listState,
+      modifier = Modifier.widthIn(max = 620.dp).fillMaxSize(),
+      contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = 16.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-      Spacer(modifier = Modifier.height(if (isCompactHeight) 6.dp else 12.dp))
-
-      Box(modifier = Modifier.fillMaxWidth()) {
-        // Logotipo circular superior con gesto oculto de 3 segundos para Administrador
-        Box(
-          contentAlignment = Alignment.Center,
-          modifier =
-            Modifier.align(Alignment.Center)
-              .pointerInput(Unit) {
-                detectTapGestures(
-                  onPress = {
-                    val holdJob =
-                      coroutineScope.launch {
-                        val totalMs = 3000L
-                        val stepMs = 50L
-                        var elapsed = 0L
-                        delay(250L) // Pequeño umbral para no mostrar progreso en toques accidentales
-                        elapsed = 250L
-                        while (elapsed < totalMs) {
-                          holdProgress = (elapsed.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
-                          delay(stepMs)
-                          elapsed += stepMs
-                        }
-                        holdProgress = 0f
-                        onRequestAdminAccess()
-                      }
-                    tryAwaitRelease()
-                    holdJob.cancel()
-                    holdProgress = 0f
-                  }
-                )
-              }
-              .testTag("home_emblem_image"),
-        ) {
-          ChurchEmblemImage(size = emblemSize)
-          if (holdProgress > 0f) {
-            CircularProgressIndicator(
-              progress = { holdProgress },
-              modifier = Modifier.size(emblemSize + 6.dp),
-              color = MaterialTheme.colorScheme.primary,
-              strokeWidth = 3.dp,
-            )
-          }
-        }
-
-        Row(
-          modifier = Modifier.align(Alignment.TopEnd),
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-            shadowElevation = 2.dp,
-          ) {
-            IconButton(
-              onClick = onToggleDarkMode,
-              modifier = Modifier.size(48.dp).testTag("home_dark_mode_toggle"),
-            ) {
-              Icon(
-                imageVector = if (isDarkMode) Icons.Filled.LightMode else Icons.Filled.DarkMode,
-                contentDescription =
-                  if (isDarkMode) "Cambiar a modo claro" else "Cambiar a modo oscuro",
-                tint = MaterialTheme.colorScheme.primary,
-              )
-            }
-          }
-
-          Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-            shadowElevation = 2.dp,
-          ) {
-            IconButton(
-              onClick = onOpenSettings,
-              modifier = Modifier.size(48.dp).testTag("home_settings_button"),
-            ) {
-              Icon(
-                imageVector = Icons.Filled.Settings,
-                contentDescription = "Ajustes",
-                tint = MaterialTheme.colorScheme.primary,
-              )
-            }
-          }
-        }
+      item(key = "home_header", contentType = "header") {
+        HomeHeaderSection(
+          isCompactHeight = isCompactHeight,
+          emblemSize = emblemSize,
+          isDarkMode = isDarkMode,
+          onToggleDarkMode = onToggleDarkMode,
+          onOpenSettings = onOpenSettings,
+          onRequestAdminAccess = onRequestAdminAccess,
+        )
       }
 
-      Spacer(modifier = Modifier.height(if (isCompactHeight) 10.dp else 16.dp))
-
-      // Título con gesto oculto de 5 toques consecutivos para Administrador
-      Text(
-        text = "Mila Toluca",
-        style = MaterialTheme.typography.displayLarge,
-        color = MaterialTheme.colorScheme.onBackground,
-        textAlign = TextAlign.Center,
-        modifier =
-          Modifier.clickable(
-              interactionSource = remember { MutableInteractionSource() },
-              indication = null,
-            ) {
-              val now = System.currentTimeMillis()
-              tapCount = if (now - lastTapTimeMs <= 1200L) tapCount + 1 else 1
-              lastTapTimeMs = now
-              if (tapCount >= 5) {
-                tapCount = 0
-                onRequestAdminAccess()
-              }
-            }
-            .testTag("home_title_casa_de_paz"),
-      )
-
-      Spacer(modifier = Modifier.height(10.dp))
-
-      Box(
-        modifier =
-          Modifier.width(56.dp)
-            .height(3.dp)
-            .clip(RoundedCornerShape(2.dp))
-            .background(
-              Brush.horizontalGradient(
-                listOf(
-                  MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
-                  MaterialTheme.colorScheme.primary,
-                  MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
-                )
-              )
-            )
-      )
-
-      Spacer(modifier = Modifier.height(if (isCompactHeight) 14.dp else 20.dp))
-
       // Tarjeta roja destacada para el evento del día
-      TodayHighlightCard(
-        featuredEvent = featuredEvent,
-        onClick = { onNavigate(AppDestination.SERVICIOS) },
-      )
-
-      Spacer(modifier = Modifier.height(14.dp))
+      item(key = "home_featured_card", contentType = "featured_card") {
+        TodayHighlightCard(
+          featuredEvent = featuredEvent,
+          onClick = { onNavigate(AppDestination.SERVICIOS) },
+        )
+        Spacer(modifier = Modifier.height(14.dp))
+      }
 
       // Tarjeta visible de Avisos y Comunicados (sincronizada en tiempo real)
-      ComunicadoHighlightCard(
-        comunicado = comunicado,
-        isCloudSyncActive = isCloudSyncActive,
-        onClick = onOpenAvisos,
-      )
-
-      Spacer(modifier = Modifier.height(14.dp))
+      item(key = "home_comunicado_card", contentType = "comunicado_card") {
+        ComunicadoHighlightCard(
+          comunicado = comunicado,
+          isCloudSyncActive = isCloudSyncActive,
+          onClick = onOpenAvisos,
+        )
+        Spacer(modifier = Modifier.height(14.dp))
+      }
 
       // Tarjeta destacada de Reflexión del día (versículo de acuerdo al día)
-      ReflexionDelDiaHighlightCard(
-        reflection = todayReflection,
-        onClick = onOpenReflexionDelDia,
-      )
+      item(key = "home_reflexion_card", contentType = "reflexion_card") {
+        ReflexionDelDiaHighlightCard(
+          reflection = todayReflection,
+          onClick = onOpenReflexionDelDia,
+        )
+        Spacer(modifier = Modifier.height(22.dp))
+      }
 
-      Spacer(modifier = Modifier.height(22.dp))
-
-      // Lista vertical de tarjetas bajo "EXPLORA NUESTRA IGLESIA"
-      Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-      ) {
+      // Encabezado "EXPLORA NUESTRA IGLESIA"
+      item(key = "home_section_explora", contentType = "section_title") {
         Text(
           text = "EXPLORA NUESTRA IGLESIA",
           style = MaterialTheme.typography.labelMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           fontWeight = FontWeight.Bold,
-          modifier = Modifier.padding(start = 4.dp),
-        )
-
-        HomeNavigationCard(
-          title = "Reflexión del día",
-          subtitle = "${todayReflection.verseReference} • ${todayReflection.theme}",
-          icon = Icons.Filled.WbSunny,
-          testTag = "home_card_reflexion_del_dia",
-          onClick = onOpenReflexionDelDia,
-        )
-
-        HomeNavigationCard(
-          title = "Avisos y Comunicados",
-          subtitle = comunicado.titulo,
-          icon = Icons.Filled.Campaign,
-          testTag = "home_card_avisos",
-          onClick = onOpenAvisos,
-        )
-
-        HomeNavigationCard(
-          title = "¿Cómo te sientes hoy?",
-          subtitle = "Recibe una palabra bíblica según tu estado de ánimo",
-          icon = Icons.Filled.VolunteerActivism,
-          testTag = "home_card_estado_animo",
-          onClick = onOpenEstadoAnimo,
-        )
-
-        HomeNavigationCard(
-          title = "Plan de Salvación",
-          subtitle = "El mensaje de Jesús y la Oración de Fe",
-          icon = Icons.Filled.AutoAwesome,
-          testTag = "home_card_plan_salvacion",
-          onClick = onOpenPlanSalvacion,
-        )
-
-        HomeNavigationCard(
-          title = "Misión y Visión",
-          subtitle = "Nuestro propósito, fe y pilares",
-          icon = Icons.Filled.Favorite,
-          testTag = "home_card_mision",
-          onClick = onOpenMissionVision,
-        )
-
-        HomeNavigationCard(
-          title = "Discipulado Semanal",
-          subtitle = latestDiscipulado?.titulo ?: "Estudios semanales y versículos clave",
-          icon = Icons.Filled.Groups,
-          testTag = "home_card_discipulado_semanal",
-          onClick = { onNavigate(AppDestination.DISCIPULADO) },
-        )
-
-        HomeNavigationCard(
-          title = "Servicios y Discipulados",
-          subtitle = "Horarios semanales de Lunes a Domingo",
-          icon = Icons.Filled.CalendarMonth,
-          testTag = "home_card_servicios",
-          onClick = { onNavigate(AppDestination.SERVICIOS) },
-        )
-
-        HomeNavigationCard(
-          title = "Casas de Paz",
-          subtitle = "Casa de Paz 1 y 2 • Lunes y Jueves",
-          icon = Icons.Filled.Home,
-          testTag = "home_card_casas_de_paz",
-          onClick = onOpenCasasDePaz,
-        )
-
-        HomeNavigationCard(
-          title = "Semillero",
-          subtitle = "Formación espiritual y crecimiento en la Palabra",
-          icon = Icons.Filled.Spa,
-          testTag = "home_card_semillero",
-          onClick = onOpenSemillero,
-        )
-
-        HomeNavigationCard(
-          title = "Biblia",
-          subtitle = "Lectura Reina-Valera 1960 y buscador",
-          icon = Icons.Filled.MenuBook,
-          testTag = "home_card_biblia",
-          onClick = { onNavigate(AppDestination.BIBLIA) },
-        )
-
-        HomeNavigationCard(
-          title = "Ubicación",
-          subtitle = "${locationConfig.addressLine} • Google Maps",
-          icon = Icons.Filled.LocationOn,
-          testTag = "home_card_ubicacion",
-          onClick = { onNavigate(AppDestination.UBICACION) },
+          modifier = Modifier.fillMaxWidth().padding(start = 4.dp, bottom = 10.dp),
         )
       }
 
-      Spacer(modifier = Modifier.height(22.dp))
+      items(
+        items = navEntries,
+        key = { it.testTag },
+        contentType = { "nav_card" },
+      ) { entry ->
+        HomeNavigationCard(
+          title = entry.title,
+          subtitle = entry.subtitle,
+          icon = entry.icon,
+          testTag = entry.testTag,
+          onClick = entry.onClick,
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+      }
 
       // Apartado "Trivias" con las 5 categorías de juegos bíblicos
-      Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-      ) {
+      item(key = "home_section_trivias_header", contentType = "section_title") {
+        Spacer(modifier = Modifier.height(12.dp))
         Text(
           text = "Trivias",
           style = MaterialTheme.typography.labelMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           fontWeight = FontWeight.Bold,
-          modifier = Modifier.padding(start = 4.dp).testTag("home_section_trivias"),
+          modifier =
+            Modifier.fillMaxWidth()
+              .padding(start = 4.dp, bottom = 10.dp)
+              .testTag("home_section_trivias"),
         )
-
-        TriviaCategory.entries.forEach { category ->
-          TriviaCategoryCard(
-            category = category,
-            onClick = { onOpenTriviaCategory(category) },
-          )
-        }
       }
 
-      Spacer(modifier = Modifier.height(22.dp))
+      items(
+        items = TriviaCategory.entries,
+        key = { "trivia_${it.id}" },
+        contentType = { "trivia_card" },
+      ) { category ->
+        TriviaCategoryCard(
+          category = category,
+          onClick = { onOpenTriviaCategory(category) },
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+      }
 
       // Apartado "Artículos" con lecturas y reflexiones para fortalecer la fe
-      Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-      ) {
-        Column(modifier = Modifier.padding(start = 4.dp)) {
+      item(key = "home_section_articulos_header", contentType = "section_subtitle") {
+        Spacer(modifier = Modifier.height(12.dp))
+        Column(modifier = Modifier.fillMaxWidth().padding(start = 4.dp, bottom = 10.dp)) {
           Text(
             text = "Artículos",
             style = MaterialTheme.typography.labelMedium,
@@ -440,18 +334,201 @@ fun HomeScreen(
             modifier = Modifier.testTag("home_articulos_subtitle"),
           )
         }
-
-        ArticleCatalog.articles.forEach { article ->
-          ArticlePreviewCard(
-            article = article,
-            onClick = { onOpenArticle(article) },
-          )
-        }
       }
 
-      Spacer(modifier = Modifier.height(16.dp))
+      items(
+        items = ArticleCatalog.articles,
+        key = { "article_${it.id}" },
+        contentType = { "article_card" },
+      ) { article ->
+        ArticlePreviewCard(
+          article = article,
+          onClick = { onOpenArticle(article) },
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+      }
+
+      item(key = "home_bottom_spacer", contentType = "bottom_spacer") {
+        Spacer(modifier = Modifier.height(6.dp))
+      }
     }
   }
+}
+
+@Composable
+private fun HomeHeaderSection(
+  isCompactHeight: Boolean,
+  emblemSize: Dp,
+  isDarkMode: Boolean,
+  onToggleDarkMode: () -> Unit,
+  onOpenSettings: () -> Unit,
+  onRequestAdminAccess: () -> Unit,
+) {
+  val primaryColor = MaterialTheme.colorScheme.primary
+  val dividerBrush =
+    remember(primaryColor) {
+      Brush.horizontalGradient(
+        listOf(
+          primaryColor.copy(alpha = 0.25f),
+          primaryColor,
+          primaryColor.copy(alpha = 0.25f),
+        )
+      )
+    }
+
+  Column(
+    modifier = Modifier.fillMaxWidth(),
+    horizontalAlignment = Alignment.CenterHorizontally,
+  ) {
+    Spacer(modifier = Modifier.height(if (isCompactHeight) 6.dp else 12.dp))
+
+    Box(modifier = Modifier.fillMaxWidth()) {
+      HomeEmblemWithAdminHold(
+        emblemSize = emblemSize,
+        onRequestAdminAccess = onRequestAdminAccess,
+        modifier = Modifier.align(Alignment.Center),
+      )
+
+      Row(
+        modifier = Modifier.align(Alignment.TopEnd),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Surface(
+          shape = CircleShape,
+          color = MaterialTheme.colorScheme.surface,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+          shadowElevation = 1.dp,
+        ) {
+          IconButton(
+            onClick = onToggleDarkMode,
+            modifier = Modifier.size(48.dp).testTag("home_dark_mode_toggle"),
+          ) {
+            Icon(
+              imageVector = if (isDarkMode) Icons.Filled.LightMode else Icons.Filled.DarkMode,
+              contentDescription =
+                if (isDarkMode) "Cambiar a modo claro" else "Cambiar a modo oscuro",
+              tint = MaterialTheme.colorScheme.primary,
+            )
+          }
+        }
+
+        Surface(
+          shape = CircleShape,
+          color = MaterialTheme.colorScheme.surface,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+          shadowElevation = 1.dp,
+        ) {
+          IconButton(
+            onClick = onOpenSettings,
+            modifier = Modifier.size(48.dp).testTag("home_settings_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Filled.Settings,
+              contentDescription = "Ajustes",
+              tint = MaterialTheme.colorScheme.primary,
+            )
+          }
+        }
+      }
+    }
+
+    Spacer(modifier = Modifier.height(if (isCompactHeight) 10.dp else 16.dp))
+
+    HomeTitleWithAdminTap(onRequestAdminAccess = onRequestAdminAccess)
+
+    Spacer(modifier = Modifier.height(10.dp))
+
+    Box(
+      modifier =
+        Modifier.width(56.dp)
+          .height(3.dp)
+          .clip(RoundedCornerShape(2.dp))
+          .background(dividerBrush)
+    )
+
+    Spacer(modifier = Modifier.height(if (isCompactHeight) 14.dp else 20.dp))
+  }
+}
+
+@Composable
+private fun HomeEmblemWithAdminHold(
+  emblemSize: Dp,
+  onRequestAdminAccess: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val coroutineScope = rememberCoroutineScope()
+  var holdProgress by remember { mutableFloatStateOf(0f) }
+
+  Box(
+    contentAlignment = Alignment.Center,
+    modifier =
+      modifier
+        .pointerInput(Unit) {
+          detectTapGestures(
+            onPress = {
+              val holdJob =
+                coroutineScope.launch {
+                  val totalMs = 3000L
+                  val stepMs = 50L
+                  var elapsed = 0L
+                  delay(250L)
+                  elapsed = 250L
+                  while (elapsed < totalMs) {
+                    holdProgress = (elapsed.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
+                    delay(stepMs)
+                    elapsed += stepMs
+                  }
+                  holdProgress = 0f
+                  onRequestAdminAccess()
+                }
+              tryAwaitRelease()
+              holdJob.cancel()
+              holdProgress = 0f
+            }
+          )
+        }
+        .testTag("home_emblem_image"),
+  ) {
+    ChurchEmblemImage(size = emblemSize)
+    if (holdProgress > 0f) {
+      CircularProgressIndicator(
+        progress = { holdProgress },
+        modifier = Modifier.size(emblemSize + 6.dp),
+        color = MaterialTheme.colorScheme.primary,
+        strokeWidth = 3.dp,
+      )
+    }
+  }
+}
+
+@Composable
+private fun HomeTitleWithAdminTap(
+  onRequestAdminAccess: () -> Unit,
+) {
+  var tapCount by remember { mutableIntStateOf(0) }
+  var lastTapTimeMs by remember { mutableLongStateOf(0L) }
+
+  Text(
+    text = "Mila Toluca",
+    style = MaterialTheme.typography.displayLarge,
+    color = MaterialTheme.colorScheme.onBackground,
+    textAlign = TextAlign.Center,
+    modifier =
+      Modifier.clickable(
+          interactionSource = remember { MutableInteractionSource() },
+          indication = null,
+        ) {
+          val now = System.currentTimeMillis()
+          tapCount = if (now - lastTapTimeMs <= 1200L) tapCount + 1 else 1
+          lastTapTimeMs = now
+          if (tapCount >= 5) {
+            tapCount = 0
+            onRequestAdminAccess()
+          }
+        }
+        .testTag("home_title_casa_de_paz"),
+  )
 }
 
 @Composable
@@ -466,7 +543,7 @@ private fun ComunicadoHighlightCard(
     shape = RoundedCornerShape(20.dp),
     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
     border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
-    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
   ) {
     Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
       Row(
@@ -544,7 +621,7 @@ private fun ReflexionDelDiaHighlightCard(
     shape = RoundedCornerShape(20.dp),
     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
     border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
-    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
   ) {
     Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
       Row(
@@ -605,6 +682,13 @@ private fun TodayHighlightCard(
   featuredEvent: FeaturedEventDisplay,
   onClick: () -> Unit,
 ) {
+  val primaryColor = MaterialTheme.colorScheme.primary
+  val secondaryColor = MaterialTheme.colorScheme.secondary
+  val cardGradient =
+    remember(primaryColor, secondaryColor) {
+      Brush.linearGradient(colors = listOf(primaryColor, secondaryColor))
+    }
+
   Card(
     onClick = onClick,
     modifier = Modifier.fillMaxWidth().testTag("home_today_card"),
@@ -614,20 +698,12 @@ private fun TodayHighlightCard(
         containerColor = Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onPrimary,
       ),
-    elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
+    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
   ) {
     Box(
       modifier =
         Modifier.fillMaxWidth()
-          .background(
-            Brush.linearGradient(
-              colors =
-                listOf(
-                  MaterialTheme.colorScheme.primary,
-                  MaterialTheme.colorScheme.secondary,
-                )
-            )
-          )
+          .background(cardGradient)
           .padding(18.dp)
     ) {
       Column {
@@ -707,7 +783,7 @@ private fun HomeNavigationCard(
         contentColor = MaterialTheme.colorScheme.onSurface,
       ),
     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
   ) {
     Row(
       modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
@@ -783,7 +859,7 @@ private fun TriviaCategoryCard(
         contentColor = MaterialTheme.colorScheme.onSurface,
       ),
     border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
-    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
   ) {
     Row(
       modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
@@ -841,7 +917,7 @@ private fun ArticlePreviewCard(
         contentColor = MaterialTheme.colorScheme.onSurface,
       ),
     border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
-    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
   ) {
     Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
       InfoBadgePill(
