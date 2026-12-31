@@ -82,6 +82,7 @@ import com.example.model.TriviaCategory
 import com.example.ui.FeaturedEventDisplay
 import com.example.ui.components.ChurchEmblemImage
 import com.example.ui.components.InfoBadgePill
+import com.example.ui.components.OracionDelDiaHomeSection
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -225,6 +226,8 @@ fun HomeScreen(
     val isCompactHeight = maxHeight < 660.dp
     val horizontalPadding = if (maxWidth < 380.dp) 18.dp else 24.dp
     val emblemSize = if (isCompactHeight) 172.dp else 208.dp
+    val prayerCardWidth =
+      ((maxWidth.coerceAtMost(620.dp) - (horizontalPadding * 2)) * 0.88f).coerceIn(264.dp, 336.dp)
 
     LazyColumn(
       state = listState,
@@ -268,6 +271,12 @@ fun HomeScreen(
           reflection = todayReflection,
           onClick = onOpenReflexionDelDia,
         )
+        Spacer(modifier = Modifier.height(22.dp))
+      }
+
+      // Apartado "Oración del Día" debajo de Reflexión del día
+      item(key = "home_section_oracion_del_dia", contentType = "oracion_del_dia_section") {
+        OracionDelDiaHomeSection(cardWidth = prayerCardWidth)
         Spacer(modifier = Modifier.height(22.dp))
       }
 

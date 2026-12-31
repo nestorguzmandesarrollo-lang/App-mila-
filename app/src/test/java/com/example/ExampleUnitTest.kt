@@ -377,4 +377,44 @@ class ExampleUnitTest {
     assertEquals(180, sixMonthsState.totalDays)
     assertEquals(setOf(1, 2, 10), sixMonthsState.completedOneYearDays)
   }
+
+  @Test
+  fun dailyPrayerCatalog_hasAllEightCategoriesAndValidWhatsAppFormatting() {
+    val expectedCategories =
+      listOf(
+        "Oración de la mañana",
+        "Oración de la noche",
+        "Oración por la familia",
+        "Oración por sanidad y fortaleza",
+        "Oración de gratitud",
+        "Oración por provisión y trabajo",
+        "Oración de perdón y paz interior",
+        "Oración de intercesión",
+      )
+    val prayers = com.example.model.DailyPrayerCatalog.prayers
+    assertEquals(8, prayers.size)
+    assertEquals(expectedCategories, prayers.map { it.category })
+
+    prayers.forEach { prayer ->
+      assertTrue(prayer.id.isNotBlank())
+      assertTrue(prayer.title.isNotBlank())
+      assertTrue(prayer.prayerText.isNotBlank())
+      assertTrue(prayer.verseText.isNotBlank())
+      assertTrue(prayer.verseReference.isNotBlank())
+
+      val shareText = com.example.model.DailyPrayerCatalog.buildWhatsAppShareText(prayer)
+      assertTrue(shareText.contains("*Oración del Día — Lazos de amor*"))
+      assertTrue(shareText.contains("*${prayer.title}*"))
+      assertTrue(shareText.contains(prayer.prayerText))
+      assertTrue(shareText.contains(prayer.verseText))
+      assertTrue(shareText.contains(prayer.verseReference))
+
+      val shareUrl = com.example.model.DailyPrayerCatalog.buildWhatsAppShareUrl(prayer)
+      assertTrue(shareUrl.startsWith("https://wa.me/?text="))
+      assertTrue(!shareUrl.contains(" "))
+      assertTrue(!shareUrl.contains("\n"))
+      val decoded = java.net.URLDecoder.decode(shareUrl.removePrefix("https://wa.me/?text="), "UTF-8")
+      assertEquals(shareText, decoded)
+    }
+  }
 }
