@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -227,7 +228,7 @@ fun AvisosComunicadosScreen(
                 enabled = !isSigningIn,
                 shape = RoundedCornerShape(12.dp),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
-                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("avisos_google_signin_button"),
+                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).testTag("avisos_google_signin_button"),
               ) {
                 if (isSigningIn) {
                   CircularProgressIndicator(
@@ -329,7 +330,7 @@ fun AvisosComunicadosScreen(
 
         Button(
           onClick = shareComunicado,
-          modifier = Modifier.fillMaxWidth().height(50.dp).testTag("avisos_share_cta"),
+          modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 50.dp).testTag("avisos_share_cta"),
           shape = RoundedCornerShape(14.dp),
           colors =
             ButtonDefaults.buttonColors(

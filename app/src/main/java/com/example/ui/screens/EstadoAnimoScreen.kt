@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -259,7 +260,7 @@ fun EstadoAnimoScreen(
             interactionSource = submitInteraction,
             modifier =
               Modifier.fillMaxWidth()
-                .height(52.dp)
+                .defaultMinSize(minHeight = 52.dp)
                 .bounceOnPress(submitInteraction)
                 .testTag("mood_submit_button"),
             shape = RoundedCornerShape(16.dp),
@@ -376,7 +377,7 @@ fun EstadoAnimoScreen(
                 ) {
                   OutlinedButton(
                     onClick = onRequestWord,
-                    modifier = Modifier.weight(1f).height(48.dp),
+                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp),
                     shape = RoundedCornerShape(12.dp),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
                   ) {
@@ -391,7 +392,7 @@ fun EstadoAnimoScreen(
                   }
                   Button(
                     onClick = onUseOfflineFallback,
-                    modifier = Modifier.weight(1f).height(48.dp).testTag("mood_offline_fallback_button"),
+                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("mood_offline_fallback_button"),
                     shape = RoundedCornerShape(12.dp),
                     colors =
                       ButtonDefaults.buttonColors(
@@ -399,7 +400,7 @@ fun EstadoAnimoScreen(
                         contentColor = MaterialTheme.colorScheme.onPrimary,
                       ),
                   ) {
-                    Text("Palabra guardada", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("Palabra guardada", maxLines = 2, overflow = TextOverflow.Ellipsis)
                   }
                 }
               }
@@ -485,7 +486,7 @@ private fun MoodEmotionChipCard(
     interactionSource = interactionSource,
     modifier =
       modifier
-        .height(104.dp)
+        .defaultMinSize(minHeight = 104.dp)
         .bounceOnPress(interactionSource)
         .testTag("mood_chip_${emotion.id}"),
     shape = RoundedCornerShape(16.dp),
@@ -499,8 +500,8 @@ private fun MoodEmotionChipCard(
     tonalElevation = 0.dp,
   ) {
     Column(
-      modifier = Modifier.fillMaxSize().padding(12.dp),
-      verticalArrangement = Arrangement.SpaceBetween,
+      modifier = Modifier.fillMaxWidth().padding(12.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
       Surface(
         modifier = Modifier.size(34.dp),
@@ -524,7 +525,7 @@ private fun MoodEmotionChipCard(
         style = MaterialTheme.typography.labelLarge,
         color = animatedTextColor,
         fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-        maxLines = 2,
+        maxLines = 3,
         overflow = TextOverflow.Ellipsis,
       )
     }
@@ -645,7 +646,7 @@ private fun PastoralResultCard(
         interactionSource = anotherInteraction,
         modifier =
           Modifier.fillMaxWidth()
-            .height(48.dp)
+            .defaultMinSize(minHeight = 48.dp)
             .bounceOnPress(anotherInteraction)
             .testTag("mood_another_verse_button"),
         shape = RoundedCornerShape(14.dp),
@@ -675,7 +676,7 @@ private fun PastoralResultCard(
         interactionSource = shareInteraction,
         modifier =
           Modifier.fillMaxWidth()
-            .height(48.dp)
+            .defaultMinSize(minHeight = 48.dp)
             .bounceOnPress(shareInteraction)
             .testTag("mood_share_button"),
         shape = RoundedCornerShape(14.dp),

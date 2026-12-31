@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -416,7 +417,7 @@ fun AjustesScreen(
               border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
               modifier =
                 Modifier.fillMaxWidth()
-                  .height(48.dp)
+                  .defaultMinSize(minHeight = 48.dp)
                   .testTag("settings_save_repo_button"),
             ) {
               Icon(
@@ -451,7 +452,7 @@ fun AjustesScreen(
                 ),
               modifier =
                 Modifier.fillMaxWidth()
-                  .height(48.dp)
+                  .defaultMinSize(minHeight = 48.dp)
                   .testTag("settings_check_updates_button"),
             ) {
               if (isChecking) {
@@ -600,7 +601,7 @@ private fun UpdateStatusInlineCard(
               contentColor = MaterialTheme.colorScheme.onPrimary,
             ),
           shape = RoundedCornerShape(12.dp),
-          modifier = Modifier.fillMaxWidth().height(48.dp),
+          modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
         ) {
           Text("Ver notas y actualizar ahora", fontWeight = FontWeight.Bold)
         }

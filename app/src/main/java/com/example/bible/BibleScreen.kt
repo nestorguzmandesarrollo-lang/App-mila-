@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -420,7 +421,7 @@ fun BibliaScreen(
           OutlinedButton(
             onClick = viewModel::previousChapter,
             enabled = state.hasPreviousChapter,
-            modifier = Modifier.weight(1f).height(48.dp).testTag("bible_prev_chapter"),
+            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("bible_prev_chapter"),
             shape = RoundedCornerShape(14.dp),
             border =
               BorderStroke(
@@ -437,7 +438,7 @@ fun BibliaScreen(
             Spacer(modifier = Modifier.width(6.dp))
             Text(
               text = "Cap. anterior",
-              maxLines = 1,
+              maxLines = 2,
               overflow = TextOverflow.Ellipsis,
               style = MaterialTheme.typography.labelLarge,
             )
@@ -446,7 +447,7 @@ fun BibliaScreen(
           Button(
             onClick = viewModel::nextChapter,
             enabled = state.hasNextChapter,
-            modifier = Modifier.weight(1f).height(48.dp).testTag("bible_next_chapter"),
+            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("bible_next_chapter"),
             shape = RoundedCornerShape(14.dp),
             colors =
               ButtonDefaults.buttonColors(
@@ -456,7 +457,7 @@ fun BibliaScreen(
           ) {
             Text(
               text = "Cap. siguiente",
-              maxLines = 1,
+              maxLines = 2,
               overflow = TextOverflow.Ellipsis,
               style = MaterialTheme.typography.labelLarge,
             )
@@ -514,7 +515,7 @@ private fun BibleTranslationSelectorBar(
           interactionSource = interactionSource,
           modifier =
             Modifier.weight(1f)
-              .height(52.dp)
+              .defaultMinSize(minHeight = 52.dp)
               .bounceOnPress(interactionSource)
               .testTag("bible_version_${translation.code.lowercase()}"),
           shape = RoundedCornerShape(12.dp),
@@ -522,7 +523,7 @@ private fun BibleTranslationSelectorBar(
           tonalElevation = 0.dp,
         ) {
           Column(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
           ) {
@@ -794,13 +795,13 @@ private fun DropdownSelectorButton(
 ) {
   Surface(
     onClick = onClick,
-    modifier = Modifier.fillMaxWidth().height(48.dp).testTag(testTag),
+    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).testTag(testTag),
     shape = RoundedCornerShape(14.dp),
     color = MaterialTheme.colorScheme.surface,
     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
   ) {
     Row(
-      modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp),
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.SpaceBetween,
     ) {
@@ -816,7 +817,7 @@ private fun DropdownSelectorButton(
           style = MaterialTheme.typography.bodySmall,
           fontWeight = FontWeight.SemiBold,
           color = MaterialTheme.colorScheme.onSurface,
-          maxLines = 1,
+          maxLines = 2,
           overflow = TextOverflow.Ellipsis,
         )
       }

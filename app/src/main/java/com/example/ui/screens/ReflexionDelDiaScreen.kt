@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -331,7 +332,7 @@ fun ReflexionDelDiaScreen(
               if (dayOffset != 0) {
                 TextButton(
                   onClick = { dayOffset = 0 },
-                  modifier = Modifier.height(30.dp).testTag("reflexion_today_reset_button"),
+                  modifier = Modifier.defaultMinSize(minHeight = 36.dp).testTag("reflexion_today_reset_button"),
                 ) {
                   Icon(
                     imageVector = Icons.Filled.Today,
@@ -623,7 +624,7 @@ fun ReflexionDelDiaScreen(
                     reflection.verseNumber,
                   )
                 },
-                modifier = Modifier.weight(1f).height(48.dp).testTag("reflexion_open_bible_button"),
+                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("reflexion_open_bible_button"),
                 shape = RoundedCornerShape(14.dp),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
               ) {
@@ -637,14 +638,14 @@ fun ReflexionDelDiaScreen(
                 Text(
                   text = "Leer capítulo",
                   color = MaterialTheme.colorScheme.primary,
-                  maxLines = 1,
+                  maxLines = 2,
                   overflow = TextOverflow.Ellipsis,
                 )
               }
 
               Button(
                 onClick = shareReflection,
-                modifier = Modifier.weight(1f).height(48.dp).testTag("reflexion_share_button"),
+                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("reflexion_share_button"),
                 shape = RoundedCornerShape(14.dp),
                 colors =
                   ButtonDefaults.buttonColors(
@@ -660,7 +661,7 @@ fun ReflexionDelDiaScreen(
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                   text = "Compartir",
-                  maxLines = 1,
+                  maxLines = 2,
                   overflow = TextOverflow.Ellipsis,
                 )
               }

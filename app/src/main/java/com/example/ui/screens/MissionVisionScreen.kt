@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -208,7 +209,7 @@ fun MissionVisionScreen(
         interactionSource = planInteraction,
         modifier =
           Modifier.fillMaxWidth()
-            .height(52.dp)
+            .defaultMinSize(minHeight = 52.dp)
             .bounceOnPress(planInteraction)
             .testTag("mission_plan_salvacion_button"),
         shape = RoundedCornerShape(16.dp),

@@ -302,4 +302,26 @@ class ExampleUnitTest {
       assertTrue(article.bibleChapter in 1..book.chapters)
     }
   }
+
+  @Test
+  fun globalFontScale_respectsMinMaxBoundsAndSteps() {
+    val repo = com.example.data.ChurchContentRepository
+    assertEquals(1.0f, repo.DEFAULT_FONT_SCALE, 0.0001f)
+    assertEquals(0.85f, repo.MIN_FONT_SCALE, 0.0001f)
+    assertEquals(1.35f, repo.MAX_FONT_SCALE, 0.0001f)
+    assertEquals(0.1f, repo.FONT_SCALE_STEP, 0.0001f)
+
+    assertEquals(0.9f, repo.stepFontScale(1.0f, -0.1f), 0.0001f)
+    assertEquals(0.85f, repo.stepFontScale(0.9f, -0.1f), 0.0001f)
+    assertEquals(0.85f, repo.stepFontScale(0.85f, -0.1f), 0.0001f)
+
+    assertEquals(1.1f, repo.stepFontScale(1.0f, 0.1f), 0.0001f)
+    assertEquals(1.2f, repo.stepFontScale(1.1f, 0.1f), 0.0001f)
+    assertEquals(1.3f, repo.stepFontScale(1.2f, 0.1f), 0.0001f)
+    assertEquals(1.35f, repo.stepFontScale(1.3f, 0.1f), 0.0001f)
+    assertEquals(1.35f, repo.stepFontScale(1.35f, 0.1f), 0.0001f)
+
+    assertEquals(0.85f, repo.normalizeFontScale(0.4f), 0.0001f)
+    assertEquals(1.35f, repo.normalizeFontScale(2.0f), 0.0001f)
+  }
 }

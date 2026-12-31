@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -826,7 +827,7 @@ private fun DiscipuladoDetailContent(
             onClick = onCopy,
             shape = RoundedCornerShape(14.dp),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
-            modifier = Modifier.weight(1f).height(50.dp).testTag("discipulado_copy_button"),
+            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 50.dp).testTag("discipulado_copy_button"),
           ) {
             Icon(
               imageVector = Icons.Filled.ContentCopy,
@@ -839,7 +840,7 @@ private fun DiscipuladoDetailContent(
               text = "Copiar estudio",
               color = MaterialTheme.colorScheme.primary,
               fontWeight = FontWeight.SemiBold,
-              maxLines = 1,
+              maxLines = 2,
               overflow = TextOverflow.Ellipsis,
             )
           }
@@ -852,7 +853,7 @@ private fun DiscipuladoDetailContent(
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
               ),
-            modifier = Modifier.weight(1f).height(50.dp).testTag("discipulado_share_button"),
+            modifier = Modifier.weight(1f).defaultMinSize(minHeight = 50.dp).testTag("discipulado_share_button"),
           ) {
             Icon(
               imageVector = Icons.Filled.Share,
@@ -863,7 +864,7 @@ private fun DiscipuladoDetailContent(
             Text(
               text = "WhatsApp",
               fontWeight = FontWeight.Bold,
-              maxLines = 1,
+              maxLines = 2,
               overflow = TextOverflow.Ellipsis,
             )
           }

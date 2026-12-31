@@ -16,6 +16,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,10 +35,11 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.WbSunny
@@ -56,7 +59,9 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -68,20 +73,28 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.auth.attemptAutoSignIn
 import com.example.bible.BibliaScreen
 import com.example.bible.BibleViewModel
+import com.example.data.ChurchContentRepository
 import com.example.model.AppDestination
 import com.example.model.ArticleCatalog
 import com.example.model.ChurchArticle
@@ -113,10 +126,13 @@ import com.example.ui.screens.ReflexionDelDiaScreen
 import com.example.ui.screens.SemilleroScreen
 import com.example.ui.screens.ServicesScreen
 import com.example.ui.screens.TriviaGameScreen
+import com.example.ui.theme.BodyFontFamily
 import com.example.ui.theme.CasaDePazTheme
 import com.example.ui.theme.CrimsonPrimary
 import com.example.ui.theme.DarkCardSurface
 import com.example.ui.theme.DarkCharcoalCanvas
+import com.example.ui.theme.DarkElevatedSurface
+import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.PureWhite
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -137,7 +153,7 @@ class MainActivity : ComponentActivity() {
     extractNotificationNav(intent)
 
     enableEdgeToEdge(
-      statusBarStyle = SystemBarStyle.light(Color(0xFFF8F9FA).toArgb(), Color(0xFFF8F9FA).toArgb()),
+      statusBarStyle = SystemBarStyle.dark(DarkCharcoalCanvas.toArgb()),
       navigationBarStyle = SystemBarStyle.light(Color.White.toArgb(), Color.White.toArgb()),
     )
 
@@ -147,21 +163,15 @@ class MainActivity : ComponentActivity() {
       val notificationNav by pendingNotificationNav.collectAsStateWithLifecycle()
 
       LaunchedEffect(uiState.isDarkMode) {
-        if (uiState.isDarkMode) {
-          enableEdgeToEdge(
-            statusBarStyle =
-              SystemBarStyle.dark(DarkCharcoalCanvas.toArgb()),
-            navigationBarStyle =
-              SystemBarStyle.dark(DarkCardSurface.toArgb()),
-          )
-        } else {
-          enableEdgeToEdge(
-            statusBarStyle =
-              SystemBarStyle.light(Color(0xFFF8F9FA).toArgb(), Color(0xFFF8F9FA).toArgb()),
-            navigationBarStyle =
-              SystemBarStyle.light(Color.White.toArgb(), Color.White.toArgb()),
-          )
-        }
+        enableEdgeToEdge(
+          statusBarStyle = SystemBarStyle.dark(DarkCharcoalCanvas.toArgb()),
+          navigationBarStyle =
+            if (uiState.isDarkMode) {
+              SystemBarStyle.dark(DarkCardSurface.toArgb())
+            } else {
+              SystemBarStyle.light(Color.White.toArgb(), Color.White.toArgb())
+            },
+        )
       }
 
       LaunchedEffect(notificationNav) {
@@ -224,6 +234,14 @@ fun CasaDePazApp(
   val context = LocalContext.current
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
   val destinations = AppDestination.entries
+  val baseDensity = LocalDensity.current
+  val scaledDensity =
+    remember(baseDensity, uiState.globalFontScale) {
+      Density(
+        density = baseDensity.density,
+        fontScale = baseDensity.fontScale * uiState.globalFontScale,
+      )
+    }
 
   val unknownSourcesLauncher =
     rememberLauncherForActivityResult(
@@ -280,55 +298,197 @@ fun CasaDePazApp(
         Scaffold(
           containerColor = MaterialTheme.colorScheme.background,
           contentWindowInsets = WindowInsets.safeDrawing,
-          snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+          snackbarHost = {
+            CompositionLocalProvider(LocalDensity provides scaledDensity) {
+              SnackbarHost(hostState = snackbarHostState)
+            }
+          },
         ) { innerPadding ->
           Row(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-            NavigationRail(
-              containerColor = MaterialTheme.colorScheme.surface,
-              header = {
-                Spacer(modifier = Modifier.height(12.dp))
-                ChurchEmblemImage(size = 48.dp)
-                Spacer(modifier = Modifier.height(12.dp))
-              },
-              modifier = Modifier.fillMaxHeight(),
-            ) {
-              destinations.forEach { destination ->
-                val selected = destination == currentDestination
-                NavigationRailItem(
-                  selected = selected,
-                  onClick = { navigateTo(destination) },
-                  icon = {
-                    Icon(
-                      imageVector =
-                        if (selected) destination.selectedIcon else destination.unselectedIcon,
-                      contentDescription = destination.label,
-                    )
-                  },
-                  label = {
-                    Text(
-                      text = destination.label,
-                      style = MaterialTheme.typography.labelSmall,
-                      fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                      maxLines = 1,
-                      overflow = TextOverflow.Ellipsis,
-                    )
-                  },
-                  colors =
-                    NavigationRailItemDefaults.colors(
-                      selectedIconColor = MaterialTheme.colorScheme.primary,
-                      selectedTextColor = MaterialTheme.colorScheme.primary,
-                      indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                      unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                      unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    ),
-                  modifier = Modifier.testTag(destination.testTag),
-                )
+            CompositionLocalProvider(LocalDensity provides baseDensity) {
+              NavigationRail(
+                containerColor = MaterialTheme.colorScheme.surface,
+                header = {
+                  Spacer(modifier = Modifier.height(12.dp))
+                  ChurchEmblemImage(size = 48.dp)
+                  Spacer(modifier = Modifier.height(12.dp))
+                },
+                modifier = Modifier.fillMaxHeight(),
+              ) {
+                destinations.forEach { destination ->
+                  val selected = destination == currentDestination
+                  NavigationRailItem(
+                    selected = selected,
+                    onClick = { navigateTo(destination) },
+                    icon = {
+                      Icon(
+                        imageVector =
+                          if (selected) destination.selectedIcon else destination.unselectedIcon,
+                        contentDescription = destination.label,
+                      )
+                    },
+                    label = {
+                      Text(
+                        text = destination.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                    },
+                    colors =
+                      NavigationRailItemDefaults.colors(
+                        selectedIconColor = MaterialTheme.colorScheme.primary,
+                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                      ),
+                    modifier = Modifier.testTag(destination.testTag),
+                  )
+                }
               }
             }
 
             VerticalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outline)
 
             Column(modifier = Modifier.weight(1f).fillMaxSize()) {
+              CompositionLocalProvider(LocalDensity provides baseDensity) {
+                LazosDeAmorTopBar(
+                  fontScale = uiState.globalFontScale,
+                  onDecreaseFont = viewModel::decreaseGlobalFontScale,
+                  onIncreaseFont = viewModel::increaseGlobalFontScale,
+                  useStatusBarInsets = false,
+                )
+              }
+
+              CompositionLocalProvider(LocalDensity provides scaledDensity) {
+                Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                  AnimatedVisibility(
+                    visible =
+                      uiState.shouldShowDailyReflectionBanner &&
+                        uiState.activeTriviaCategory == null &&
+                        uiState.activeArticleId == null,
+                    enter = expandVertically() + fadeIn(tween(160)),
+                    exit = shrinkVertically() + fadeOut(tween(150)),
+                  ) {
+                    DailyReflectionTopBanner(
+                      verseReference = uiState.todayReflection.verseReference,
+                      verseText = uiState.todayReflection.verseText,
+                      onOpenReflection = viewModel::openReflexionDelDia,
+                      onDismiss = viewModel::dismissDailyReflectionBannerToday,
+                    )
+                  }
+
+                  Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    CasaDePazScreenSwitch(
+                      currentDestination = currentDestination,
+                      anyOverlayOpen = anyOverlayOpen,
+                      uiState = uiState,
+                      bibleViewModel = bibleViewModel,
+                      onToggleDarkMode = viewModel::toggleDarkMode,
+                      onOpenSettings = viewModel::openSettings,
+                      onNavigate = navigateTo,
+                      onOpenPlanSalvacion = viewModel::openPlanSalvacion,
+                      onOpenMissionVision = viewModel::openMissionVision,
+                      onOpenCasasDePaz = viewModel::openCasasDePaz,
+                      onOpenSemillero = viewModel::openSemillero,
+                      onOpenAvisos = viewModel::openAvisos,
+                      onOpenEstadoAnimo = viewModel::openEstadoAnimo,
+                      onOpenReflexionDelDia = viewModel::openReflexionDelDia,
+                      onOpenTriviaCategory = viewModel::openTriviaCategory,
+                      onCloseTriviaCategory = viewModel::closeTriviaCategory,
+                      onOpenArticle = viewModel::openArticle,
+                      onCloseArticle = viewModel::closeArticle,
+                      onOpenEvents = { viewModel.openEvents() },
+                      onOpenPastoralChat = viewModel::openPastoralChat,
+                      onRequestAdminAccess = viewModel::openAdminPinDialog,
+                      onSelectFilter = viewModel::selectScheduleFilter,
+                      onToggleExpand = viewModel::toggleScheduleExpanded,
+                      onGoogleAuthSuccess = viewModel::refreshAuthState,
+                      onSubmitPrayerRequest = viewModel::submitPrayerRequest,
+                      onShowMessage = { message ->
+                        coroutineScope.launch { snackbarHostState.showSnackbar(message) }
+                      },
+                    )
+                  }
+                }
+              }
+            }
+          }
+        }
+      } else {
+        Scaffold(
+          containerColor = MaterialTheme.colorScheme.background,
+          contentWindowInsets = WindowInsets(0),
+          snackbarHost = {
+            CompositionLocalProvider(LocalDensity provides scaledDensity) {
+              SnackbarHost(hostState = snackbarHostState)
+            }
+          },
+          topBar = {
+            CompositionLocalProvider(LocalDensity provides baseDensity) {
+              LazosDeAmorTopBar(
+                fontScale = uiState.globalFontScale,
+                onDecreaseFont = viewModel::decreaseGlobalFontScale,
+                onIncreaseFont = viewModel::increaseGlobalFontScale,
+                useStatusBarInsets = true,
+              )
+            }
+          },
+          bottomBar = {
+            CompositionLocalProvider(LocalDensity provides baseDensity) {
+              Column(modifier = Modifier.background(MaterialTheme.colorScheme.surface)) {
+                HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outline)
+                NavigationBar(
+                  containerColor = MaterialTheme.colorScheme.surface,
+                  tonalElevation = 0.dp,
+                  windowInsets = WindowInsets.navigationBars,
+                ) {
+                  destinations.forEach { destination ->
+                    val selected = destination == currentDestination
+                    NavigationBarItem(
+                      selected = selected,
+                      onClick = { navigateTo(destination) },
+                      icon = {
+                        Icon(
+                          imageVector =
+                            if (selected) destination.selectedIcon else destination.unselectedIcon,
+                          contentDescription = destination.label,
+                        )
+                      },
+                      label = {
+                        Text(
+                          text = destination.label,
+                          style = MaterialTheme.typography.labelSmall,
+                          fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis,
+                        )
+                      },
+                      colors =
+                        NavigationBarItemDefaults.colors(
+                          selectedIconColor = MaterialTheme.colorScheme.primary,
+                          selectedTextColor = MaterialTheme.colorScheme.primary,
+                          indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                          unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                          unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        ),
+                      modifier = Modifier.testTag(destination.testTag),
+                    )
+                  }
+                }
+              }
+            }
+          },
+        ) { innerPadding ->
+          CompositionLocalProvider(LocalDensity provides scaledDensity) {
+            Column(
+              modifier =
+                Modifier.fillMaxSize()
+                  .padding(innerPadding)
+                  .windowInsetsPadding(WindowInsets(0))
+            ) {
               AnimatedVisibility(
                 visible =
                   uiState.shouldShowDailyReflectionBanner &&
@@ -380,116 +540,12 @@ fun CasaDePazApp(
             }
           }
         }
-      } else {
-        Scaffold(
-          containerColor = MaterialTheme.colorScheme.background,
-          contentWindowInsets = WindowInsets.statusBars,
-          snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-          bottomBar = {
-            Column(modifier = Modifier.background(MaterialTheme.colorScheme.surface)) {
-              HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outline)
-              NavigationBar(
-                containerColor = MaterialTheme.colorScheme.surface,
-                tonalElevation = 0.dp,
-                windowInsets = WindowInsets.navigationBars,
-              ) {
-                destinations.forEach { destination ->
-                  val selected = destination == currentDestination
-                  NavigationBarItem(
-                    selected = selected,
-                    onClick = { navigateTo(destination) },
-                    icon = {
-                      Icon(
-                        imageVector =
-                          if (selected) destination.selectedIcon else destination.unselectedIcon,
-                        contentDescription = destination.label,
-                      )
-                    },
-                    label = {
-                      Text(
-                        text = destination.label,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                      )
-                    },
-                    colors =
-                      NavigationBarItemDefaults.colors(
-                        selectedIconColor = MaterialTheme.colorScheme.primary,
-                        selectedTextColor = MaterialTheme.colorScheme.primary,
-                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                      ),
-                    modifier = Modifier.testTag(destination.testTag),
-                  )
-                }
-              }
-            }
-          },
-        ) { innerPadding ->
-          Column(
-            modifier =
-              Modifier.fillMaxSize()
-                .padding(innerPadding)
-                .windowInsetsPadding(WindowInsets(0))
-          ) {
-            AnimatedVisibility(
-              visible =
-                uiState.shouldShowDailyReflectionBanner &&
-                  uiState.activeTriviaCategory == null &&
-                  uiState.activeArticleId == null,
-              enter = expandVertically() + fadeIn(tween(160)),
-              exit = shrinkVertically() + fadeOut(tween(150)),
-            ) {
-              DailyReflectionTopBanner(
-                verseReference = uiState.todayReflection.verseReference,
-                verseText = uiState.todayReflection.verseText,
-                onOpenReflection = viewModel::openReflexionDelDia,
-                onDismiss = viewModel::dismissDailyReflectionBannerToday,
-              )
-            }
-
-            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-              CasaDePazScreenSwitch(
-                currentDestination = currentDestination,
-                anyOverlayOpen = anyOverlayOpen,
-                uiState = uiState,
-                bibleViewModel = bibleViewModel,
-                onToggleDarkMode = viewModel::toggleDarkMode,
-                onOpenSettings = viewModel::openSettings,
-                onNavigate = navigateTo,
-                onOpenPlanSalvacion = viewModel::openPlanSalvacion,
-                onOpenMissionVision = viewModel::openMissionVision,
-                onOpenCasasDePaz = viewModel::openCasasDePaz,
-                onOpenSemillero = viewModel::openSemillero,
-                onOpenAvisos = viewModel::openAvisos,
-                onOpenEstadoAnimo = viewModel::openEstadoAnimo,
-                onOpenReflexionDelDia = viewModel::openReflexionDelDia,
-                onOpenTriviaCategory = viewModel::openTriviaCategory,
-                onCloseTriviaCategory = viewModel::closeTriviaCategory,
-                onOpenArticle = viewModel::openArticle,
-                onCloseArticle = viewModel::closeArticle,
-                onOpenEvents = { viewModel.openEvents() },
-                onOpenPastoralChat = viewModel::openPastoralChat,
-                onRequestAdminAccess = viewModel::openAdminPinDialog,
-                onSelectFilter = viewModel::selectScheduleFilter,
-                onToggleExpand = viewModel::toggleScheduleExpanded,
-                onGoogleAuthSuccess = viewModel::refreshAuthState,
-                onSubmitPrayerRequest = viewModel::submitPrayerRequest,
-                onShowMessage = { message ->
-                  coroutineScope.launch { snackbarHostState.showSnackbar(message) }
-                },
-              )
-            }
-          }
-        }
       }
     }
 
     // Vistas secundarias sobre el Scaffold persistente: regreso inmediato sin desmontar Inicio
-    FastScreenOverlay(visible = uiState.isMissionVisionOpen) {
+    CompositionLocalProvider(LocalDensity provides scaledDensity) {
+      FastScreenOverlay(visible = uiState.isMissionVisionOpen) {
       MissionVisionScreen(
         onOpenPlanSalvacion = {
           viewModel.closeMissionVision()
@@ -705,41 +761,145 @@ fun CasaDePazApp(
         },
       )
     }
+    } // end CompositionLocalProvider(LocalDensity provides scaledDensity) for overlays
   }
 
-  if (uiState.isPinDialogVisible) {
-    AdminPinDialog(
-      errorMessage = uiState.pinError,
-      isSignedInWithGoogle = uiState.isSignedInWithGoogle,
-      currentUserEmail = uiState.currentUserEmail,
-      isVerifying = uiState.isVerifyingAdminAccess,
-      onGoogleAdminAuthSuccess = viewModel::verifyGoogleAdminAccess,
-      onDismiss = viewModel::dismissAdminPinDialog,
-      onSubmitPin = viewModel::verifyAdminPin,
+  CompositionLocalProvider(LocalDensity provides scaledDensity) {
+    if (uiState.isPinDialogVisible) {
+      AdminPinDialog(
+        errorMessage = uiState.pinError,
+        isSignedInWithGoogle = uiState.isSignedInWithGoogle,
+        currentUserEmail = uiState.currentUserEmail,
+        isVerifying = uiState.isVerifyingAdminAccess,
+        onGoogleAdminAuthSuccess = viewModel::verifyGoogleAdminAccess,
+        onDismiss = viewModel::dismissAdminPinDialog,
+        onSubmitPin = viewModel::verifyAdminPin,
+      )
+    }
+
+    AppUpdateDialog(
+      state = uiState.appUpdateDialogState,
+      onStartDownload = {
+        viewModel.startUpdateDownload { installIntent ->
+          runCatching { context.startActivity(installIntent) }
+        }
+      },
+      onCancelDownload = viewModel::cancelUpdateDownload,
+      onOpenInstallPermissionSettings = {
+        runCatching {
+          unknownSourcesLauncher.launch(viewModel.buildUnknownSourcesSettingsIntent())
+        }
+      },
+      onRetryInstallApk = {
+        viewModel.retryApkInstall { installIntent ->
+          runCatching { context.startActivity(installIntent) }
+        }
+      },
+      onMarkAlreadyInstalled = viewModel::markCurrentAvailableUpdateAsInstalled,
+      onDismiss = viewModel::dismissUpdateDialog,
     )
   }
+}
 
-  AppUpdateDialog(
-    state = uiState.appUpdateDialogState,
-    onStartDownload = {
-      viewModel.startUpdateDownload { installIntent ->
-        runCatching { context.startActivity(installIntent) }
+@Composable
+private fun LazosDeAmorTopBar(
+  fontScale: Float,
+  onDecreaseFont: () -> Unit,
+  onIncreaseFont: () -> Unit,
+  useStatusBarInsets: Boolean,
+) {
+  val canDecrease = fontScale > ChurchContentRepository.MIN_FONT_SCALE + 0.001f
+  val canIncrease = fontScale < ChurchContentRepository.MAX_FONT_SCALE - 0.001f
+
+  Surface(
+    color = DarkCharcoalCanvas,
+    contentColor = PureWhite,
+    shadowElevation = 2.dp,
+    modifier = Modifier.fillMaxWidth().testTag("global_top_bar"),
+  ) {
+    Row(
+      modifier =
+        Modifier.fillMaxWidth()
+          .then(if (useStatusBarInsets) Modifier.statusBarsPadding() else Modifier)
+          .padding(start = 18.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+      Text(
+        text = "Lazos de amor",
+        fontFamily = DisplayFontFamily,
+        fontSize = 20.sp,
+        fontWeight = FontWeight.Bold,
+        color = PureWhite,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f).padding(end = 8.dp).testTag("global_top_bar_title"),
+      )
+
+      Row(
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        TopBarFontScaleButton(
+          label = "A-",
+          contentDescription = "Disminuir tamaño de letra",
+          enabled = canDecrease,
+          onClick = onDecreaseFont,
+          testTag = "global_font_decrease_button",
+        )
+        TopBarFontScaleButton(
+          label = "A+",
+          contentDescription = "Aumentar tamaño de letra",
+          enabled = canIncrease,
+          onClick = onIncreaseFont,
+          testTag = "global_font_increase_button",
+        )
       }
-    },
-    onCancelDownload = viewModel::cancelUpdateDownload,
-    onOpenInstallPermissionSettings = {
-      runCatching {
-        unknownSourcesLauncher.launch(viewModel.buildUnknownSourcesSettingsIntent())
+    }
+  }
+}
+
+@Composable
+private fun TopBarFontScaleButton(
+  label: String,
+  contentDescription: String,
+  enabled: Boolean,
+  onClick: () -> Unit,
+  testTag: String,
+) {
+  Box(
+    contentAlignment = Alignment.Center,
+    modifier =
+      Modifier.minimumInteractiveComponentSize()
+        .clip(RoundedCornerShape(10.dp))
+        .semantics { this.contentDescription = contentDescription }
+        .clickable(enabled = enabled, onClick = onClick)
+        .testTag(testTag),
+  ) {
+    Surface(
+      modifier =
+        Modifier.defaultMinSize(minWidth = 40.dp, minHeight = 36.dp)
+          .graphicsLayer { alpha = if (enabled) 1f else 0.38f },
+      shape = RoundedCornerShape(10.dp),
+      color = DarkElevatedSurface,
+      contentColor = PureWhite,
+      border = BorderStroke(1.dp, PureWhite.copy(alpha = 0.24f)),
+    ) {
+      Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+      ) {
+        Text(
+          text = label,
+          fontFamily = BodyFontFamily,
+          fontSize = 14.sp,
+          fontWeight = FontWeight.Bold,
+          color = PureWhite,
+          maxLines = 1,
+        )
       }
-    },
-    onRetryInstallApk = {
-      viewModel.retryApkInstall { installIntent ->
-        runCatching { context.startActivity(installIntent) }
-      }
-    },
-    onMarkAlreadyInstalled = viewModel::markCurrentAvailableUpdateAsInstalled,
-    onDismiss = viewModel::dismissUpdateDialog,
-  )
+    }
+  }
 }
 
 @Composable

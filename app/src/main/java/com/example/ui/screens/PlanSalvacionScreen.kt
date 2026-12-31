@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -306,7 +307,7 @@ fun PlanSalvacionScreen(
 
               Button(
                 onClick = { prayerCompleted = true },
-                modifier = Modifier.fillMaxWidth().height(50.dp).testTag("pray_decision_button"),
+                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 50.dp).testTag("pray_decision_button"),
                 shape = RoundedCornerShape(14.dp),
                 colors =
                   ButtonDefaults.buttonColors(
@@ -407,7 +408,7 @@ fun PlanSalvacionScreen(
 
         OutlinedButton(
           onClick = shareSalvationAction,
-          modifier = Modifier.fillMaxWidth().height(48.dp),
+          modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
           shape = RoundedCornerShape(14.dp),
           border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary),
         ) {

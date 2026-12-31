@@ -69,6 +69,7 @@ data class ChurchUiState(
   val todayDayOfWeek: Int = ChurchData.todayCalendarDay(),
   val contentConfig: ChurchContentConfig = ChurchContentConfig(),
   val isDarkMode: Boolean = false,
+  val globalFontScale: Float = ChurchContentRepository.DEFAULT_FONT_SCALE,
   val comunicado: ComunicadoUi = ComunicadoUi(),
   val discipulados: List<DiscipuladoItem> = emptyList(),
   val isSignedInWithGoogle: Boolean = false,
@@ -246,6 +247,11 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
     viewModelScope.launch {
       repository.isDarkModeFlow.collect { enabled ->
         _uiState.update { it.copy(isDarkMode = enabled) }
+      }
+    }
+    viewModelScope.launch {
+      repository.globalFontScaleFlow.collect { scale ->
+        _uiState.update { it.copy(globalFontScale = scale) }
       }
     }
     viewModelScope.launch {
@@ -744,6 +750,32 @@ class ChurchViewModel(application: Application) : AndroidViewModel(application) 
     _uiState.update { it.copy(isDarkMode = next) }
     viewModelScope.launch {
       repository.setDarkMode(next)
+    }
+  }
+
+  fun decreaseGlobalFontScale() {
+    updateGlobalFontScale(
+      ChurchContentRepository.stepFontScale(
+        _uiState.value.globalFontScale,
+        -ChurchContentRepository.FONT_SCALE_STEP,
+      )
+    )
+  }
+
+  fun increaseGlobalFontScale() {
+    updateGlobalFontScale(
+      ChurchContentRepository.stepFontScale(
+        _uiState.value.globalFontScale,
+        ChurchContentRepository.FONT_SCALE_STEP,
+      )
+    )
+  }
+
+  private fun updateGlobalFontScale(nextScale: Float) {
+    if (kotlin.math.abs(nextScale - _uiState.value.globalFontScale) < 0.001f) return
+    _uiState.update { it.copy(globalFontScale = nextScale) }
+    viewModelScope.launch {
+      repository.setGlobalFontScale(nextScale)
     }
   }
 

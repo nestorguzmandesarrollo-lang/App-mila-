@@ -5,8 +5,10 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import kotlin.math.roundToInt
 import com.example.model.ChurchContentConfig
 import com.example.model.ChurchData
 import com.example.model.FeaturedEventConfig
@@ -54,17 +56,47 @@ class ChurchContentRepository(
   private val context: Context,
   private val remoteSyncPort: ChurchRemoteSyncPort = PreparedFirestoreChurchSync(),
 ) {
+  companion object {
+    const val DEFAULT_FONT_SCALE: Float = 1.0f
+    const val MIN_FONT_SCALE: Float = 0.85f
+    const val MAX_FONT_SCALE: Float = 1.35f
+    const val FONT_SCALE_STEP: Float = 0.1f
+
+    fun normalizeFontScale(raw: Float): Float {
+      val clamped = raw.coerceIn(MIN_FONT_SCALE, MAX_FONT_SCALE)
+      return (clamped * 100f).roundToInt() / 100f
+    }
+
+    fun stepFontScale(current: Float, delta: Float): Float {
+      val raw = current + delta
+      return normalizeFontScale(raw)
+    }
+  }
+
   private val keyFeaturedEvent = stringPreferencesKey("featured_event_json")
   private val keyWeeklySchedule = stringPreferencesKey("weekly_schedule_json")
   private val keyLocation = stringPreferencesKey("location_json")
   private val keyDarkMode = booleanPreferencesKey("dark_mode_enabled")
+  private val keyGlobalFontScale = floatPreferencesKey("global_font_scale")
 
   val isDarkModeFlow: Flow<Boolean> =
     context.churchDataStore.data.map { prefs -> prefs[keyDarkMode] ?: false }
 
+  val globalFontScaleFlow: Flow<Float> =
+    context.churchDataStore.data.map { prefs ->
+      normalizeFontScale(prefs[keyGlobalFontScale] ?: DEFAULT_FONT_SCALE)
+    }
+
   suspend fun setDarkMode(enabled: Boolean) {
     context.churchDataStore.edit { prefs ->
       prefs[keyDarkMode] = enabled
+    }
+  }
+
+  suspend fun setGlobalFontScale(scale: Float) {
+    val normalized = normalizeFontScale(scale)
+    context.churchDataStore.edit { prefs ->
+      prefs[keyGlobalFontScale] = normalized
     }
   }
 

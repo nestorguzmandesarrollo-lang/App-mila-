@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -159,7 +159,7 @@ fun MoodInteractiveSection(
       interactionSource = submitInteraction,
       modifier =
         Modifier.fillMaxWidth()
-          .height(50.dp)
+          .defaultMinSize(minHeight = 50.dp)
           .bounceOnPress(submitInteraction)
           .testTag("${tagPrefix}_submit_button"),
       shape = RoundedCornerShape(16.dp),
@@ -364,7 +364,7 @@ private fun MoodEmotionChipCard(
   Surface(
     onClick = onClick,
     interactionSource = interactionSource,
-    modifier = modifier.height(98.dp).bounceOnPress(interactionSource),
+    modifier = modifier.defaultMinSize(minHeight = 98.dp).bounceOnPress(interactionSource),
     shape = RoundedCornerShape(16.dp),
     color = animatedContainerColor,
     border =
@@ -376,8 +376,8 @@ private fun MoodEmotionChipCard(
     tonalElevation = 0.dp,
   ) {
     Column(
-      modifier = Modifier.fillMaxSize().padding(12.dp),
-      verticalArrangement = Arrangement.SpaceBetween,
+      modifier = Modifier.fillMaxWidth().padding(12.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
       Surface(
         modifier = Modifier.size(32.dp),
@@ -401,7 +401,7 @@ private fun MoodEmotionChipCard(
         style = MaterialTheme.typography.labelLarge,
         color = animatedTextColor,
         fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-        maxLines = 2,
+        maxLines = 3,
         overflow = TextOverflow.Ellipsis,
       )
     }
@@ -529,7 +529,7 @@ fun PastoralVerseResultCard(
         interactionSource = readChapterInteraction,
         modifier =
           Modifier.fillMaxWidth()
-            .height(48.dp)
+            .defaultMinSize(minHeight = 48.dp)
             .bounceOnPress(readChapterInteraction)
             .testTag("${tagPrefix}_read_chapter_button"),
         shape = RoundedCornerShape(14.dp),
@@ -548,7 +548,7 @@ fun PastoralVerseResultCard(
         Text(
           text = "Leer capítulo completo",
           fontWeight = FontWeight.Bold,
-          maxLines = 1,
+          maxLines = 2,
           overflow = TextOverflow.Ellipsis,
         )
       }
@@ -566,7 +566,7 @@ fun PastoralVerseResultCard(
           interactionSource = anotherVerseInteraction,
           modifier =
             Modifier.weight(1f)
-              .height(48.dp)
+              .defaultMinSize(minHeight = 48.dp)
               .bounceOnPress(anotherVerseInteraction)
               .testTag("${tagPrefix}_another_verse_button"),
           shape = RoundedCornerShape(14.dp),
@@ -583,7 +583,7 @@ fun PastoralVerseResultCard(
             text = "Otro versículo",
             color = MaterialTheme.colorScheme.primary,
             fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
           )
         }
@@ -594,7 +594,7 @@ fun PastoralVerseResultCard(
           interactionSource = shareWhatsappInteraction,
           modifier =
             Modifier.weight(1f)
-              .height(48.dp)
+              .defaultMinSize(minHeight = 48.dp)
               .bounceOnPress(shareWhatsappInteraction)
               .testTag("${tagPrefix}_share_whatsapp_button"),
           shape = RoundedCornerShape(14.dp),
@@ -611,7 +611,7 @@ fun PastoralVerseResultCard(
             text = "WhatsApp",
             color = MaterialTheme.colorScheme.primary,
             fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
           )
         }

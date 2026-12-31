@@ -572,7 +572,7 @@ private fun ComunicadoHighlightCard(
         style = MaterialTheme.typography.titleMedium,
         color = MaterialTheme.colorScheme.onSurface,
         fontWeight = FontWeight.Bold,
-        maxLines = 2,
+        maxLines = 3,
         overflow = TextOverflow.Ellipsis,
       )
 
@@ -594,7 +594,7 @@ private fun ComunicadoHighlightCard(
           text = comunicado.previewSummary,
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
-          maxLines = 2,
+          maxLines = 3,
           overflow = TextOverflow.Ellipsis,
           modifier = Modifier.weight(1f),
         )
@@ -649,7 +649,7 @@ private fun ReflexionDelDiaHighlightCard(
         text = "\"${reflection.verseText}\"",
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurface,
-        maxLines = 3,
+        maxLines = 5,
         overflow = TextOverflow.Ellipsis,
       )
 
@@ -747,7 +747,7 @@ private fun TodayHighlightCard(
                 text = featuredEvent.subtitleAndLocation,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.90f),
-                maxLines = 2,
+                maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
               )
             }
@@ -811,7 +811,7 @@ private fun HomeNavigationCard(
           text = title,
           style = MaterialTheme.typography.titleMedium,
           color = MaterialTheme.colorScheme.onSurface,
-          maxLines = 1,
+          maxLines = 2,
           overflow = TextOverflow.Ellipsis,
         )
         Spacer(modifier = Modifier.height(2.dp))
@@ -819,7 +819,7 @@ private fun HomeNavigationCard(
           text = subtitle,
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
-          maxLines = 2,
+          maxLines = 3,
           overflow = TextOverflow.Ellipsis,
         )
       }

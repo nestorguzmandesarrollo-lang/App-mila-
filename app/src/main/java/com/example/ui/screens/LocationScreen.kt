@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -498,7 +499,7 @@ private fun OpenMapsButton(
     interactionSource = interactionSource,
     modifier =
       modifier
-        .height(52.dp)
+        .defaultMinSize(minHeight = 52.dp)
         .bounceOnPress(interactionSource)
         .testTag("open_google_maps_button"),
     shape = RoundedCornerShape(14.dp),
@@ -532,7 +533,7 @@ private fun DirectionsButton(
     interactionSource = interactionSource,
     modifier =
       modifier
-        .height(52.dp)
+        .defaultMinSize(minHeight = 52.dp)
         .bounceOnPress(interactionSource)
         .testTag("directions_button"),
     shape = RoundedCornerShape(14.dp),
@@ -564,7 +565,7 @@ private fun ShareWhatsAppButton(
     interactionSource = interactionSource,
     modifier =
       modifier
-        .height(50.dp)
+        .defaultMinSize(minHeight = 50.dp)
         .bounceOnPress(interactionSource)
         .testTag("share_whatsapp_location_button"),
     shape = RoundedCornerShape(14.dp),
