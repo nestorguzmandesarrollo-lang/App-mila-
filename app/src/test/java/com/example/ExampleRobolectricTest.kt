@@ -654,6 +654,7 @@ class ExampleRobolectricTest {
     assertTrue(ensureCalled)
     composeTestRule.onNodeWithTag("concordancia_search_input").assertIsDisplayed()
     composeTestRule.onNodeWithTag("concordancia_definition_card").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("concordancia_share_whatsapp_button").assertDoesNotExist()
     composeTestRule.onNodeWithTag("concordancia_term_paz").assertIsDisplayed().performClick()
 
     composeTestRule.waitForIdle()
@@ -664,6 +665,9 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithTag("concordancia_definition_title").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("concordancia_definition_description").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("concordancia_definition_root").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("concordancia_list").performScrollToNode(hasTestTag("concordancia_share_whatsapp_button"))
+    composeTestRule.onNodeWithTag("concordancia_share_whatsapp_button").assertIsDisplayed().performClick()
+    composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("concordancia_list").performScrollToNode(hasTestTag("concordancia_verse_43_14_27"))
     composeTestRule.onNodeWithTag("concordancia_verse_43_14_27").assertIsDisplayed()
     composeTestRule.onNodeWithTag("concordancia_list").performScrollToNode(hasTestTag("concordancia_change_word_button"))
@@ -672,6 +676,7 @@ class ExampleRobolectricTest {
     composeTestRule.waitForIdle()
     assertNull(uiState.selectedTerm)
     composeTestRule.onNodeWithTag("concordancia_definition_card").assertDoesNotExist()
+    composeTestRule.onNodeWithTag("concordancia_share_whatsapp_button").assertDoesNotExist()
 
     uiState = uiState.copy(errorMessage = "Error temporal de índice")
     composeTestRule.waitForIdle()

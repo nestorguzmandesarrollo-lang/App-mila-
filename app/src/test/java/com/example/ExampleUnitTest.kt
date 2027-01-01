@@ -5,6 +5,7 @@ import com.example.model.ChurchData
 import com.example.model.DailyReflectionCatalog
 import java.util.Calendar
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -523,5 +524,65 @@ class ExampleUnitTest {
     assertEquals("Firmamento", fallbackDef?.wordDisplay)
     assertTrue(fallbackDef?.description?.contains("Salmos 19:1") == true)
     assertNull(fallbackDef?.originalRootLine)
+  }
+
+  @Test
+  fun concordanceShareHelper_buildsThreeBlockMessageAndSafeWebUrlTruncation() {
+    assertNull(com.example.bible.ConcordanceShareHelper.buildPayload(null, null, null))
+
+    val term = com.example.bible.ConcordanceTermItem("paz", "Paz", count = 45)
+    val definition =
+      com.example.bible.ConcordanceDictionary.resolve(
+        term = term,
+        verses = emptyList(),
+      )
+    val manyVerses =
+      (1..45).map { idx ->
+        com.example.bible.ConcordanceVerseEntry(
+          bookId = 43,
+          bookName = "Juan",
+          chapter = 14,
+          verse = idx,
+          text =
+            "Versículo de prueba número $idx con enseñanza clara sobre la paz que Dios da al corazón creyente en Cristo Jesús.",
+        )
+      }
+
+    val payload =
+      com.example.bible.ConcordanceShareHelper.buildPayload(
+        term = term,
+        definition = definition,
+        allSortedVerses = manyVerses,
+      )!!
+
+    // Bloque 1: Encabezado
+    val headerIdx = payload.fullMessage.indexOf("*Concordancia - Lazos de amor*")
+    val titleIdx = payload.fullMessage.indexOf("*Paz* (45 apariciones)")
+    // Bloque 2: Definición bíblica y raíz original
+    val defIdx = payload.fullMessage.indexOf(definition!!.description)
+    val rootIdx = payload.fullMessage.indexOf("*Raíz original:*")
+    // Bloque 3: Todos los versículos (más allá del límite paginado de 30 en pantalla)
+    val firstVerseIdx = payload.fullMessage.indexOf("*Juan 14:1:*")
+    val lastVerseIdx = payload.fullMessage.indexOf("*Juan 14:45:*")
+
+    assertTrue(headerIdx == 0)
+    assertTrue(titleIdx > headerIdx)
+    assertTrue(defIdx > titleIdx)
+    assertTrue(rootIdx > defIdx)
+    assertTrue(firstVerseIdx > rootIdx)
+    assertTrue(lastVerseIdx > firstVerseIdx)
+    assertEquals(45, payload.totalVersesCount)
+
+    // Límite seguro de URL web (~3,500 chars) sin partir ningún versículo a la mitad
+    assertTrue(payload.wasTruncatedForWebUrl)
+    assertTrue(payload.webUrlMessage.length <= com.example.bible.ConcordanceShareHelper.WEB_URL_SAFE_CHAR_LIMIT)
+    assertTrue(payload.webIncludedVersesCount in 1 until 45)
+    assertTrue(payload.webUrl.startsWith("https://wa.me/?text="))
+
+    val includedVerse = manyVerses[payload.webIncludedVersesCount - 1]
+    val excludedVerse = manyVerses[payload.webIncludedVersesCount]
+    assertTrue(payload.webUrlMessage.contains("*${includedVerse.reference}:* ${includedVerse.text}"))
+    assertFalse(payload.webUrlMessage.contains("*${excludedVerse.reference}:*"))
+    assertFalse(payload.webUrlMessage.contains("número ${payload.webIncludedVersesCount + 1} "))
   }
 }

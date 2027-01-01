@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SortByAlpha
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.Button
@@ -51,6 +52,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -60,11 +63,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
@@ -77,6 +83,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.bible.ConcordanceBiblicalDefinition
 import com.example.bible.ConcordanceDictionary
+import com.example.bible.ConcordanceShareHelper
 import com.example.bible.ConcordanceTermItem
 import com.example.bible.ConcordanceTextUtils
 import com.example.bible.ConcordanceUiState
@@ -84,6 +91,7 @@ import com.example.bible.ConcordanceVerseEntry
 import com.example.ui.components.InfoBadgePill
 import com.example.ui.components.PageTitleHeader
 import com.example.ui.components.WrapFlowRow
+import kotlinx.coroutines.launch
 
 private const val TERMS_PAGE_SIZE = 40
 
@@ -106,10 +114,14 @@ fun ConcordanceScreen(
   // Solo interceptar atrás cuando no hay palabra seleccionada (el contenido maneja la palabra seleccionada)
   BackHandler(enabled = state.selectedTerm == null, onBack = onBack)
 
+  val snackbarHostState = remember { SnackbarHostState() }
+  val coroutineScope = rememberCoroutineScope()
+
   Scaffold(
     modifier = modifier.fillMaxSize(),
     containerColor = MaterialTheme.colorScheme.background,
     contentWindowInsets = WindowInsets.safeDrawing,
+    snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
     topBar = {
       TopAppBar(
         title = {
@@ -153,6 +165,9 @@ fun ConcordanceScreen(
       onClearSelectedTerm = onClearSelectedTerm,
       onLoadMoreVerses = onLoadMoreVerses,
       onOpenVerseInBible = onOpenVerseInBible,
+      onShareStatusMessage = { msg ->
+        coroutineScope.launch { snackbarHostState.showSnackbar(msg) }
+      },
       showHeaderTitle = true,
       modifier = Modifier.fillMaxSize().padding(innerPadding).imePadding(),
     )
@@ -171,12 +186,15 @@ fun ConcordanceContent(
   onClearSelectedTerm: () -> Unit,
   onLoadMoreVerses: () -> Unit,
   onOpenVerseInBible: (bookId: Int, chapter: Int, verse: Int) -> Unit,
+  onShareStatusMessage: ((String) -> Unit)? = null,
   showHeaderTitle: Boolean = true,
   modifier: Modifier = Modifier,
 ) {
   val listState = rememberLazyListState()
   val focusManager = LocalFocusManager.current
+  val context = LocalContext.current
   var visibleTermsLimit by remember(state.searchQuery) { mutableIntStateOf(TERMS_PAGE_SIZE) }
+  var shareNoticeMessage by remember(state.selectedTerm?.normalizedTerm) { mutableStateOf<String?>(null) }
 
   LaunchedEffect(Unit) {
     onEnsureLoaded()
@@ -546,7 +564,24 @@ fun ConcordanceContent(
 
           if (definition != null && definition.description.isNotBlank()) {
             item(key = "concordance_biblical_definition", contentType = "biblical_definition") {
-              ConcordanceBiblicalDefinitionCard(definition = definition)
+              ConcordanceBiblicalDefinitionCard(
+                definition = definition,
+                shareNoticeMessage = shareNoticeMessage,
+                onShareWhatsApp = {
+                  val result =
+                    ConcordanceShareHelper.shareViaWhatsApp(
+                      context = context,
+                      term = selectedTerm,
+                      definition = definition,
+                      allSortedVerses = state.verses,
+                    )
+                  val msg = result.statusMessage
+                  shareNoticeMessage = msg
+                  if (!msg.isNullOrBlank()) {
+                    onShareStatusMessage?.invoke(msg)
+                  }
+                },
+              )
             }
           }
 
@@ -646,6 +681,8 @@ private fun ConcordanceTermRow(
 @Composable
 private fun ConcordanceBiblicalDefinitionCard(
   definition: ConcordanceBiblicalDefinition,
+  shareNoticeMessage: String? = null,
+  onShareWhatsApp: () -> Unit,
 ) {
   Card(
     modifier = Modifier.fillMaxWidth().testTag("concordancia_definition_card"),
@@ -729,6 +766,52 @@ private fun ConcordanceBiblicalDefinitionCard(
               modifier = Modifier.weight(1f),
             )
           }
+        }
+      }
+
+      Button(
+        onClick = onShareWhatsApp,
+        modifier =
+          Modifier.fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
+            .testTag("concordancia_share_whatsapp_button"),
+        shape = RoundedCornerShape(14.dp),
+        colors =
+          ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+          ),
+      ) {
+        Icon(
+          imageVector = Icons.Filled.Share,
+          contentDescription = null,
+          modifier = Modifier.size(18.dp),
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+          text = "Enviar por WhatsApp",
+          style = MaterialTheme.typography.labelLarge,
+          fontWeight = FontWeight.SemiBold,
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
+          textAlign = TextAlign.Center,
+        )
+      }
+
+      if (!shareNoticeMessage.isNullOrBlank()) {
+        Surface(
+          modifier = Modifier.fillMaxWidth().testTag("concordancia_share_status_banner"),
+          shape = RoundedCornerShape(12.dp),
+          color = MaterialTheme.colorScheme.primaryContainer,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+        ) {
+          Text(
+            text = shareNoticeMessage,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+          )
         }
       }
     }
