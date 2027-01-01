@@ -88,12 +88,19 @@ fun ConcordanceScreen(
   onSubmitSearch: () -> Unit,
   onClearSearch: () -> Unit,
   onSelectTerm: (ConcordanceTermItem) -> Unit,
+  onClearSelectedTerm: () -> Unit,
   onLoadMoreVerses: () -> Unit,
   onOpenVerseInBible: (bookId: Int, chapter: Int, verse: Int) -> Unit,
   onBack: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  BackHandler(onBack = onBack)
+  BackHandler {
+    if (state.selectedTerm != null) {
+      onClearSelectedTerm()
+    } else {
+      onBack()
+    }
+  }
 
   Scaffold(
     modifier = modifier.fillMaxSize(),
@@ -112,7 +119,9 @@ fun ConcordanceScreen(
         },
         navigationIcon = {
           IconButton(
-            onClick = onBack,
+            onClick = {
+              if (state.selectedTerm != null) onClearSelectedTerm() else onBack()
+            },
             modifier = Modifier.testTag("concordancia_back_button"),
           ) {
             Icon(
@@ -135,6 +144,7 @@ fun ConcordanceScreen(
       onSubmitSearch = onSubmitSearch,
       onClearSearch = onClearSearch,
       onSelectTerm = onSelectTerm,
+      onClearSelectedTerm = onClearSelectedTerm,
       onLoadMoreVerses = onLoadMoreVerses,
       onOpenVerseInBible = onOpenVerseInBible,
       showHeaderTitle = true,
@@ -151,6 +161,7 @@ fun ConcordanceContent(
   onSubmitSearch: () -> Unit,
   onClearSearch: () -> Unit,
   onSelectTerm: (ConcordanceTermItem) -> Unit,
+  onClearSelectedTerm: () -> Unit,
   onLoadMoreVerses: () -> Unit,
   onOpenVerseInBible: (bookId: Int, chapter: Int, verse: Int) -> Unit,
   showHeaderTitle: Boolean = true,
@@ -159,6 +170,10 @@ fun ConcordanceContent(
   val listState = rememberLazyListState()
   val focusManager = LocalFocusManager.current
   var showAllTerms by remember(state.searchQuery) { mutableStateOf(false) }
+
+  BackHandler(enabled = state.selectedTerm != null) {
+    onClearSelectedTerm()
+  }
 
   // Reiniciar scroll al principio cuando cambie el término seleccionado
   LaunchedEffect(state.selectedTerm?.normalizedTerm, state.verses.size) {
@@ -233,7 +248,7 @@ fun ConcordanceContent(
           onValueChange = onQueryChange,
           placeholder = {
             Text(
-              text = "Buscar palabra o palabras...",
+              text = "Buscar palabra...",
               style = MaterialTheme.typography.bodyMedium,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
@@ -299,8 +314,8 @@ fun ConcordanceContent(
           }
         }
       } else {
-        // Lista de términos coincidentes
-        if (state.matchingTerms.isNotEmpty()) {
+        // Lista de palabras coincidentes (visible cuando no hay una palabra seleccionada)
+        if (state.selectedTerm == null && state.matchingTerms.isNotEmpty()) {
           item(key = "concordance_terms_section", contentType = "terms_section") {
             Card(
               modifier = Modifier.fillMaxWidth(),
@@ -318,9 +333,9 @@ fun ConcordanceContent(
                   Text(
                     text =
                       if (state.searchQuery.isBlank()) {
-                        "Términos bíblicos (${state.matchingTerms.size})"
+                        "Palabras del índice bíblico (${state.matchingTerms.size})"
                       } else {
-                        "Términos coincidentes (${state.matchingTerms.size})"
+                        "Palabras coincidentes (${state.matchingTerms.size})"
                       },
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary,
@@ -332,7 +347,7 @@ fun ConcordanceContent(
                       modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                     ) {
                       Text(
-                        text = if (showAllTerms) "Ver menos" else "Ver todos",
+                        text = if (showAllTerms) "Ver menos" else "Ver todas",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.SemiBold,
@@ -349,10 +364,9 @@ fun ConcordanceContent(
                   verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                   displayedTerms.forEach { term ->
-                    val isSelected = state.selectedTerm?.normalizedTerm == term.normalizedTerm
                     ConcordanceTermChip(
                       term = term,
-                      selected = isSelected,
+                      selected = false,
                       onClick = {
                         focusManager.clearFocus()
                         onSelectTerm(term)
@@ -387,7 +401,7 @@ fun ConcordanceContent(
                   )
                   Spacer(modifier = Modifier.height(10.dp))
                   Text(
-                    text = "No se encontraron versículos para \"${state.searchQuery.trim()}\"",
+                    text = "No se encontraron resultados para \"${state.searchQuery.trim()}\"",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                     fontWeight = FontWeight.SemiBold,
@@ -396,7 +410,7 @@ fun ConcordanceContent(
                   Spacer(modifier = Modifier.height(6.dp))
                   Text(
                     text =
-                      "Intenta con otra palabra clave (por ejemplo: amor, fe, paz, esperanza) o combina palabras más generales.",
+                      "Intenta con otra palabra bíblica (por ejemplo: amor, fe, paz, gracia o esperanza).",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
@@ -435,7 +449,7 @@ fun ConcordanceContent(
                   Spacer(modifier = Modifier.width(12.dp))
                   Text(
                     text =
-                      "Toca cualquier término arriba o escribe una o varias palabras (como \"paz corazón\") para ver todos los versículos ordenados alfabéticamente.",
+                      "Selecciona una palabra de la lista para ver sus versículos en orden alfabético.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
@@ -447,25 +461,59 @@ fun ConcordanceContent(
 
           else -> {
             item(key = "concordance_results_header", contentType = "results_header") {
-              Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+              Card(
+                modifier = Modifier.fillMaxWidth().testTag("concordancia_selected_header"),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
               ) {
-                Text(
-                  text =
-                    "${state.verses.size} versículo${if (state.verses.size == 1) "" else "s"} · Orden alfabético",
-                  style = MaterialTheme.typography.labelLarge,
-                  color = MaterialTheme.colorScheme.onBackground,
-                  fontWeight = FontWeight.Bold,
-                  modifier = Modifier.weight(1f),
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                InfoBadgePill(
-                  text = state.selectedTerm.displayTerm,
-                  containerColor = MaterialTheme.colorScheme.primaryContainer,
-                  contentColor = MaterialTheme.colorScheme.primary,
-                )
+                Row(
+                  modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                  Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                      text = state.selectedTerm.displayTerm,
+                      style = MaterialTheme.typography.titleMedium,
+                      color = MaterialTheme.colorScheme.primary,
+                      fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                      text =
+                        "${state.verses.size} versículo${if (state.verses.size == 1) "" else "s"} · Orden alfabético",
+                      style = MaterialTheme.typography.bodySmall,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                      fontWeight = FontWeight.Medium,
+                    )
+                  }
+                  Spacer(modifier = Modifier.width(10.dp))
+                  OutlinedButton(
+                    onClick = onClearSelectedTerm,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    modifier =
+                      Modifier.defaultMinSize(minHeight = 48.dp)
+                        .testTag("concordancia_change_word_button"),
+                  ) {
+                    Icon(
+                      imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                      contentDescription = null,
+                      tint = MaterialTheme.colorScheme.primary,
+                      modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                      text = "Cambiar palabra",
+                      style = MaterialTheme.typography.labelMedium,
+                      color = MaterialTheme.colorScheme.primary,
+                      fontWeight = FontWeight.SemiBold,
+                    )
+                  }
+                }
               }
             }
 

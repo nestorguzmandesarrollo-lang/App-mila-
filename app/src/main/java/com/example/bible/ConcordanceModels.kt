@@ -81,11 +81,15 @@ object ConcordanceTextUtils {
       .toList()
   }
 
-  fun extractQueryTokens(rawQuery: String): List<String> =
-    tokenizeNormalizedWords(rawQuery).distinct()
+  fun extractSingleWordToken(rawQuery: String): String {
+    val withoutSpaces = rawQuery.replace(Regex("\\s+"), "")
+    if (withoutSpaces.isBlank()) return ""
+    return BibleSearchNormalizer.normalize(withoutSpaces)
+      .replace(Regex("[^\\p{L}\\p{N}]"), "")
+  }
 
   /**
-   * Encuentra los rangos exactos en [originalText] correspondientes a cada token de [queryTokens],
+   * Encuentra los rangos exactos en [originalText] correspondientes a [queryTokens],
    * ignorando mayúsculas, minúsculas y tildes/diacríticos en español.
    */
   fun findHighlightRanges(
@@ -95,7 +99,7 @@ object ConcordanceTextUtils {
   ): List<IntRange> {
     val cleanTokens =
       queryTokens
-        .map { BibleSearchNormalizer.normalize(it) }
+        .map { extractSingleWordToken(it) }
         .filter { it.length >= 2 }
         .distinct()
     if (originalText.isBlank() || cleanTokens.isEmpty()) return emptyList()
@@ -306,81 +310,30 @@ object ConcordanceIndexBuilder {
     index: ConcordanceIndex,
     rawQuery: String,
   ): List<ConcordanceTermItem> {
-    val tokens = ConcordanceTextUtils.extractQueryTokens(rawQuery)
-    if (tokens.isEmpty()) return index.terms
+    val token = ConcordanceTextUtils.extractSingleWordToken(rawQuery)
+    if (token.isEmpty()) return index.terms
 
-    if (tokens.size == 1) {
-      val token = tokens.first()
-      val exact = ArrayList<ConcordanceTermItem>()
-      val prefix = ArrayList<ConcordanceTermItem>()
-      val contains = ArrayList<ConcordanceTermItem>()
+    val exact = ArrayList<ConcordanceTermItem>()
+    val prefix = ArrayList<ConcordanceTermItem>()
+    val contains = ArrayList<ConcordanceTermItem>()
 
-      index.terms.forEach { term ->
-        when {
-          term.normalizedTerm == token -> exact.add(term)
-          term.normalizedTerm.startsWith(token) -> prefix.add(term)
-          term.normalizedTerm.contains(token) -> contains.add(term)
-        }
-      }
-      return exact + prefix + contains
-    }
-
-    val combinedMatches = filterVerses(index, tokens, exactWordOnly = false)
-    val result = ArrayList<ConcordanceTermItem>()
-    if (combinedMatches.isNotEmpty()) {
-      result.add(
-        ConcordanceTermItem(
-          normalizedTerm = tokens.joinToString(" "),
-          displayTerm = tokens.joinToString(" + ") { formatTermForDisplay(it) },
-          count = combinedMatches.size,
-          isCombination = true,
-          queryTokens = tokens,
-        )
-      )
-    }
-
-    val seenTerms = HashSet<String>()
-    tokens.forEach { token ->
-      index.terms.forEach { term ->
-        if (
-          (term.normalizedTerm == token || term.normalizedTerm.startsWith(token)) &&
-            seenTerms.add(term.normalizedTerm)
-        ) {
-          result.add(term)
-        }
+    index.terms.forEach { term ->
+      when {
+        term.normalizedTerm == token -> exact.add(term)
+        term.normalizedTerm.startsWith(token) -> prefix.add(term)
+        term.normalizedTerm.contains(token) -> contains.add(term)
       }
     }
-    return result
+    return exact + prefix + contains
   }
 
-  fun filterVerses(
+  fun filterVersesForExactWord(
     index: ConcordanceIndex,
-    tokens: List<String>,
-    exactWordOnly: Boolean = true,
+    normalizedWord: String,
   ): List<ConcordanceVerseEntry> {
-    val cleanTokens =
-      tokens
-        .map { BibleSearchNormalizer.normalize(it) }
-        .filter { it.length >= 2 }
-        .distinct()
-    if (cleanTokens.isEmpty()) return emptyList()
-
-    if (exactWordOnly && cleanTokens.size == 1) {
-      val single = index.versesByTerm[cleanTokens.first()].orEmpty()
-      return ConcordanceTextUtils.sortVersesAlphabetically(single)
-    }
-
-    val matching =
-      index.verses.filter { entry ->
-        val verseWords = ConcordanceTextUtils.tokenizeNormalizedWords(entry.text)
-        cleanTokens.all { token ->
-          if (exactWordOnly) {
-            verseWords.any { it == token }
-          } else {
-            verseWords.any { it == token || it.startsWith(token) }
-          }
-        }
-      }
+    val cleanWord = ConcordanceTextUtils.extractSingleWordToken(normalizedWord)
+    if (cleanWord.length < 2) return emptyList()
+    val matching = index.versesByTerm[cleanWord].orEmpty()
     return ConcordanceTextUtils.sortVersesAlphabetically(matching)
   }
 }

@@ -88,22 +88,30 @@ class ConcordanceViewModel(application: Application) : AndroidViewModel(applicat
             totalIndexedVerses = built.verses.size,
           )
         }
-        applyQueryFilter(currentQuery, autoSelectSingleSuggestion = false)
+        applyQueryFilter(currentQuery, autoSelectMatch = false)
       }
     }
   }
 
   fun updateSearchQuery(query: String) {
-    _uiState.update { it.copy(searchQuery = query) }
+    val singleWordQuery = query.replace(Regex("\\s+"), "")
+    _uiState.update {
+      it.copy(
+        searchQuery = singleWordQuery,
+        selectedTerm = null,
+        verses = emptyList(),
+        activeHighlightTokens = emptyList(),
+      )
+    }
     debounceJob?.cancel()
-    if (query.isBlank()) {
+    if (singleWordQuery.isBlank()) {
       resetToAllTerms()
       return
     }
     debounceJob =
       viewModelScope.launch {
         delay(180L)
-        applyQueryFilter(query, autoSelectSingleSuggestion = false)
+        applyQueryFilter(singleWordQuery, autoSelectMatch = false)
       }
   }
 
@@ -115,7 +123,7 @@ class ConcordanceViewModel(application: Application) : AndroidViewModel(applicat
       return
     }
     viewModelScope.launch {
-      applyQueryFilter(query, autoSelectSingleSuggestion = true)
+      applyQueryFilter(query, autoSelectMatch = true)
     }
   }
 
@@ -125,26 +133,37 @@ class ConcordanceViewModel(application: Application) : AndroidViewModel(applicat
     resetToAllTerms()
   }
 
+  fun clearSelectedTerm() {
+    selectionJob?.cancel()
+    _uiState.update { state ->
+      state.copy(
+        selectedTerm = null,
+        activeHighlightTokens = emptyList(),
+        verses = emptyList(),
+        visibleVerseCount = ConcordanceUiState.PAGE_SIZE,
+        hasNoResults = state.searchQuery.isNotBlank() && state.matchingTerms.isEmpty(),
+      )
+    }
+  }
+
   fun selectTerm(term: ConcordanceTermItem) {
     val currentIndex = index ?: return
     debounceJob?.cancel()
     selectionJob?.cancel()
     selectionJob =
       viewModelScope.launch {
-        val exactOnly = !term.isCombination
         val sortedVerses =
           withContext(Dispatchers.Default) {
-            ConcordanceIndexBuilder.filterVerses(
+            ConcordanceIndexBuilder.filterVersesForExactWord(
               index = currentIndex,
-              tokens = term.queryTokens,
-              exactWordOnly = exactOnly,
+              normalizedWord = term.normalizedTerm,
             )
           }
         _uiState.update {
           it.copy(
             selectedTerm = term,
-            activeHighlightTokens = term.queryTokens,
-            exactWordHighlight = exactOnly,
+            activeHighlightTokens = listOf(term.normalizedTerm),
+            exactWordHighlight = true,
             verses = sortedVerses,
             visibleVerseCount = ConcordanceUiState.PAGE_SIZE,
             hasNoResults = sortedVerses.isEmpty(),
@@ -183,81 +202,51 @@ class ConcordanceViewModel(application: Application) : AndroidViewModel(applicat
 
   private suspend fun applyQueryFilter(
     rawQuery: String,
-    autoSelectSingleSuggestion: Boolean,
+    autoSelectMatch: Boolean,
   ) {
     val currentIndex = index ?: return
     val result =
       withContext(Dispatchers.Default) {
-        val tokens = ConcordanceTextUtils.extractQueryTokens(rawQuery)
-        if (tokens.isEmpty()) {
+        val token = ConcordanceTextUtils.extractSingleWordToken(rawQuery)
+        if (token.isEmpty()) {
           return@withContext QueryFilterResult(
             terms = currentIndex.terms,
             selectedTerm = null,
             verses = emptyList(),
             highlightTokens = emptyList(),
-            exactWordOnly = true,
             hasNoResults = false,
           )
         }
 
-        val terms = ConcordanceIndexBuilder.searchMatchingTerms(currentIndex, rawQuery)
-        if (tokens.size == 1) {
-          val singleToken = tokens.first()
-          val exactTerm = terms.firstOrNull { it.normalizedTerm == singleToken }
-          val targetTerm =
-            exactTerm ?: if (autoSelectSingleSuggestion) terms.firstOrNull() else null
-          if (targetTerm != null) {
-            val sorted =
-              ConcordanceIndexBuilder.filterVerses(
-                index = currentIndex,
-                tokens = targetTerm.queryTokens,
-                exactWordOnly = true,
-              )
-            QueryFilterResult(
-              terms = terms,
-              selectedTerm = targetTerm,
-              verses = sorted,
-              highlightTokens = targetTerm.queryTokens,
-              exactWordOnly = true,
-              hasNoResults = sorted.isEmpty(),
-            )
+        val terms = ConcordanceIndexBuilder.searchMatchingTerms(currentIndex, token)
+        val targetTerm =
+          if (autoSelectMatch) {
+            terms.firstOrNull { it.normalizedTerm == token } ?: terms.firstOrNull()
           } else {
-            QueryFilterResult(
-              terms = terms,
-              selectedTerm = null,
-              verses = emptyList(),
-              highlightTokens = emptyList(),
-              exactWordOnly = true,
-              hasNoResults = terms.isEmpty(),
-            )
+            null
           }
+
+        if (targetTerm != null) {
+          val sorted =
+            ConcordanceIndexBuilder.filterVersesForExactWord(
+              index = currentIndex,
+              normalizedWord = targetTerm.normalizedTerm,
+            )
+          QueryFilterResult(
+            terms = terms,
+            selectedTerm = targetTerm,
+            verses = sorted,
+            highlightTokens = listOf(targetTerm.normalizedTerm),
+            hasNoResults = sorted.isEmpty(),
+          )
         } else {
-          val comboTerm = terms.firstOrNull { it.isCombination }
-          if (comboTerm != null) {
-            val sorted =
-              ConcordanceIndexBuilder.filterVerses(
-                index = currentIndex,
-                tokens = comboTerm.queryTokens,
-                exactWordOnly = false,
-              )
-            QueryFilterResult(
-              terms = terms,
-              selectedTerm = comboTerm,
-              verses = sorted,
-              highlightTokens = comboTerm.queryTokens,
-              exactWordOnly = false,
-              hasNoResults = sorted.isEmpty(),
-            )
-          } else {
-            QueryFilterResult(
-              terms = terms,
-              selectedTerm = null,
-              verses = emptyList(),
-              highlightTokens = tokens,
-              exactWordOnly = false,
-              hasNoResults = true,
-            )
-          }
+          QueryFilterResult(
+            terms = terms,
+            selectedTerm = null,
+            verses = emptyList(),
+            highlightTokens = emptyList(),
+            hasNoResults = terms.isEmpty(),
+          )
         }
       }
 
@@ -267,7 +256,7 @@ class ConcordanceViewModel(application: Application) : AndroidViewModel(applicat
         selectedTerm = result.selectedTerm,
         verses = result.verses,
         activeHighlightTokens = result.highlightTokens,
-        exactWordHighlight = result.exactWordOnly,
+        exactWordHighlight = true,
         visibleVerseCount = ConcordanceUiState.PAGE_SIZE,
         hasNoResults = result.hasNoResults,
       )
@@ -279,7 +268,6 @@ class ConcordanceViewModel(application: Application) : AndroidViewModel(applicat
     val selectedTerm: ConcordanceTermItem?,
     val verses: List<ConcordanceVerseEntry>,
     val highlightTokens: List<String>,
-    val exactWordOnly: Boolean,
     val hasNoResults: Boolean,
   )
 }

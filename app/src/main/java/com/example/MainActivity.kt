@@ -615,6 +615,7 @@ fun CasaDePazApp(
         onSubmitSearch = concordanceViewModel::submitSearch,
         onClearSearch = concordanceViewModel::clearSearch,
         onSelectTerm = concordanceViewModel::selectTerm,
+        onClearSelectedTerm = concordanceViewModel::clearSelectedTerm,
         onLoadMoreVerses = concordanceViewModel::loadMoreVerses,
         onOpenVerseInBible = { bookId, chapter, verse ->
           bibleViewModel.openReference(bookId = bookId, chapter = chapter, verse = verse)

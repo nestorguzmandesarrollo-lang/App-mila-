@@ -203,7 +203,7 @@ fun HomeScreen(
         ),
         HomeNavEntry(
           title = "Concordancia",
-          subtitle = "Busca palabras y explora versículos en orden alfabético",
+          subtitle = "Busca una palabra y explora versículos en orden alfabético",
           icon = Icons.Filled.SortByAlpha,
           testTag = "home_card_concordancia",
           onClick = onOpenConcordancia,

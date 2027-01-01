@@ -443,43 +443,41 @@ class ExampleUnitTest {
   }
 
   @Test
-  fun concordance_supportsSingleAndMultiWordSearchWithExactHighlightRanges() {
+  fun concordance_supportsSingleWordSearchWithSpacesStrippedAndExactHighlightRanges() {
     val corpus = com.example.bible.ConcordanceIndexBuilder.buildDefaultCorpus()
     val index = com.example.bible.ConcordanceIndexBuilder.buildIndex(corpus)
 
     assertTrue(index.verses.size >= 100)
 
-    // Búsqueda de un solo término sin tilde ("corazon" encuentra "corazón")
-    val corazonMatches = com.example.bible.ConcordanceIndexBuilder.searchMatchingTerms(index, "corazon")
+    // Si el usuario escribe espacios, toma la palabra sin espacios e ignora tildes/mayúsculas
+    assertEquals("corazon", com.example.bible.ConcordanceTextUtils.extractSingleWordToken("  Corazón "))
+    assertEquals("paz", com.example.bible.ConcordanceTextUtils.extractSingleWordToken("pa z"))
+
+    val corazonMatches = com.example.bible.ConcordanceIndexBuilder.searchMatchingTerms(index, " co razón ")
     val corazonTerm = corazonMatches.firstOrNull { it.normalizedTerm == "corazon" }
     assertTrue(corazonTerm != null && corazonTerm.count >= 5)
 
-    // Búsqueda de múltiples palabras ("paz corazon")
-    val multiMatches = com.example.bible.ConcordanceIndexBuilder.searchMatchingTerms(index, "paz corazon")
-    val combo = multiMatches.firstOrNull { it.isCombination }
-    assertTrue(combo != null && combo.count >= 2)
-
-    val comboVerses =
-      com.example.bible.ConcordanceIndexBuilder.filterVerses(
+    // Despliegue exacto para esa palabra en orden alfabético español
+    val corazonVerses =
+      com.example.bible.ConcordanceIndexBuilder.filterVersesForExactWord(
         index = index,
-        tokens = combo!!.queryTokens,
-        exactWordOnly = false,
+        normalizedWord = corazonTerm!!.normalizedTerm,
       )
-    assertTrue(comboVerses.isNotEmpty())
-    comboVerses.forEach { entry ->
-      val norm = com.example.bible.BibleSearchNormalizer.normalize(entry.text)
-      assertTrue(norm.contains("paz") && norm.contains("corazon"))
+    assertEquals(corazonTerm.count, corazonVerses.size)
+    corazonVerses.forEach { entry ->
+      val words = com.example.bible.ConcordanceTextUtils.tokenizeNormalizedWords(entry.text)
+      assertTrue(words.contains("corazon"))
     }
 
     // Resaltado exacto preservando tildes originales
-    val sampleText = "Y la paz de Dios guardará vuestro corazón en Cristo Jesús."
+    val sampleText = "Guarda tu corazón, porque del corazón mana la vida."
     val ranges =
       com.example.bible.ConcordanceTextUtils.findHighlightRanges(
         originalText = sampleText,
-        queryTokens = listOf("paz", "corazon", "jesus"),
+        queryTokens = listOf("corazon"),
         exactWordOnly = true,
       )
     val highlightedWords = ranges.map { sampleText.substring(it.first, it.last + 1) }
-    assertEquals(listOf("paz", "corazón", "Jesús"), highlightedWords)
+    assertEquals(listOf("corazón", "corazón"), highlightedWords)
   }
 }
