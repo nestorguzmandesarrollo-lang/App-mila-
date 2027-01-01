@@ -3,6 +3,7 @@ package com.example.bible
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -14,7 +15,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 data class ConcordanceUiState(
-  val isLoadingIndex: Boolean = true,
+  val isLoadingIndex: Boolean = false,
+  val errorMessage: String? = null,
   val searchQuery: String = "",
   val totalIndexedVerses: Int = 0,
   val matchingTerms: List<ConcordanceTermItem> = emptyList(),
@@ -35,7 +37,7 @@ data class ConcordanceUiState(
     get() = (verses.size - visibleVerseCount).coerceAtLeast(0)
 
   companion object {
-    const val PAGE_SIZE = 25
+    const val PAGE_SIZE = 30
   }
 }
 
@@ -47,50 +49,92 @@ class ConcordanceViewModel(application: Application) : AndroidViewModel(applicat
 
   @Volatile
   private var index: ConcordanceIndex? = null
-  private var lastCachedChapterCount: Int = -1
+  private var indexJob: Job? = null
   private var debounceJob: Job? = null
   private var selectionJob: Job? = null
 
-  init {
-    buildOrRefreshIndex()
+  /**
+   * Carga o reutiliza de forma diferida (lazy) el índice bíblico en caché en segundo plano.
+   * Nunca bloquea la pantalla principal ni recalcula el índice si ya está en memoria.
+   */
+  fun ensureIndexLoaded(forceRebuild: Boolean = false) {
+    if (!forceRebuild && index != null && _uiState.value.errorMessage == null) {
+      return
+    }
+    if (indexJob?.isActive == true) {
+      return
+    }
+
+    indexJob =
+      viewModelScope.launch {
+        _uiState.update { state ->
+          state.copy(
+            isLoadingIndex = index == null,
+            errorMessage = null,
+          )
+        }
+        try {
+          val built =
+            withContext(Dispatchers.Default) {
+              val cached =
+                withContext(Dispatchers.IO) {
+                  runCatching { bibleRepository.readCachedChaptersFor(BibleTranslation.RVR) }
+                    .getOrDefault(emptyMap())
+                }
+              val cachedCount = cached.size
+              if (!forceRebuild) {
+                ConcordanceIndexCache.getIfMatches(cachedCount)?.let { existing ->
+                  return@withContext existing
+                }
+              }
+              val corpus = ConcordanceIndexBuilder.buildDefaultCorpus(cachedChapters = cached)
+              ConcordanceIndexBuilder.buildIndex(corpus).also { created ->
+                ConcordanceIndexCache.put(cachedCount, created)
+              }
+            }
+
+          index = built
+          val currentQuery = _uiState.value.searchQuery
+          if (currentQuery.isBlank()) {
+            _uiState.update {
+              it.copy(
+                isLoadingIndex = false,
+                errorMessage = null,
+                totalIndexedVerses = built.verses.size,
+                matchingTerms = built.terms,
+              )
+            }
+          } else {
+            _uiState.update {
+              it.copy(
+                isLoadingIndex = false,
+                errorMessage = null,
+                totalIndexedVerses = built.verses.size,
+              )
+            }
+            applyQueryFilter(currentQuery, autoSelectMatch = false)
+          }
+        } catch (ce: CancellationException) {
+          throw ce
+        } catch (_: Throwable) {
+          _uiState.update {
+            it.copy(
+              isLoadingIndex = false,
+              errorMessage = "No se pudo preparar el índice de Concordancia en este momento.",
+            )
+          }
+        }
+      }
   }
 
   fun buildOrRefreshIndex() {
-    viewModelScope.launch {
-      val built =
-        withContext(Dispatchers.Default) {
-          val cached =
-            withContext(Dispatchers.IO) {
-              bibleRepository.readCachedChaptersFor(BibleTranslation.RVR)
-            }
-          if (index != null && cached.size == lastCachedChapterCount) {
-            return@withContext null
-          }
-          lastCachedChapterCount = cached.size
-          val corpus = ConcordanceIndexBuilder.buildDefaultCorpus(cachedChapters = cached)
-          ConcordanceIndexBuilder.buildIndex(corpus)
-        } ?: return@launch
+    ensureIndexLoaded(forceRebuild = false)
+  }
 
-      index = built
-      val currentQuery = _uiState.value.searchQuery
-      if (currentQuery.isBlank()) {
-        _uiState.update {
-          it.copy(
-            isLoadingIndex = false,
-            totalIndexedVerses = built.verses.size,
-            matchingTerms = built.terms,
-          )
-        }
-      } else {
-        _uiState.update {
-          it.copy(
-            isLoadingIndex = false,
-            totalIndexedVerses = built.verses.size,
-          )
-        }
-        applyQueryFilter(currentQuery, autoSelectMatch = false)
-      }
-    }
+  fun retryIndex() {
+    ConcordanceIndexCache.clear()
+    index = null
+    ensureIndexLoaded(forceRebuild = true)
   }
 
   fun updateSearchQuery(query: String) {
@@ -101,12 +145,16 @@ class ConcordanceViewModel(application: Application) : AndroidViewModel(applicat
         selectedTerm = null,
         verses = emptyList(),
         activeHighlightTokens = emptyList(),
+        errorMessage = null,
       )
     }
     debounceJob?.cancel()
     if (singleWordQuery.isBlank()) {
       resetToAllTerms()
       return
+    }
+    if (index == null) {
+      ensureIndexLoaded()
     }
     debounceJob =
       viewModelScope.launch {
@@ -120,6 +168,10 @@ class ConcordanceViewModel(application: Application) : AndroidViewModel(applicat
     debounceJob?.cancel()
     if (query.isBlank()) {
       resetToAllTerms()
+      return
+    }
+    if (index == null) {
+      ensureIndexLoaded()
       return
     }
     viewModelScope.launch {
@@ -147,27 +199,42 @@ class ConcordanceViewModel(application: Application) : AndroidViewModel(applicat
   }
 
   fun selectTerm(term: ConcordanceTermItem) {
-    val currentIndex = index ?: return
+    val currentIndex = index
+    if (currentIndex == null) {
+      ensureIndexLoaded()
+      return
+    }
     debounceJob?.cancel()
     selectionJob?.cancel()
     selectionJob =
       viewModelScope.launch {
-        val sortedVerses =
-          withContext(Dispatchers.Default) {
-            ConcordanceIndexBuilder.filterVersesForExactWord(
-              index = currentIndex,
-              normalizedWord = term.normalizedTerm,
+        try {
+          val sortedVerses =
+            withContext(Dispatchers.Default) {
+              ConcordanceIndexBuilder.filterVersesForExactWord(
+                index = currentIndex,
+                normalizedWord = term.normalizedTerm,
+              )
+            }
+          _uiState.update {
+            it.copy(
+              selectedTerm = term,
+              activeHighlightTokens = listOf(term.normalizedTerm),
+              exactWordHighlight = true,
+              verses = sortedVerses,
+              visibleVerseCount = ConcordanceUiState.PAGE_SIZE,
+              hasNoResults = sortedVerses.isEmpty(),
+              errorMessage = null,
             )
           }
-        _uiState.update {
-          it.copy(
-            selectedTerm = term,
-            activeHighlightTokens = listOf(term.normalizedTerm),
-            exactWordHighlight = true,
-            verses = sortedVerses,
-            visibleVerseCount = ConcordanceUiState.PAGE_SIZE,
-            hasNoResults = sortedVerses.isEmpty(),
-          )
+        } catch (ce: CancellationException) {
+          throw ce
+        } catch (_: Throwable) {
+          _uiState.update {
+            it.copy(
+              errorMessage = "Ocurrió un problema al ordenar los versículos para \"${term.displayTerm}\".",
+            )
+          }
         }
       }
   }
@@ -205,61 +272,72 @@ class ConcordanceViewModel(application: Application) : AndroidViewModel(applicat
     autoSelectMatch: Boolean,
   ) {
     val currentIndex = index ?: return
-    val result =
-      withContext(Dispatchers.Default) {
-        val token = ConcordanceTextUtils.extractSingleWordToken(rawQuery)
-        if (token.isEmpty()) {
-          return@withContext QueryFilterResult(
-            terms = currentIndex.terms,
-            selectedTerm = null,
-            verses = emptyList(),
-            highlightTokens = emptyList(),
-            hasNoResults = false,
-          )
-        }
-
-        val terms = ConcordanceIndexBuilder.searchMatchingTerms(currentIndex, token)
-        val targetTerm =
-          if (autoSelectMatch) {
-            terms.firstOrNull { it.normalizedTerm == token } ?: terms.firstOrNull()
-          } else {
-            null
+    try {
+      val result =
+        withContext(Dispatchers.Default) {
+          val token = ConcordanceTextUtils.extractSingleWordToken(rawQuery)
+          if (token.isEmpty()) {
+            return@withContext QueryFilterResult(
+              terms = currentIndex.terms,
+              selectedTerm = null,
+              verses = emptyList(),
+              highlightTokens = emptyList(),
+              hasNoResults = false,
+            )
           }
 
-        if (targetTerm != null) {
-          val sorted =
-            ConcordanceIndexBuilder.filterVersesForExactWord(
-              index = currentIndex,
-              normalizedWord = targetTerm.normalizedTerm,
-            )
-          QueryFilterResult(
-            terms = terms,
-            selectedTerm = targetTerm,
-            verses = sorted,
-            highlightTokens = listOf(targetTerm.normalizedTerm),
-            hasNoResults = sorted.isEmpty(),
-          )
-        } else {
-          QueryFilterResult(
-            terms = terms,
-            selectedTerm = null,
-            verses = emptyList(),
-            highlightTokens = emptyList(),
-            hasNoResults = terms.isEmpty(),
-          )
-        }
-      }
+          val terms = ConcordanceIndexBuilder.searchMatchingTerms(currentIndex, token)
+          val targetTerm =
+            if (autoSelectMatch) {
+              terms.firstOrNull { it.normalizedTerm == token } ?: terms.firstOrNull()
+            } else {
+              null
+            }
 
-    _uiState.update {
-      it.copy(
-        matchingTerms = result.terms,
-        selectedTerm = result.selectedTerm,
-        verses = result.verses,
-        activeHighlightTokens = result.highlightTokens,
-        exactWordHighlight = true,
-        visibleVerseCount = ConcordanceUiState.PAGE_SIZE,
-        hasNoResults = result.hasNoResults,
-      )
+          if (targetTerm != null) {
+            val sorted =
+              ConcordanceIndexBuilder.filterVersesForExactWord(
+                index = currentIndex,
+                normalizedWord = targetTerm.normalizedTerm,
+              )
+            QueryFilterResult(
+              terms = terms,
+              selectedTerm = targetTerm,
+              verses = sorted,
+              highlightTokens = listOf(targetTerm.normalizedTerm),
+              hasNoResults = sorted.isEmpty(),
+            )
+          } else {
+            QueryFilterResult(
+              terms = terms,
+              selectedTerm = null,
+              verses = emptyList(),
+              highlightTokens = emptyList(),
+              hasNoResults = terms.isEmpty(),
+            )
+          }
+        }
+
+      _uiState.update {
+        it.copy(
+          matchingTerms = result.terms,
+          selectedTerm = result.selectedTerm,
+          verses = result.verses,
+          activeHighlightTokens = result.highlightTokens,
+          exactWordHighlight = true,
+          visibleVerseCount = ConcordanceUiState.PAGE_SIZE,
+          hasNoResults = result.hasNoResults,
+          errorMessage = null,
+        )
+      }
+    } catch (ce: CancellationException) {
+      throw ce
+    } catch (_: Throwable) {
+      _uiState.update {
+        it.copy(
+          errorMessage = "Ocurrió un error al filtrar palabras en la Concordancia.",
+        )
+      }
     }
   }
 

@@ -407,7 +407,7 @@ fun CasaDePazApp(
                       onOpenReflexionDelDia = viewModel::openReflexionDelDia,
                       onOpenPlanesLectura = viewModel::openPlanesLectura,
                       onOpenConcordancia = {
-                        concordanceViewModel.buildOrRefreshIndex()
+                        concordanceViewModel.ensureIndexLoaded()
                         viewModel.openConcordancia()
                       },
                       onOpenTriviaCategory = viewModel::openTriviaCategory,
@@ -538,7 +538,7 @@ fun CasaDePazApp(
                   onOpenReflexionDelDia = viewModel::openReflexionDelDia,
                   onOpenPlanesLectura = viewModel::openPlanesLectura,
                   onOpenConcordancia = {
-                    concordanceViewModel.buildOrRefreshIndex()
+                    concordanceViewModel.ensureIndexLoaded()
                     viewModel.openConcordancia()
                   },
                   onOpenTriviaCategory = viewModel::openTriviaCategory,
@@ -611,6 +611,8 @@ fun CasaDePazApp(
       val concordanceState by concordanceViewModel.uiState.collectAsStateWithLifecycle()
       ConcordanceScreen(
         state = concordanceState,
+        onEnsureLoaded = concordanceViewModel::ensureIndexLoaded,
+        onRetryIndex = concordanceViewModel::retryIndex,
         onQueryChange = concordanceViewModel::updateSearchQuery,
         onSubmitSearch = concordanceViewModel::submitSearch,
         onClearSearch = concordanceViewModel::clearSearch,

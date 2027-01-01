@@ -7,8 +7,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -24,7 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -33,10 +31,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.SortByAlpha
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -50,14 +51,13 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -80,10 +80,14 @@ import com.example.bible.ConcordanceVerseEntry
 import com.example.ui.components.InfoBadgePill
 import com.example.ui.components.PageTitleHeader
 
+private const val TERMS_PAGE_SIZE = 40
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ConcordanceScreen(
   state: ConcordanceUiState,
+  onEnsureLoaded: () -> Unit,
+  onRetryIndex: () -> Unit,
   onQueryChange: (String) -> Unit,
   onSubmitSearch: () -> Unit,
   onClearSearch: () -> Unit,
@@ -94,13 +98,8 @@ fun ConcordanceScreen(
   onBack: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  BackHandler {
-    if (state.selectedTerm != null) {
-      onClearSelectedTerm()
-    } else {
-      onBack()
-    }
-  }
+  // Solo interceptar atrás cuando no hay palabra seleccionada (el contenido maneja la palabra seleccionada)
+  BackHandler(enabled = state.selectedTerm == null, onBack = onBack)
 
   Scaffold(
     modifier = modifier.fillMaxSize(),
@@ -140,6 +139,8 @@ fun ConcordanceScreen(
   ) { innerPadding ->
     ConcordanceContent(
       state = state,
+      onEnsureLoaded = onEnsureLoaded,
+      onRetryIndex = onRetryIndex,
       onQueryChange = onQueryChange,
       onSubmitSearch = onSubmitSearch,
       onClearSearch = onClearSearch,
@@ -153,10 +154,11 @@ fun ConcordanceScreen(
   }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ConcordanceContent(
   state: ConcordanceUiState,
+  onEnsureLoaded: () -> Unit,
+  onRetryIndex: () -> Unit,
   onQueryChange: (String) -> Unit,
   onSubmitSearch: () -> Unit,
   onClearSearch: () -> Unit,
@@ -169,20 +171,24 @@ fun ConcordanceContent(
 ) {
   val listState = rememberLazyListState()
   val focusManager = LocalFocusManager.current
-  var showAllTerms by remember(state.searchQuery) { mutableStateOf(false) }
+  var visibleTermsLimit by remember(state.searchQuery) { mutableIntStateOf(TERMS_PAGE_SIZE) }
+
+  LaunchedEffect(Unit) {
+    onEnsureLoaded()
+  }
 
   BackHandler(enabled = state.selectedTerm != null) {
     onClearSelectedTerm()
   }
 
-  // Reiniciar scroll al principio cuando cambie el término seleccionado
-  LaunchedEffect(state.selectedTerm?.normalizedTerm, state.verses.size) {
+  // Reiniciar scroll al principio cuando cambie la palabra seleccionada
+  LaunchedEffect(state.selectedTerm?.normalizedTerm) {
     if (state.selectedTerm != null) {
-      listState.scrollToItem(0)
+      runCatching { listState.scrollToItem(0) }
     }
   }
 
-  // Renderizado progresivo automático al acercarse al final de la lista
+  // Carga progresiva automática al acercarse al final de los versículos visibles
   val shouldLoadMore by
     remember(state.hasMoreVerses, state.visibleVerses.size) {
       derivedStateOf {
@@ -199,13 +205,12 @@ fun ConcordanceContent(
     }
   }
 
-  val displayedTerms =
-    remember(state.matchingTerms, showAllTerms, state.searchQuery) {
-      val maxInitial = if (state.searchQuery.isBlank()) 18 else 24
-      if (showAllTerms || state.matchingTerms.size <= maxInitial) {
+  val visibleTerms =
+    remember(state.matchingTerms, visibleTermsLimit) {
+      if (state.matchingTerms.size <= visibleTermsLimit) {
         state.matchingTerms
       } else {
-        state.matchingTerms.take(maxInitial)
+        state.matchingTerms.take(visibleTermsLimit)
       }
     }
 
@@ -219,7 +224,7 @@ fun ConcordanceContent(
       state = listState,
       modifier = Modifier.widthIn(max = 720.dp).fillMaxSize().testTag("concordancia_list"),
       contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = 14.dp),
-      verticalArrangement = Arrangement.spacedBy(12.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
       if (showHeaderTitle) {
         item(key = "concordance_header", contentType = "header") {
@@ -296,251 +301,228 @@ fun ConcordanceContent(
         )
       }
 
-      if (state.isLoadingIndex) {
-        item(key = "concordance_loading") {
-          Box(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 36.dp),
-            contentAlignment = Alignment.Center,
-          ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-              CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-              Spacer(modifier = Modifier.height(10.dp))
-              Text(
-                text = "Preparando índice de concordancia...",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-            }
-          }
-        }
-      } else {
-        // Lista de palabras coincidentes (visible cuando no hay una palabra seleccionada)
-        if (state.selectedTerm == null && state.matchingTerms.isNotEmpty()) {
-          item(key = "concordance_terms_section", contentType = "terms_section") {
+      when {
+        state.errorMessage != null -> {
+          item(key = "concordance_error_state", contentType = "error_state") {
             Card(
-              modifier = Modifier.fillMaxWidth(),
+              modifier = Modifier.fillMaxWidth().testTag("concordancia_error_state"),
               shape = RoundedCornerShape(18.dp),
               colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
               border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            ) {
+              Column(
+                modifier = Modifier.fillMaxWidth().padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.ErrorOutline,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.primary,
+                  modifier = Modifier.size(34.dp),
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                  text = state.errorMessage,
+                  style = MaterialTheme.typography.titleMedium,
+                  color = MaterialTheme.colorScheme.onSurface,
+                  fontWeight = FontWeight.SemiBold,
+                  textAlign = TextAlign.Center,
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+                Button(
+                  onClick = onRetryIndex,
+                  shape = RoundedCornerShape(14.dp),
+                  colors =
+                    ButtonDefaults.buttonColors(
+                      containerColor = MaterialTheme.colorScheme.primary,
+                      contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ),
+                  modifier =
+                    Modifier.defaultMinSize(minHeight = 48.dp)
+                      .testTag("concordancia_retry_button"),
+                ) {
+                  Icon(
+                    imageVector = Icons.Filled.Refresh,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                  )
+                  Spacer(modifier = Modifier.width(8.dp))
+                  Text(
+                    text = "Reintentar",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                  )
+                }
+              }
+            }
+          }
+        }
+
+        state.isLoadingIndex -> {
+          item(key = "concordance_loading", contentType = "loading") {
+            Card(
+              modifier = Modifier.fillMaxWidth().testTag("concordancia_loading_state"),
+              shape = RoundedCornerShape(18.dp),
+              colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            ) {
+              Column(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp, horizontal = 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+              ) {
+                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                  text = "Preparando índice de Concordancia...",
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  textAlign = TextAlign.Center,
+                )
+              }
+            }
+          }
+        }
+
+        state.hasNoResults -> {
+          item(key = "concordance_no_results", contentType = "empty_state") {
+            Card(
+              modifier = Modifier.fillMaxWidth().testTag("concordancia_empty_state"),
+              shape = RoundedCornerShape(18.dp),
+              colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            ) {
+              Column(
+                modifier = Modifier.fillMaxWidth().padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.SearchOff,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.primary,
+                  modifier = Modifier.size(34.dp),
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                  text = "No se encontraron resultados para \"${state.searchQuery.trim()}\"",
+                  style = MaterialTheme.typography.titleMedium,
+                  color = MaterialTheme.colorScheme.onSurface,
+                  fontWeight = FontWeight.SemiBold,
+                  textAlign = TextAlign.Center,
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                  text =
+                    "Intenta con otra palabra bíblica (por ejemplo: amor, fe, paz, gracia o esperanza).",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  textAlign = TextAlign.Center,
+                )
+              }
+            }
+          }
+        }
+
+        state.selectedTerm == null -> {
+          item(key = "concordance_terms_header", contentType = "terms_header") {
+            Text(
+              text =
+                if (state.searchQuery.isBlank()) {
+                  "Palabras del índice bíblico (${state.matchingTerms.size})"
+                } else {
+                  "Palabras coincidentes (${state.matchingTerms.size})"
+                },
+              style = MaterialTheme.typography.labelLarge,
+              color = MaterialTheme.colorScheme.primary,
+              fontWeight = FontWeight.Bold,
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+            )
+          }
+
+          itemsIndexed(
+            items = visibleTerms,
+            key = { index, term -> "term_${term.normalizedTerm}_$index" },
+            contentType = { _, _ -> "concordance_term_row" },
+          ) { _, term ->
+            ConcordanceTermRow(
+              term = term,
+              onClick = {
+                focusManager.clearFocus()
+                onSelectTerm(term)
+              },
+            )
+          }
+
+          if (state.matchingTerms.size > visibleTerms.size) {
+            item(key = "concordance_terms_load_more", contentType = "load_more_terms") {
+              val remainingTerms = state.matchingTerms.size - visibleTerms.size
+              OutlinedButton(
+                onClick = { visibleTermsLimit += TERMS_PAGE_SIZE },
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
+              ) {
+                Text(
+                  text = "Mostrar más palabras ($remainingTerms restantes)",
+                  style = MaterialTheme.typography.labelLarge,
+                  color = MaterialTheme.colorScheme.primary,
+                  fontWeight = FontWeight.SemiBold,
+                )
+              }
+            }
+          }
+        }
+
+        else -> {
+          val selectedTerm = state.selectedTerm
+          item(key = "concordance_results_header", contentType = "results_header") {
+            Card(
+              modifier = Modifier.fillMaxWidth().testTag("concordancia_selected_header"),
+              shape = RoundedCornerShape(16.dp),
+              colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
               elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
             ) {
-              Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
-                Row(
-                  modifier = Modifier.fillMaxWidth(),
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
+              Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+              ) {
+                Column(modifier = Modifier.weight(1f)) {
                   Text(
-                    text =
-                      if (state.searchQuery.isBlank()) {
-                        "Palabras del índice bíblico (${state.matchingTerms.size})"
-                      } else {
-                        "Palabras coincidentes (${state.matchingTerms.size})"
-                      },
-                    style = MaterialTheme.typography.labelLarge,
+                    text = selectedTerm.displayTerm,
+                    style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Bold,
                   )
-                  if (state.matchingTerms.size > displayedTerms.size || showAllTerms) {
-                    TextButton(
-                      onClick = { showAllTerms = !showAllTerms },
-                      modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                    ) {
-                      Text(
-                        text = if (showAllTerms) "Ver menos" else "Ver todas",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.SemiBold,
-                      )
-                    }
-                  }
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                FlowRow(
-                  modifier = Modifier.fillMaxWidth(),
-                  horizontalArrangement = Arrangement.spacedBy(8.dp),
-                  verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                  displayedTerms.forEach { term ->
-                    ConcordanceTermChip(
-                      term = term,
-                      selected = false,
-                      onClick = {
-                        focusManager.clearFocus()
-                        onSelectTerm(term)
-                      },
-                    )
-                  }
-                }
-              }
-            }
-          }
-        }
-
-        // Resultados alfabéticos o estados vacío / guía
-        when {
-          state.hasNoResults -> {
-            item(key = "concordance_no_results", contentType = "empty_state") {
-              Card(
-                modifier = Modifier.fillMaxWidth().testTag("concordancia_empty_state"),
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-              ) {
-                Column(
-                  modifier = Modifier.fillMaxWidth().padding(24.dp),
-                  horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                  Icon(
-                    imageVector = Icons.Filled.SearchOff,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(34.dp),
-                  )
-                  Spacer(modifier = Modifier.height(10.dp))
-                  Text(
-                    text = "No se encontraron resultados para \"${state.searchQuery.trim()}\"",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.SemiBold,
-                    textAlign = TextAlign.Center,
-                  )
-                  Spacer(modifier = Modifier.height(6.dp))
+                  Spacer(modifier = Modifier.height(2.dp))
                   Text(
                     text =
-                      "Intenta con otra palabra bíblica (por ejemplo: amor, fe, paz, gracia o esperanza).",
+                      "${state.verses.size} versículo${if (state.verses.size == 1) "" else "s"} · Orden alfabético",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
+                    fontWeight = FontWeight.Medium,
                   )
                 }
-              }
-            }
-          }
-
-          state.selectedTerm == null -> {
-            item(key = "concordance_prompt", contentType = "prompt") {
-              Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-              ) {
-                Row(
-                  modifier = Modifier.fillMaxWidth().padding(16.dp),
-                  verticalAlignment = Alignment.CenterVertically,
-                ) {
-                  Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier.size(42.dp),
-                  ) {
-                    Box(contentAlignment = Alignment.Center) {
-                      Icon(
-                        imageVector = Icons.Filled.MenuBook,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(22.dp),
-                      )
-                    }
-                  }
-                  Spacer(modifier = Modifier.width(12.dp))
-                  Text(
-                    text =
-                      "Selecciona una palabra de la lista para ver sus versículos en orden alfabético.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
-                  )
-                }
-              }
-            }
-          }
-
-          else -> {
-            item(key = "concordance_results_header", contentType = "results_header") {
-              Card(
-                modifier = Modifier.fillMaxWidth().testTag("concordancia_selected_header"),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
-                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-              ) {
-                Row(
-                  modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                  Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                      text = state.selectedTerm.displayTerm,
-                      style = MaterialTheme.typography.titleMedium,
-                      color = MaterialTheme.colorScheme.primary,
-                      fontWeight = FontWeight.Bold,
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                      text =
-                        "${state.verses.size} versículo${if (state.verses.size == 1) "" else "s"} · Orden alfabético",
-                      style = MaterialTheme.typography.bodySmall,
-                      color = MaterialTheme.colorScheme.onSurfaceVariant,
-                      fontWeight = FontWeight.Medium,
-                    )
-                  }
-                  Spacer(modifier = Modifier.width(10.dp))
-                  OutlinedButton(
-                    onClick = onClearSelectedTerm,
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                    modifier =
-                      Modifier.defaultMinSize(minHeight = 48.dp)
-                        .testTag("concordancia_change_word_button"),
-                  ) {
-                    Icon(
-                      imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                      contentDescription = null,
-                      tint = MaterialTheme.colorScheme.primary,
-                      modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                      text = "Cambiar palabra",
-                      style = MaterialTheme.typography.labelMedium,
-                      color = MaterialTheme.colorScheme.primary,
-                      fontWeight = FontWeight.SemiBold,
-                    )
-                  }
-                }
-              }
-            }
-
-            items(
-              items = state.visibleVerses,
-              key = { "${it.bookId}_${it.chapter}_${it.verse}" },
-              contentType = { "concordance_verse_card" },
-            ) { entry ->
-              ConcordanceVerseResultCard(
-                entry = entry,
-                highlightTokens = state.activeHighlightTokens,
-                exactWordOnly = state.exactWordHighlight,
-                onClick = { onOpenVerseInBible(entry.bookId, entry.chapter, entry.verse) },
-              )
-            }
-
-            if (state.hasMoreVerses) {
-              item(key = "concordance_load_more", contentType = "load_more") {
+                Spacer(modifier = Modifier.width(10.dp))
                 OutlinedButton(
-                  onClick = onLoadMoreVerses,
-                  shape = RoundedCornerShape(14.dp),
+                  onClick = onClearSelectedTerm,
+                  shape = RoundedCornerShape(12.dp),
                   border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
-                  modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
+                  contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                  modifier =
+                    Modifier.defaultMinSize(minHeight = 48.dp)
+                      .testTag("concordancia_change_word_button"),
                 ) {
+                  Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp),
+                  )
+                  Spacer(modifier = Modifier.width(6.dp))
                   Text(
-                    text = "Mostrar más (${state.remainingVersesCount} restantes)",
-                    style = MaterialTheme.typography.labelLarge,
+                    text = "Cambiar palabra",
+                    style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.SemiBold,
                   )
@@ -548,69 +530,96 @@ fun ConcordanceContent(
               }
             }
           }
-        }
 
-        item(key = "concordance_bottom_spacer") {
-          Spacer(modifier = Modifier.height(16.dp))
+          itemsIndexed(
+            items = state.visibleVerses,
+            key = { index, item -> "${item.bookId}_${item.chapter}_${item.verse}_$index" },
+            contentType = { _, _ -> "concordance_verse_card" },
+          ) { _, entry ->
+            ConcordanceVerseResultCard(
+              entry = entry,
+              highlightTokens = state.activeHighlightTokens,
+              exactWordOnly = state.exactWordHighlight,
+              onClick = { onOpenVerseInBible(entry.bookId, entry.chapter, entry.verse) },
+            )
+          }
+
+          if (state.hasMoreVerses) {
+            item(key = "concordance_load_more", contentType = "load_more") {
+              OutlinedButton(
+                onClick = onLoadMoreVerses,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
+              ) {
+                Text(
+                  text = "Mostrar más (${state.remainingVersesCount} restantes)",
+                  style = MaterialTheme.typography.labelLarge,
+                  color = MaterialTheme.colorScheme.primary,
+                  fontWeight = FontWeight.SemiBold,
+                )
+              }
+            }
+          }
         }
+      }
+
+      item(key = "concordance_bottom_spacer") {
+        Spacer(modifier = Modifier.height(16.dp))
       }
     }
   }
 }
 
 @Composable
-private fun ConcordanceTermChip(
+private fun ConcordanceTermRow(
   term: ConcordanceTermItem,
-  selected: Boolean,
   onClick: () -> Unit,
 ) {
-  val containerColor =
-    if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface
-  val contentColor =
-    if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-  val borderColor =
-    if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
-  val countBgColor =
-    if (selected) {
-      MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.2f)
-    } else {
-      MaterialTheme.colorScheme.primaryContainer
-    }
-  val countTextColor =
-    if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary
-
-  Surface(
+  Card(
     onClick = onClick,
     modifier =
-      Modifier.defaultMinSize(minHeight = 48.dp)
+      Modifier.fillMaxWidth()
+        .defaultMinSize(minHeight = 52.dp)
         .testTag("concordancia_term_${term.normalizedTerm}"),
-    shape = RoundedCornerShape(14.dp),
-    color = containerColor,
-    contentColor = contentColor,
-    border = BorderStroke(1.dp, borderColor),
+    shape = RoundedCornerShape(16.dp),
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
   ) {
     Row(
-      modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      horizontalArrangement = Arrangement.SpaceBetween,
     ) {
       Text(
         text = term.displayTerm,
-        style = MaterialTheme.typography.bodyMedium,
-        fontWeight = if (selected || term.isCombination) FontWeight.Bold else FontWeight.Medium,
+        style = MaterialTheme.typography.bodyLarge,
+        color = MaterialTheme.colorScheme.onSurface,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.weight(1f),
       )
+      Spacer(modifier = Modifier.width(10.dp))
       Surface(
         shape = RoundedCornerShape(50),
-        color = countBgColor,
+        color = MaterialTheme.colorScheme.primaryContainer,
       ) {
         Text(
-          text = "${term.count}",
+          text =
+            "${term.count} ${if (term.count == 1) "aparición" else "apariciones"}",
           style = MaterialTheme.typography.labelSmall,
-          color = countTextColor,
+          color = MaterialTheme.colorScheme.primary,
           fontWeight = FontWeight.Bold,
-          modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+          modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
         )
       }
+      Spacer(modifier = Modifier.width(8.dp))
+      Icon(
+        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+        contentDescription = "Ver versículos",
+        tint = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.size(16.dp),
+      )
     }
   }
 }
@@ -678,28 +687,31 @@ private fun buildHighlightedVerseText(
   tokens: List<String>,
   exactWordOnly: Boolean,
   highlightColor: Color,
-): AnnotatedString {
-  val ranges =
-    ConcordanceTextUtils.findHighlightRanges(
-      originalText = verseText,
-      queryTokens = tokens,
-      exactWordOnly = exactWordOnly,
-    )
-  if (ranges.isEmpty()) return AnnotatedString(verseText)
+): AnnotatedString =
+  runCatching {
+    val ranges =
+      ConcordanceTextUtils.findHighlightRanges(
+        originalText = verseText,
+        queryTokens = tokens,
+        exactWordOnly = exactWordOnly,
+      )
+    if (ranges.isEmpty()) return@runCatching AnnotatedString(verseText)
 
-  return buildAnnotatedString {
-    var cursor = 0
-    ranges.forEach { range ->
-      if (range.first > cursor) {
-        append(verseText.substring(cursor, range.first))
+    buildAnnotatedString {
+      var cursor = 0
+      ranges.forEach { range ->
+        if (range.first in cursor..verseText.length && range.last < verseText.length) {
+          if (range.first > cursor) {
+            append(verseText.substring(cursor, range.first))
+          }
+          pushStyle(SpanStyle(color = highlightColor, fontWeight = FontWeight.Bold))
+          append(verseText.substring(range.first, range.last + 1))
+          pop()
+          cursor = range.last + 1
+        }
       }
-      pushStyle(SpanStyle(color = highlightColor, fontWeight = FontWeight.Bold))
-      append(verseText.substring(range.first, range.last + 1))
-      pop()
-      cursor = range.last + 1
+      if (cursor < verseText.length) {
+        append(verseText.substring(cursor))
+      }
     }
-    if (cursor < verseText.length) {
-      append(verseText.substring(cursor))
-    }
-  }
-}
+  }.getOrElse { AnnotatedString(verseText) }

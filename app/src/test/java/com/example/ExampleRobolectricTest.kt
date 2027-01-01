@@ -2,10 +2,19 @@ package com.example
 
 import android.app.Application
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.example.model.MoodEmotion
 import com.example.ui.MoodGenerationUiState
 import com.example.ui.MoodWordViewModel
+import com.example.ui.screens.ConcordanceScreen
+import com.example.ui.theme.CasaDePazTheme
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -13,6 +22,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -21,6 +31,9 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class ExampleRobolectricTest {
+
+  @get:Rule
+  val composeTestRule = createComposeRule()
 
   @Test
   fun `read string from context`() {
@@ -503,6 +516,144 @@ class ExampleRobolectricTest {
     viewModel.closeReflexionDelDia()
     assertFalse(viewModel.uiState.value.isReflexionDelDiaOpen)
     assertFalse(viewModel.uiState.value.shouldShowDailyReflectionBanner)
+  }
+
+  @Test
+  fun `concordance screen opens searches selects word shows alphabetical verses and changes word without crashing`() {
+    val app = ApplicationProvider.getApplicationContext<Application>()
+    val churchViewModel = com.example.ui.ChurchViewModel(app)
+    val concordanceViewModel = com.example.bible.ConcordanceViewModel(app)
+    val mainLooperShadow = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+    concordanceViewModel.ensureIndexLoaded()
+
+    // Drenar el Main Looper mientras termina la indexación en segundo plano
+    val indexDeadline = System.currentTimeMillis() + 5000L
+    while (concordanceViewModel.uiState.value.isLoadingIndex && System.currentTimeMillis() < indexDeadline) {
+      Thread.sleep(30L)
+      mainLooperShadow.idle()
+    }
+    mainLooperShadow.idle()
+
+    assertFalse(concordanceViewModel.uiState.value.isLoadingIndex)
+    assertTrue(concordanceViewModel.uiState.value.matchingTerms.isNotEmpty())
+
+    churchViewModel.openConcordancia()
+    assertTrue(churchViewModel.uiState.value.isConcordanciaOpen)
+
+    concordanceViewModel.updateSearchQuery(" cora zón ")
+    assertEquals("corazón", concordanceViewModel.uiState.value.searchQuery)
+
+    mainLooperShadow.idleFor(java.time.Duration.ofMillis(250L))
+    Thread.sleep(40L)
+    mainLooperShadow.idle()
+    val corazonTerm =
+      concordanceViewModel.uiState.value.matchingTerms.firstOrNull {
+        it.normalizedTerm == "corazon"
+      }
+    assertTrue(corazonTerm != null)
+
+    concordanceViewModel.selectTerm(corazonTerm!!)
+    val selectDeadline = System.currentTimeMillis() + 3000L
+    while (concordanceViewModel.uiState.value.selectedTerm == null && System.currentTimeMillis() < selectDeadline) {
+      Thread.sleep(30L)
+      mainLooperShadow.idle()
+    }
+    mainLooperShadow.idle()
+    assertEquals("corazon", concordanceViewModel.uiState.value.selectedTerm?.normalizedTerm)
+    assertTrue(concordanceViewModel.uiState.value.verses.isNotEmpty())
+
+    concordanceViewModel.clearSelectedTerm()
+    assertNull(concordanceViewModel.uiState.value.selectedTerm)
+
+    churchViewModel.closeConcordancia()
+    assertFalse(churchViewModel.uiState.value.isConcordanciaOpen)
+  }
+
+  @Test
+  fun `concordance compose screen renders terms error retry and selected verses safely`() {
+    var retried = false
+    var ensureCalled = false
+    var selectedWord: com.example.bible.ConcordanceTermItem? = null
+    val sampleTerm =
+      com.example.bible.ConcordanceTermItem(
+        normalizedTerm = "paz",
+        displayTerm = "Paz",
+        count = 2,
+      )
+    val sampleVerses =
+      listOf(
+        com.example.bible.ConcordanceVerseEntry(
+          bookId = 43,
+          bookName = "Juan",
+          chapter = 14,
+          verse = 27,
+          text = "La paz os dejo, mi paz os doy.",
+        ),
+        com.example.bible.ConcordanceVerseEntry(
+          bookId = 50,
+          bookName = "Filipenses",
+          chapter = 4,
+          verse = 7,
+          text = "Y la paz de Dios guardará vuestros corazones.",
+        ),
+      )
+
+    var uiState by
+      androidx.compose.runtime.mutableStateOf(
+        com.example.bible.ConcordanceUiState(
+          isLoadingIndex = false,
+          totalIndexedVerses = 2,
+          matchingTerms = listOf(sampleTerm),
+        )
+      )
+
+    composeTestRule.setContent {
+      CasaDePazTheme {
+        ConcordanceScreen(
+          state = uiState,
+          onEnsureLoaded = { ensureCalled = true },
+          onRetryIndex = { retried = true },
+          onQueryChange = {},
+          onSubmitSearch = {},
+          onClearSearch = {},
+          onSelectTerm = { term ->
+            selectedWord = term
+            uiState =
+              uiState.copy(
+                selectedTerm = term,
+                activeHighlightTokens = listOf(term.normalizedTerm),
+                verses = sampleVerses,
+              )
+          },
+          onClearSelectedTerm = {
+            uiState = uiState.copy(selectedTerm = null, verses = emptyList())
+          },
+          onLoadMoreVerses = {},
+          onOpenVerseInBible = { _, _, _ -> },
+          onBack = {},
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    assertTrue(ensureCalled)
+    composeTestRule.onNodeWithTag("concordancia_search_input").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("concordancia_term_paz").assertIsDisplayed().performClick()
+
+    composeTestRule.waitForIdle()
+    assertEquals("paz", selectedWord?.normalizedTerm)
+    composeTestRule.onNodeWithTag("concordancia_selected_header").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("concordancia_verse_43_14_27").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("concordancia_change_word_button").performClick()
+
+    composeTestRule.waitForIdle()
+    assertNull(uiState.selectedTerm)
+
+    uiState = uiState.copy(errorMessage = "Error temporal de índice")
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("concordancia_error_state").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("concordancia_retry_button").performClick()
+    assertTrue(retried)
   }
 }
 

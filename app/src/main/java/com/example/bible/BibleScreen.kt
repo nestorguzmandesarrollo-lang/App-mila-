@@ -136,7 +136,7 @@ fun BibliaScreen(
         onSelectConcordance = { selected ->
           isConcordanceTab = selected
           if (selected) {
-            concordanceViewModel.buildOrRefreshIndex()
+            concordanceViewModel.ensureIndexLoaded()
           }
         },
       )
@@ -146,6 +146,8 @@ fun BibliaScreen(
       if (isConcordanceTab) {
         ConcordanceContent(
           state = concordanceState,
+          onEnsureLoaded = concordanceViewModel::ensureIndexLoaded,
+          onRetryIndex = concordanceViewModel::retryIndex,
           onQueryChange = concordanceViewModel::updateSearchQuery,
           onSubmitSearch = concordanceViewModel::submitSearch,
           onClearSearch = concordanceViewModel::clearSearch,

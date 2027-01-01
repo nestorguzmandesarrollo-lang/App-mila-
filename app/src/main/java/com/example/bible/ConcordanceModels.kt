@@ -32,123 +32,199 @@ data class ConcordanceIndex(
 
 object ConcordanceTextUtils {
   private val WORD_REGEX = Regex("\\p{L}{2,}")
-  private val COMBINING_MARK_REGEX = Regex("\\p{InCombiningDiacriticalMarks}+")
+  private val NON_LETTER_DIGIT_REGEX = Regex("[^\\p{L}\\p{N}]")
+  private val WHITESPACE_REGEX = Regex("\\s+")
   private val LEADING_IGNORED_CHARS: Set<Char> =
     setOf('¿', '¡', '"', '\'', '«', '»', '“', '”', '‘', '’', '(', '[', '—', '-', '…', '.', ',', ';', ':')
 
-  fun createSpanishBaseCollator(): Collator =
-    Collator.getInstance(Locale.forLanguageTag("es")).apply {
-      strength = Collator.PRIMARY
-      decomposition = Collator.CANONICAL_DECOMPOSITION
+  fun createSpanishBaseCollator(): Collator {
+    val collator =
+      runCatching { Collator.getInstance(Locale.forLanguageTag("es")) }
+        .getOrElse { Collator.getInstance(Locale("es", "ES")) }
+    runCatching {
+      collator.strength = Collator.PRIMARY
+      collator.decomposition = Collator.CANONICAL_DECOMPOSITION
     }
+    return collator
+  }
 
-  fun createSpanishTertiaryCollator(): Collator =
-    Collator.getInstance(Locale.forLanguageTag("es")).apply {
-      strength = Collator.TERTIARY
-      decomposition = Collator.CANONICAL_DECOMPOSITION
+  fun createSpanishTertiaryCollator(): Collator {
+    val collator =
+      runCatching { Collator.getInstance(Locale.forLanguageTag("es")) }
+        .getOrElse { Collator.getInstance(Locale("es", "ES")) }
+    runCatching {
+      collator.strength = Collator.TERTIARY
+      collator.decomposition = Collator.CANONICAL_DECOMPOSITION
     }
+    return collator
+  }
+
+  fun safeNormalize(rawInput: String?): String {
+    val text = rawInput?.trim().orEmpty()
+    if (text.isEmpty()) return ""
+    return runCatching { BibleSearchNormalizer.normalize(text) }
+      .getOrElse { text.lowercase(Locale.ROOT) }
+  }
 
   /**
    * Prepara el texto del versículo para ordenamiento alfabético ignorando
    * signos de apertura (¿, ¡), comillas y espacios iniciales.
    */
-  fun sortableVerseKey(rawText: String): String =
-    rawText
+  fun sortableVerseKey(rawText: String?): String {
+    val safeText = rawText?.trim().orEmpty()
+    if (safeText.isEmpty()) return ""
+    return safeText
       .trimStart { ch -> ch.isWhitespace() || ch in LEADING_IGNORED_CHARS }
       .trim()
+  }
 
   fun sortVersesAlphabetically(verses: List<ConcordanceVerseEntry>): List<ConcordanceVerseEntry> {
     if (verses.size <= 1) return verses
-    val primaryCollator = createSpanishBaseCollator()
-    val tertiaryCollator = createSpanishTertiaryCollator()
-    return verses.sortedWith { a, b ->
-      val keyA = sortableVerseKey(a.text)
-      val keyB = sortableVerseKey(b.text)
-      val primary = primaryCollator.compare(keyA, keyB)
-      if (primary != 0) return@sortedWith primary
-      val tertiary = tertiaryCollator.compare(keyA, keyB)
-      if (tertiary != 0) return@sortedWith tertiary
-      compareValuesBy(a, b, { it.bookId }, { it.chapter }, { it.verse })
+    val validVerses = verses.filter { it.text.isNotBlank() && it.bookName.isNotBlank() }
+    if (validVerses.size <= 1) return validVerses
+    return runCatching {
+      val primaryCollator = createSpanishBaseCollator()
+      val tertiaryCollator = createSpanishTertiaryCollator()
+      validVerses.sortedWith { a, b ->
+        val keyA = sortableVerseKey(a.text)
+        val keyB = sortableVerseKey(b.text)
+        val primary = primaryCollator.compare(keyA, keyB)
+        if (primary != 0) return@sortedWith primary
+        val tertiary = tertiaryCollator.compare(keyA, keyB)
+        if (tertiary != 0) return@sortedWith tertiary
+        compareValuesBy(a, b, { it.bookId }, { it.chapter }, { it.verse })
+      }
+    }.getOrElse {
+      validVerses.sortedBy { safeNormalize(sortableVerseKey(it.text)) }
     }
   }
 
-  fun tokenizeNormalizedWords(rawInput: String): List<String> {
-    if (rawInput.isBlank()) return emptyList()
+  fun tokenizeNormalizedWords(rawInput: String?): List<String> {
+    val safeText = rawInput?.trim().orEmpty()
+    if (safeText.isEmpty()) return emptyList()
     return WORD_REGEX
-      .findAll(rawInput)
-      .map { match -> BibleSearchNormalizer.normalize(match.value) }
+      .findAll(safeText)
+      .map { match -> safeNormalize(match.value) }
       .filter { it.length >= 2 }
       .toList()
   }
 
-  fun extractSingleWordToken(rawQuery: String): String {
-    val withoutSpaces = rawQuery.replace(Regex("\\s+"), "")
+  fun extractSingleWordToken(rawQuery: String?): String {
+    val withoutSpaces = rawQuery?.replace(WHITESPACE_REGEX, "").orEmpty()
     if (withoutSpaces.isBlank()) return ""
-    return BibleSearchNormalizer.normalize(withoutSpaces)
-      .replace(Regex("[^\\p{L}\\p{N}]"), "")
+    return safeNormalize(withoutSpaces)
+      .replace(NON_LETTER_DIGIT_REGEX, "")
   }
 
   /**
-   * Encuentra los rangos exactos en [originalText] correspondientes a [queryTokens],
-   * ignorando mayúsculas, minúsculas y tildes/diacríticos en español.
+   * Encuentra los rangos exactos en [originalText] correspondientes a [queryTokens]
+   * usando escaneo directo de límites de palabra (sin Regex lookbehind) y preservando tildes.
    */
   fun findHighlightRanges(
-    originalText: String,
+    originalText: String?,
     queryTokens: List<String>,
     exactWordOnly: Boolean = true,
   ): List<IntRange> {
+    val safeText = originalText ?: return emptyList()
+    if (safeText.isBlank()) return emptyList()
+
     val cleanTokens =
       queryTokens
         .map { extractSingleWordToken(it) }
         .filter { it.length >= 2 }
         .distinct()
-    if (originalText.isBlank() || cleanTokens.isEmpty()) return emptyList()
+    if (cleanTokens.isEmpty()) return emptyList()
 
-    val normBuilder = StringBuilder(originalText.length)
-    val normToOriginalIndex = ArrayList<Int>(originalText.length)
+    return runCatching {
+      val normBuilder = StringBuilder(safeText.length)
+      val normToOriginalIndex = ArrayList<Int>(safeText.length)
 
-    for (origIdx in originalText.indices) {
-      val decomposed = Normalizer.normalize(originalText[origIdx].toString(), Normalizer.Form.NFD)
-      for (ch in decomposed) {
-        if (Character.getType(ch) == Character.NON_SPACING_MARK.toInt()) continue
-        normBuilder.append(ch.lowercaseChar())
-        normToOriginalIndex.add(origIdx)
-      }
-    }
-
-    val normalizedText = normBuilder.toString()
-    if (normalizedText.isEmpty()) return emptyList()
-
-    val rawRanges = mutableListOf<IntRange>()
-    for (token in cleanTokens) {
-      val pattern =
-        if (exactWordOnly) {
-          Regex("(?<![\\p{L}\\p{N}])${Regex.escape(token)}(?![\\p{L}\\p{N}])")
-        } else {
-          Regex("(?<![\\p{L}\\p{N}])${Regex.escape(token)}[\\p{L}]*")
+      for (origIdx in safeText.indices) {
+        val decomposed = Normalizer.normalize(safeText[origIdx].toString(), Normalizer.Form.NFD)
+        for (ch in decomposed) {
+          if (Character.getType(ch) == Character.NON_SPACING_MARK.toInt()) continue
+          normBuilder.append(ch.lowercaseChar())
+          normToOriginalIndex.add(origIdx)
         }
-      pattern.findAll(normalizedText).forEach { match ->
-        val startOrig = normToOriginalIndex.getOrNull(match.range.first) ?: return@forEach
-        val endOrig = normToOriginalIndex.getOrNull(match.range.last) ?: return@forEach
-        rawRanges.add(startOrig..endOrig)
       }
-    }
 
-    if (rawRanges.isEmpty()) return emptyList()
-    val sorted = rawRanges.sortedBy { it.first }
-    val merged = ArrayList<IntRange>(sorted.size)
-    var current = sorted.first()
-    for (i in 1 until sorted.size) {
-      val next = sorted[i]
-      if (next.first <= current.last + 1) {
-        current = current.first..maxOf(current.last, next.last)
-      } else {
-        merged.add(current)
-        current = next
+      val normalizedText = normBuilder.toString()
+      if (normalizedText.isEmpty()) return@runCatching emptyList()
+
+      val rawRanges = mutableListOf<IntRange>()
+      for (token in cleanTokens) {
+        var searchStart = 0
+        while (searchStart <= normalizedText.length - token.length) {
+          val foundIdx = normalizedText.indexOf(token, startIndex = searchStart)
+          if (foundIdx < 0) break
+
+          val leftOk = foundIdx == 0 || !normalizedText[foundIdx - 1].isLetterOrDigit()
+          val endExclusive = foundIdx + token.length
+          val rightOk =
+            if (exactWordOnly) {
+              endExclusive == normalizedText.length || !normalizedText[endExclusive].isLetterOrDigit()
+            } else {
+              true
+            }
+
+          if (leftOk && rightOk) {
+            var actualEndInclusive = endExclusive - 1
+            if (!exactWordOnly) {
+              var extend = endExclusive
+              while (extend < normalizedText.length && normalizedText[extend].isLetter()) {
+                actualEndInclusive = extend
+                extend++
+              }
+            }
+            val startOrig = normToOriginalIndex.getOrNull(foundIdx)
+            val endOrig = normToOriginalIndex.getOrNull(actualEndInclusive)
+            if (startOrig != null && endOrig != null && startOrig <= endOrig) {
+              rawRanges.add(startOrig..endOrig)
+            }
+          }
+          searchStart = foundIdx + 1
+        }
       }
-    }
-    merged.add(current)
-    return merged
+
+      if (rawRanges.isEmpty()) return@runCatching emptyList()
+      val sorted = rawRanges.sortedBy { it.first }
+      val merged = ArrayList<IntRange>(sorted.size)
+      var current = sorted.first()
+      for (i in 1 until sorted.size) {
+        val next = sorted[i]
+        if (next.first <= current.last + 1) {
+          current = current.first..maxOf(current.last, next.last)
+        } else {
+          merged.add(current)
+          current = next
+        }
+      }
+      merged.add(current)
+      merged
+    }.getOrDefault(emptyList())
+  }
+}
+
+object ConcordanceIndexCache {
+  @Volatile
+  private var cachedKey: Int = -1
+
+  @Volatile
+  private var cachedIndex: ConcordanceIndex? = null
+
+  fun getIfMatches(cachedChapterCount: Int): ConcordanceIndex? {
+    val current = cachedIndex
+    return if (current != null && cachedKey == cachedChapterCount) current else null
+  }
+
+  fun put(cachedChapterCount: Int, index: ConcordanceIndex) {
+    cachedKey = cachedChapterCount
+    cachedIndex = index
+  }
+
+  fun clear() {
+    cachedKey = -1
+    cachedIndex = null
   }
 }
 
@@ -180,65 +256,58 @@ object ConcordanceIndexBuilder {
   ): List<ConcordanceVerseEntry> {
     val merged = LinkedHashMap<Triple<Int, Int, Int>, ConcordanceVerseEntry>()
 
+    fun addValidatedVerse(
+      bookId: Int,
+      bookName: String?,
+      chapter: Int,
+      verseNumber: Int,
+      rawText: String?,
+    ) {
+      val book = BibleCatalog.bookByIdOrNull(bookId) ?: return
+      if (chapter !in 1..book.chapters || verseNumber < 1) return
+      val cleanText = rawText?.trim().orEmpty()
+      if (cleanText.isEmpty() || BibleRepository.isCopyrightOrProtestText(cleanText)) return
+      val safeBookName = bookName?.takeIf { it.isNotBlank() } ?: book.name
+      merged.putIfAbsent(
+        Triple(bookId, chapter, verseNumber),
+        ConcordanceVerseEntry(bookId, safeBookName, chapter, verseNumber, cleanText),
+      )
+    }
+
     // 1. Capítulos descargados en caché local por el usuario (prioridad si existen)
     cachedChapters.forEach { (key, verses) ->
       val (bookId, chapter) = key
-      val book = BibleCatalog.bookByIdOrNull(bookId) ?: return@forEach
-      if (chapter !in 1..book.chapters) return@forEach
       verses.forEach { verse ->
-        if (verse.number >= 1 && verse.text.isNotBlank() && !BibleRepository.isCopyrightOrProtestText(verse.text)) {
-          merged.putIfAbsent(
-            Triple(bookId, chapter, verse.number),
-            ConcordanceVerseEntry(bookId, book.name, chapter, verse.number, verse.text.trim()),
-          )
-        }
+        addValidatedVerse(bookId, null, chapter, verse.number, verse.text)
       }
     }
 
     // 2. Capítulos base RVR integrados en la app
     BibleOfflineSeed.chaptersFor(BibleTranslation.RVR).forEach { (key, verses) ->
       val (bookId, chapter) = key
-      val book = BibleCatalog.bookByIdOrNull(bookId) ?: return@forEach
-      if (chapter !in 1..book.chapters) return@forEach
       verses.forEach { verse ->
-        merged.putIfAbsent(
-          Triple(bookId, chapter, verse.number),
-          ConcordanceVerseEntry(bookId, book.name, chapter, verse.number, verse.text.trim()),
-        )
+        addValidatedVerse(bookId, null, chapter, verse.number, verse.text)
       }
     }
 
     // 3. Corpus bíblico completo de concordancia (Antiguo y Nuevo Testamento)
     ConcordanceVerseCorpus.verses.forEach { entry ->
-      if (BibleCatalog.isCanonicalChapter(entry.bookId, entry.chapter)) {
-        merged.putIfAbsent(Triple(entry.bookId, entry.chapter, entry.verse), entry)
-      }
+      addValidatedVerse(entry.bookId, entry.bookName, entry.chapter, entry.verse, entry.text)
     }
 
     // 4. Versículos semilla de búsqueda y reflexiones del día
     BibleOfflineSeed.extraSearchVerses.forEach { match ->
-      if (BibleCatalog.isCanonicalChapter(match.bookId, match.chapter)) {
-        merged.putIfAbsent(
-          Triple(match.bookId, match.chapter, match.verse),
-          ConcordanceVerseEntry(match.bookId, match.bookName, match.chapter, match.verse, match.text.trim()),
-        )
-      }
+      addValidatedVerse(match.bookId, match.bookName, match.chapter, match.verse, match.text)
     }
 
     DailyReflectionCatalog.reflections.forEach { reflection ->
-      if (reflection.verseNumber >= 1 && BibleCatalog.isCanonicalChapter(reflection.bookId, reflection.chapter)) {
-        val book = BibleCatalog.bookById(reflection.bookId)
-        merged.putIfAbsent(
-          Triple(reflection.bookId, reflection.chapter, reflection.verseNumber),
-          ConcordanceVerseEntry(
-            bookId = book.id,
-            bookName = book.name,
-            chapter = reflection.chapter,
-            verse = reflection.verseNumber,
-            text = reflection.verseText.trim(),
-          ),
-        )
-      }
+      addValidatedVerse(
+        bookId = reflection.bookId,
+        bookName = null,
+        chapter = reflection.chapter,
+        verseNumber = reflection.verseNumber,
+        rawText = reflection.verseText,
+      )
     }
 
     return merged.values.toList()
@@ -247,16 +316,20 @@ object ConcordanceIndexBuilder {
   fun buildIndex(verses: List<ConcordanceVerseEntry>): ConcordanceIndex {
     val versesByTerm = LinkedHashMap<String, MutableList<ConcordanceVerseEntry>>()
     val surfaceFormsByTerm = HashMap<String, MutableMap<String, Int>>()
+    val spanishLocale = Locale.forLanguageTag("es")
 
     verses.forEach { entry ->
+      val safeText = entry.text.trim()
+      if (safeText.isEmpty() || entry.bookName.isBlank()) return@forEach
+
       val seenInVerse = HashSet<String>()
-      WORD_REGEX.findAll(entry.text).forEach { match ->
+      WORD_REGEX.findAll(safeText).forEach { match ->
         val rawWord = match.value
-        val norm = BibleSearchNormalizer.normalize(rawWord)
+        val norm = ConcordanceTextUtils.safeNormalize(rawWord)
         if (norm.length < 2 || norm in SPANISH_STOP_WORDS) return@forEach
 
         val formCounts = surfaceFormsByTerm.getOrPut(norm) { HashMap() }
-        val lowerRaw = rawWord.lowercase(Locale.forLanguageTag("es"))
+        val lowerRaw = rawWord.lowercase(spanishLocale)
         formCounts[lowerRaw] = (formCounts[lowerRaw] ?: 0) + 1
 
         if (seenInVerse.add(norm)) {
@@ -291,7 +364,10 @@ object ConcordanceIndexBuilder {
             queryTokens = listOf(norm),
           )
         }
-        .sortedWith { a, b -> collator.compare(a.displayTerm, b.displayTerm) }
+        .sortedWith { a, b ->
+          runCatching { collator.compare(a.displayTerm, b.displayTerm) }
+            .getOrElse { a.normalizedTerm.compareTo(b.normalizedTerm) }
+        }
 
     return ConcordanceIndex(
       verses = verses,
@@ -308,7 +384,7 @@ object ConcordanceIndexBuilder {
 
   fun searchMatchingTerms(
     index: ConcordanceIndex,
-    rawQuery: String,
+    rawQuery: String?,
   ): List<ConcordanceTermItem> {
     val token = ConcordanceTextUtils.extractSingleWordToken(rawQuery)
     if (token.isEmpty()) return index.terms
@@ -329,7 +405,7 @@ object ConcordanceIndexBuilder {
 
   fun filterVersesForExactWord(
     index: ConcordanceIndex,
-    normalizedWord: String,
+    normalizedWord: String?,
   ): List<ConcordanceVerseEntry> {
     val cleanWord = ConcordanceTextUtils.extractSingleWordToken(normalizedWord)
     if (cleanWord.length < 2) return emptyList()
