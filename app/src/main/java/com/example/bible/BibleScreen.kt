@@ -1,6 +1,7 @@
 package com.example.bible
 
 import android.content.Intent
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -40,6 +41,7 @@ import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.SortByAlpha
 import androidx.compose.material.icons.filled.TextDecrease
 import androidx.compose.material.icons.filled.TextIncrease
 import androidx.compose.material3.Button
@@ -82,16 +84,24 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.ui.components.InfoBadgePill
 import com.example.ui.components.PageTitleHeader
 import com.example.ui.components.bounceOnPress
+import com.example.ui.screens.ConcordanceContent
 
 @Composable
 fun BibliaScreen(
   viewModel: BibleViewModel = viewModel(),
+  concordanceViewModel: ConcordanceViewModel = viewModel(),
   modifier: Modifier = Modifier,
 ) {
   val state by viewModel.uiState.collectAsStateWithLifecycle()
+  val concordanceState by concordanceViewModel.uiState.collectAsStateWithLifecycle()
+  var isConcordanceTab by remember { mutableStateOf(false) }
   val listState = rememberLazyListState()
   val focusManager = LocalFocusManager.current
   val context = LocalContext.current
+
+  BackHandler(enabled = isConcordanceTab) {
+    isConcordanceTab = false
+  }
 
   // Desplazar automáticamente al versículo seleccionado cuando se elija o venga de búsqueda
   LaunchedEffect(state.selectedVerse, state.verses) {
@@ -120,29 +130,58 @@ fun BibliaScreen(
     ) {
       Spacer(modifier = Modifier.height(16.dp))
 
-      // Encabezado con versión bíblica activa y controles de tamaño de fuente
-      PageTitleHeader(
-        title = "Biblia",
-        eyebrow = "${state.selectedTranslation.fullName} (${state.selectedTranslation.displayAcronym})",
-        trailingContent = {
-          FontSizeControlRow(
-            fontSizeSp = state.fontSizeSp,
-            onDecrease = viewModel::decreaseFontSize,
-            onIncrease = viewModel::increaseFontSize,
-          )
+      // Selector de modo dentro de Biblia: Lectura | Concordancia
+      BibleModeTabBar(
+        isConcordanceSelected = isConcordanceTab,
+        onSelectConcordance = { selected ->
+          isConcordanceTab = selected
+          if (selected) {
+            concordanceViewModel.buildOrRefreshIndex()
+          }
         },
-        modifier = Modifier.testTag("biblia_header"),
       )
 
       Spacer(modifier = Modifier.height(10.dp))
 
-      // Selector limpio de las 2 versiones cristianas integradas (RVR y BLP)
-      BibleTranslationSelectorBar(
-        selectedTranslation = state.selectedTranslation,
-        onSelectTranslation = viewModel::selectTranslation,
-      )
+      if (isConcordanceTab) {
+        ConcordanceContent(
+          state = concordanceState,
+          onQueryChange = concordanceViewModel::updateSearchQuery,
+          onSubmitSearch = concordanceViewModel::submitSearch,
+          onClearSearch = concordanceViewModel::clearSearch,
+          onSelectTerm = concordanceViewModel::selectTerm,
+          onLoadMoreVerses = concordanceViewModel::loadMoreVerses,
+          onOpenVerseInBible = { bookId, chapter, verse ->
+            viewModel.openReference(bookId = bookId, chapter = chapter, verse = verse)
+            isConcordanceTab = false
+          },
+          showHeaderTitle = true,
+          modifier = Modifier.weight(1f).fillMaxWidth(),
+        )
+      } else {
+        // Encabezado con versión bíblica activa y controles de tamaño de fuente
+        PageTitleHeader(
+          title = "Biblia",
+          eyebrow = "${state.selectedTranslation.fullName} (${state.selectedTranslation.displayAcronym})",
+          trailingContent = {
+            FontSizeControlRow(
+              fontSizeSp = state.fontSizeSp,
+              onDecrease = viewModel::decreaseFontSize,
+              onIncrease = viewModel::increaseFontSize,
+            )
+          },
+          modifier = Modifier.testTag("biblia_header"),
+        )
 
-      Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // Selector limpio de las 2 versiones cristianas integradas (RVR y BLP)
+        BibleTranslationSelectorBar(
+          selectedTranslation = state.selectedTranslation,
+          onSelectTranslation = viewModel::selectTranslation,
+        )
+
+        Spacer(modifier = Modifier.height(10.dp))
 
       // Buscador por palabras clave
       OutlinedTextField(
@@ -466,6 +505,81 @@ fun BibliaScreen(
               imageVector = Icons.AutoMirrored.Filled.ArrowForward,
               contentDescription = null,
               modifier = Modifier.size(17.dp),
+            )
+          }
+        }
+      }
+      }
+    }
+  }
+}
+
+@Composable
+private fun BibleModeTabBar(
+  isConcordanceSelected: Boolean,
+  onSelectConcordance: (Boolean) -> Unit,
+) {
+  Surface(
+    modifier = Modifier.fillMaxWidth().testTag("bible_mode_selector"),
+    shape = RoundedCornerShape(16.dp),
+    color = MaterialTheme.colorScheme.surface,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(4.dp),
+      horizontalArrangement = Arrangement.spacedBy(4.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      val tabs =
+        listOf(
+          Triple(false, "Lectura", Icons.Filled.MenuBook),
+          Triple(true, "Concordancia", Icons.Filled.SortByAlpha),
+        )
+      tabs.forEach { (isConcordance, label, icon) ->
+        val selected = isConcordanceSelected == isConcordance
+        val bgColor by
+          animateColorAsState(
+            targetValue =
+              if (selected) MaterialTheme.colorScheme.primary
+              else MaterialTheme.colorScheme.surface,
+            animationSpec = tween(200),
+            label = "bible_mode_bg_$label",
+          )
+        val fgColor by
+          animateColorAsState(
+            targetValue =
+              if (selected) MaterialTheme.colorScheme.onPrimary
+              else MaterialTheme.colorScheme.onSurfaceVariant,
+            animationSpec = tween(200),
+            label = "bible_mode_fg_$label",
+          )
+        Surface(
+          onClick = { onSelectConcordance(isConcordance) },
+          modifier =
+            Modifier.weight(1f)
+              .defaultMinSize(minHeight = 48.dp)
+              .testTag("bible_mode_tab_${label.lowercase()}"),
+          shape = RoundedCornerShape(12.dp),
+          color = bgColor,
+          contentColor = fgColor,
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+          ) {
+            Icon(
+              imageVector = icon,
+              contentDescription = null,
+              modifier = Modifier.size(17.dp),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+              text = label,
+              style = MaterialTheme.typography.labelLarge,
+              fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
             )
           }
         }

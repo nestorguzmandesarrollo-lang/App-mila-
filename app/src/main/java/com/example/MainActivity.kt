@@ -102,6 +102,7 @@ import com.example.model.ChurchArticle
 import com.example.model.ScheduleFilter
 import com.example.model.TriviaCategory
 import com.example.notifications.EventNotificationManager
+import com.example.bible.ConcordanceViewModel
 import com.example.ui.ChurchUiState
 import com.example.ui.ChurchViewModel
 import com.example.ui.MoodWordViewModel
@@ -115,6 +116,7 @@ import com.example.ui.screens.AjustesScreen
 import com.example.ui.screens.ArticuloLecturaScreen
 import com.example.ui.screens.AvisosComunicadosScreen
 import com.example.ui.screens.CasasDePazScreen
+import com.example.ui.screens.ConcordanceScreen
 import com.example.ui.screens.DiscipuladoScreen
 import com.example.ui.screens.EstadoAnimoScreen
 import com.example.ui.screens.EventsScreen
@@ -231,6 +233,7 @@ class MainActivity : ComponentActivity() {
 fun CasaDePazApp(
   viewModel: ChurchViewModel = viewModel(),
   bibleViewModel: BibleViewModel = viewModel(),
+  concordanceViewModel: ConcordanceViewModel = viewModel(),
   moodWordViewModel: MoodWordViewModel = viewModel(),
   readingPlanViewModel: ReadingPlanViewModel = viewModel(),
 ) {
@@ -282,6 +285,7 @@ fun CasaDePazApp(
       uiState.isEstadoAnimoOpen ||
       uiState.isReflexionDelDiaOpen ||
       uiState.isPlanesLecturaOpen ||
+      uiState.isConcordanciaOpen ||
       uiState.isSettingsOpen ||
       uiState.isMissionVisionOpen ||
       uiState.isPlanSalvacionOpen ||
@@ -390,6 +394,7 @@ fun CasaDePazApp(
                       anyOverlayOpen = anyOverlayOpen,
                       uiState = uiState,
                       bibleViewModel = bibleViewModel,
+                      concordanceViewModel = concordanceViewModel,
                       onToggleDarkMode = viewModel::toggleDarkMode,
                       onOpenSettings = viewModel::openSettings,
                       onNavigate = navigateTo,
@@ -401,6 +406,10 @@ fun CasaDePazApp(
                       onOpenEstadoAnimo = viewModel::openEstadoAnimo,
                       onOpenReflexionDelDia = viewModel::openReflexionDelDia,
                       onOpenPlanesLectura = viewModel::openPlanesLectura,
+                      onOpenConcordancia = {
+                        concordanceViewModel.buildOrRefreshIndex()
+                        viewModel.openConcordancia()
+                      },
                       onOpenTriviaCategory = viewModel::openTriviaCategory,
                       onCloseTriviaCategory = viewModel::closeTriviaCategory,
                       onOpenArticle = viewModel::openArticle,
@@ -516,6 +525,7 @@ fun CasaDePazApp(
                   anyOverlayOpen = anyOverlayOpen,
                   uiState = uiState,
                   bibleViewModel = bibleViewModel,
+                  concordanceViewModel = concordanceViewModel,
                   onToggleDarkMode = viewModel::toggleDarkMode,
                   onOpenSettings = viewModel::openSettings,
                   onNavigate = navigateTo,
@@ -527,6 +537,10 @@ fun CasaDePazApp(
                   onOpenEstadoAnimo = viewModel::openEstadoAnimo,
                   onOpenReflexionDelDia = viewModel::openReflexionDelDia,
                   onOpenPlanesLectura = viewModel::openPlanesLectura,
+                  onOpenConcordancia = {
+                    concordanceViewModel.buildOrRefreshIndex()
+                    viewModel.openConcordancia()
+                  },
                   onOpenTriviaCategory = viewModel::openTriviaCategory,
                   onCloseTriviaCategory = viewModel::closeTriviaCategory,
                   onOpenArticle = viewModel::openArticle,
@@ -590,6 +604,24 @@ fun CasaDePazApp(
           navigateTo(AppDestination.BIBLIA)
         },
         onBack = viewModel::closePlanesLectura,
+      )
+    }
+
+    FastScreenOverlay(visible = uiState.isConcordanciaOpen) {
+      val concordanceState by concordanceViewModel.uiState.collectAsStateWithLifecycle()
+      ConcordanceScreen(
+        state = concordanceState,
+        onQueryChange = concordanceViewModel::updateSearchQuery,
+        onSubmitSearch = concordanceViewModel::submitSearch,
+        onClearSearch = concordanceViewModel::clearSearch,
+        onSelectTerm = concordanceViewModel::selectTerm,
+        onLoadMoreVerses = concordanceViewModel::loadMoreVerses,
+        onOpenVerseInBible = { bookId, chapter, verse ->
+          bibleViewModel.openReference(bookId = bookId, chapter = chapter, verse = verse)
+          viewModel.closeConcordancia()
+          navigateTo(AppDestination.BIBLIA)
+        },
+        onBack = viewModel::closeConcordancia,
       )
     }
 
@@ -984,6 +1016,7 @@ private fun CasaDePazScreenSwitch(
   anyOverlayOpen: Boolean,
   uiState: ChurchUiState,
   bibleViewModel: BibleViewModel,
+  concordanceViewModel: ConcordanceViewModel,
   onToggleDarkMode: () -> Unit,
   onOpenSettings: () -> Unit,
   onNavigate: (AppDestination) -> Unit,
@@ -995,6 +1028,7 @@ private fun CasaDePazScreenSwitch(
   onOpenEstadoAnimo: () -> Unit,
   onOpenReflexionDelDia: () -> Unit,
   onOpenPlanesLectura: () -> Unit,
+  onOpenConcordancia: () -> Unit,
   onOpenTriviaCategory: (TriviaCategory) -> Unit,
   onCloseTriviaCategory: () -> Unit,
   onOpenArticle: (String) -> Unit,
@@ -1044,6 +1078,7 @@ private fun CasaDePazScreenSwitch(
             onOpenEstadoAnimo = onOpenEstadoAnimo,
             onOpenReflexionDelDia = onOpenReflexionDelDia,
             onOpenPlanesLectura = onOpenPlanesLectura,
+            onOpenConcordancia = onOpenConcordancia,
             onOpenTriviaCategory = onOpenTriviaCategory,
             onOpenArticle = { article -> onOpenArticle(article.id) },
             onRequestAdminAccess = onRequestAdminAccess,
@@ -1125,7 +1160,11 @@ private fun CasaDePazScreenSwitch(
           onShowMessage = onShowMessage,
           onOpenCasasDePaz = onOpenCasasDePaz,
         )
-      AppDestination.BIBLIA -> BibliaScreen(viewModel = bibleViewModel)
+      AppDestination.BIBLIA ->
+        BibliaScreen(
+          viewModel = bibleViewModel,
+          concordanceViewModel = concordanceViewModel,
+        )
     }
   }
 }

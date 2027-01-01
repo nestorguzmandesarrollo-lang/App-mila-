@@ -417,4 +417,69 @@ class ExampleUnitTest {
       assertEquals(shareText, decoded)
     }
   }
+
+  @Test
+  fun concordance_sortsAlphabeticallyIgnoringOpeningPunctuationAndAccents() {
+    val entries =
+      listOf(
+        com.example.bible.ConcordanceVerseEntry(19, "Salmos", 121, 1, "¿De dónde vendrá mi socorro?"),
+        com.example.bible.ConcordanceVerseEntry(6, "Josué", 1, 9, "¡Mira que te mando que te esfuerces!"),
+        com.example.bible.ConcordanceVerseEntry(1, "Génesis", 1, 1, "\"En el principio creó Dios los cielos."),
+        com.example.bible.ConcordanceVerseEntry(46, "1 Corintios", 13, 4, "El amor es sufrido."),
+        com.example.bible.ConcordanceVerseEntry(23, "Isaías", 41, 10, "Ánimo, no temas, porque yo estoy contigo."),
+      )
+
+    val sorted = com.example.bible.ConcordanceTextUtils.sortVersesAlphabetically(entries)
+    assertEquals(
+      listOf(
+        "Ánimo, no temas, porque yo estoy contigo.",
+        "¿De dónde vendrá mi socorro?",
+        "El amor es sufrido.",
+        "\"En el principio creó Dios los cielos.",
+        "¡Mira que te mando que te esfuerces!",
+      ),
+      sorted.map { it.text },
+    )
+  }
+
+  @Test
+  fun concordance_supportsSingleAndMultiWordSearchWithExactHighlightRanges() {
+    val corpus = com.example.bible.ConcordanceIndexBuilder.buildDefaultCorpus()
+    val index = com.example.bible.ConcordanceIndexBuilder.buildIndex(corpus)
+
+    assertTrue(index.verses.size >= 100)
+
+    // Búsqueda de un solo término sin tilde ("corazon" encuentra "corazón")
+    val corazonMatches = com.example.bible.ConcordanceIndexBuilder.searchMatchingTerms(index, "corazon")
+    val corazonTerm = corazonMatches.firstOrNull { it.normalizedTerm == "corazon" }
+    assertTrue(corazonTerm != null && corazonTerm.count >= 5)
+
+    // Búsqueda de múltiples palabras ("paz corazon")
+    val multiMatches = com.example.bible.ConcordanceIndexBuilder.searchMatchingTerms(index, "paz corazon")
+    val combo = multiMatches.firstOrNull { it.isCombination }
+    assertTrue(combo != null && combo.count >= 2)
+
+    val comboVerses =
+      com.example.bible.ConcordanceIndexBuilder.filterVerses(
+        index = index,
+        tokens = combo!!.queryTokens,
+        exactWordOnly = false,
+      )
+    assertTrue(comboVerses.isNotEmpty())
+    comboVerses.forEach { entry ->
+      val norm = com.example.bible.BibleSearchNormalizer.normalize(entry.text)
+      assertTrue(norm.contains("paz") && norm.contains("corazon"))
+    }
+
+    // Resaltado exacto preservando tildes originales
+    val sampleText = "Y la paz de Dios guardará vuestro corazón en Cristo Jesús."
+    val ranges =
+      com.example.bible.ConcordanceTextUtils.findHighlightRanges(
+        originalText = sampleText,
+        queryTokens = listOf("paz", "corazon", "jesus"),
+        exactWordOnly = true,
+      )
+    val highlightedWords = ranges.map { sampleText.substring(it.first, it.last + 1) }
+    assertEquals(listOf("paz", "corazón", "Jesús"), highlightedWords)
+  }
 }

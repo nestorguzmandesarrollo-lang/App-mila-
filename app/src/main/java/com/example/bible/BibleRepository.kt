@@ -290,7 +290,7 @@ class BibleRepository(private val context: Context) {
       parseSearchJson(body)
     }.getOrDefault(emptyList())
 
-  private fun readCachedChaptersFor(
+  internal fun readCachedChaptersFor(
     translation: BibleTranslation,
   ): Map<Pair<Int, Int>, List<BibleVerse>> {
     val prefix = "${translation.code.lowercase()}_"

@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SortByAlpha
 import androidx.compose.material.icons.filled.Spa
 import androidx.compose.material.icons.filled.VolunteerActivism
 import androidx.compose.material.icons.filled.WbSunny
@@ -114,6 +115,7 @@ fun HomeScreen(
   onOpenEstadoAnimo: () -> Unit,
   onOpenReflexionDelDia: () -> Unit,
   onOpenPlanesLectura: () -> Unit = {},
+  onOpenConcordancia: () -> Unit = {},
   onOpenTriviaCategory: (TriviaCategory) -> Unit = {},
   onOpenArticle: (ChurchArticle) -> Unit = {},
   onRequestAdminAccess: () -> Unit,
@@ -198,6 +200,13 @@ fun HomeScreen(
           icon = Icons.Filled.AutoStories,
           testTag = "home_card_planes_lectura",
           onClick = onOpenPlanesLectura,
+        ),
+        HomeNavEntry(
+          title = "Concordancia",
+          subtitle = "Busca palabras y explora versículos en orden alfabético",
+          icon = Icons.Filled.SortByAlpha,
+          testTag = "home_card_concordancia",
+          onClick = onOpenConcordancia,
         ),
         HomeNavEntry(
           title = "Biblia",
