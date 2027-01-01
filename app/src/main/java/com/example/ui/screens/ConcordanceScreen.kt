@@ -30,12 +30,14 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.SortByAlpha
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -73,12 +75,15 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.bible.ConcordanceBiblicalDefinition
+import com.example.bible.ConcordanceDictionary
 import com.example.bible.ConcordanceTermItem
 import com.example.bible.ConcordanceTextUtils
 import com.example.bible.ConcordanceUiState
 import com.example.bible.ConcordanceVerseEntry
 import com.example.ui.components.InfoBadgePill
 import com.example.ui.components.PageTitleHeader
+import com.example.ui.components.WrapFlowRow
 
 private const val TERMS_PAGE_SIZE = 40
 
@@ -212,6 +217,12 @@ fun ConcordanceContent(
       } else {
         state.matchingTerms.take(visibleTermsLimit)
       }
+    }
+
+  val resolvedDefinition =
+    remember(state.selectedTerm?.normalizedTerm, state.selectedDefinition, state.verses) {
+      val selected = state.selectedTerm ?: return@remember null
+      state.selectedDefinition ?: ConcordanceDictionary.resolve(term = selected, verses = state.verses)
     }
 
   BoxWithConstraints(
@@ -474,6 +485,8 @@ fun ConcordanceContent(
 
         else -> {
           val selectedTerm = state.selectedTerm
+          val definition = resolvedDefinition
+
           item(key = "concordance_results_header", contentType = "results_header") {
             Card(
               modifier = Modifier.fillMaxWidth().testTag("concordancia_selected_header"),
@@ -528,6 +541,12 @@ fun ConcordanceContent(
                   )
                 }
               }
+            }
+          }
+
+          if (definition != null && definition.description.isNotBlank()) {
+            item(key = "concordance_biblical_definition", contentType = "biblical_definition") {
+              ConcordanceBiblicalDefinitionCard(definition = definition)
             }
           }
 
@@ -620,6 +639,98 @@ private fun ConcordanceTermRow(
         tint = MaterialTheme.colorScheme.primary,
         modifier = Modifier.size(16.dp),
       )
+    }
+  }
+}
+
+@Composable
+private fun ConcordanceBiblicalDefinitionCard(
+  definition: ConcordanceBiblicalDefinition,
+) {
+  Card(
+    modifier = Modifier.fillMaxWidth().testTag("concordancia_definition_card"),
+    shape = RoundedCornerShape(18.dp),
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
+    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+  ) {
+    Column(
+      modifier = Modifier.fillMaxWidth().padding(16.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      InfoBadgePill(
+        text = "DEFINICIÓN BÍBLICA",
+        icon = Icons.AutoMirrored.Filled.MenuBook,
+        containerColor = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.primary,
+        borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
+        modifier = Modifier.testTag("concordancia_definition_pill"),
+      )
+
+      WrapFlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalSpacing = 8.dp,
+        verticalSpacing = 6.dp,
+      ) {
+        Text(
+          text = definition.wordDisplay,
+          style = MaterialTheme.typography.titleLarge,
+          color = MaterialTheme.colorScheme.onSurface,
+          fontWeight = FontWeight.Bold,
+          modifier = Modifier.testTag("concordancia_definition_title"),
+        )
+        Surface(
+          shape = RoundedCornerShape(50),
+          color = MaterialTheme.colorScheme.primaryContainer,
+        ) {
+          Text(
+            text =
+              "${definition.occurrenceCount} ${if (definition.occurrenceCount == 1) "aparición" else "apariciones"} en la Biblia",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.Bold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+          )
+        }
+      }
+
+      Text(
+        text = definition.description,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.fillMaxWidth().testTag("concordancia_definition_description"),
+      )
+
+      val originalRoot = definition.originalRootLine?.takeIf { it.isNotBlank() }
+      if (originalRoot != null) {
+        Surface(
+          modifier = Modifier.fillMaxWidth().testTag("concordancia_definition_root"),
+          shape = RoundedCornerShape(12.dp),
+          color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Filled.Translate,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.primary,
+              modifier = Modifier.padding(top = 2.dp).size(15.dp),
+            )
+            Text(
+              text = originalRoot,
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.weight(1f),
+            )
+          }
+        }
+      }
     }
   }
 }

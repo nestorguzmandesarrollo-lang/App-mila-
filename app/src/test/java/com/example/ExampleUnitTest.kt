@@ -480,4 +480,48 @@ class ExampleUnitTest {
     val highlightedWords = ranges.map { sampleText.substring(it.first, it.last + 1) }
     assertEquals(listOf("corazón", "corazón"), highlightedWords)
   }
+
+  @Test
+  fun concordance_resolvesBiblicalDefinitionsAndSafeFallbacks() {
+    assertNull(com.example.bible.ConcordanceDictionary.resolve(null, emptyList()))
+
+    val loveTerm = com.example.bible.ConcordanceTermItem("amor", "Amor", count = 12)
+    val loveVerses =
+      listOf(
+        com.example.bible.ConcordanceVerseEntry(46, "1 Corintios", 13, 4, "El amor es sufrido."),
+        com.example.bible.ConcordanceVerseEntry(62, "1 Juan", 4, 8, "Dios es amor."),
+      )
+    val loveDef = com.example.bible.ConcordanceDictionary.resolve(loveTerm, loveVerses)
+    assertTrue(loveDef != null && loveDef.isFromDictionary)
+    assertEquals("Amor", loveDef?.wordDisplay)
+    assertEquals(2, loveDef?.occurrenceCount)
+    assertTrue(loveDef?.description?.isNotBlank() == true)
+    assertTrue(loveDef?.originalRootLine?.contains("agápē") == true)
+
+    // Forma flexionada/alias con mayúsculas o tildes
+    val aliasTerm = com.example.bible.ConcordanceTermItem("corazón", "CORAZÓN", count = 4)
+    val aliasDef = com.example.bible.ConcordanceDictionary.resolve(aliasTerm, emptyList())
+    assertTrue(aliasDef != null && aliasDef.isFromDictionary)
+    assertEquals("Corazón", aliasDef?.wordDisplay)
+    assertEquals(4, aliasDef?.occurrenceCount)
+    assertTrue(aliasDef?.originalRootLine?.contains("kardía") == true)
+
+    // Palabra sin entrada curada: resumen seguro basado en los versículos y primera referencia
+    val fallbackTerm = com.example.bible.ConcordanceTermItem("firmamento", "firmamento", count = 1)
+    val fallbackVerses =
+      listOf(
+        com.example.bible.ConcordanceVerseEntry(
+          19,
+          "Salmos",
+          19,
+          1,
+          "Los cielos cuentan la gloria de Dios, y el firmamento anuncia la obra de sus manos.",
+        )
+      )
+    val fallbackDef = com.example.bible.ConcordanceDictionary.resolve(fallbackTerm, fallbackVerses)
+    assertTrue(fallbackDef != null && !fallbackDef.isFromDictionary)
+    assertEquals("Firmamento", fallbackDef?.wordDisplay)
+    assertTrue(fallbackDef?.description?.contains("Salmos 19:1") == true)
+    assertNull(fallbackDef?.originalRootLine)
+  }
 }

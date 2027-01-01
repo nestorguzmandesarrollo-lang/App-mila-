@@ -21,6 +21,7 @@ data class ConcordanceUiState(
   val totalIndexedVerses: Int = 0,
   val matchingTerms: List<ConcordanceTermItem> = emptyList(),
   val selectedTerm: ConcordanceTermItem? = null,
+  val selectedDefinition: ConcordanceBiblicalDefinition? = null,
   val activeHighlightTokens: List<String> = emptyList(),
   val exactWordHighlight: Boolean = true,
   val verses: List<ConcordanceVerseEntry> = emptyList(),
@@ -143,6 +144,7 @@ class ConcordanceViewModel(application: Application) : AndroidViewModel(applicat
       it.copy(
         searchQuery = singleWordQuery,
         selectedTerm = null,
+        selectedDefinition = null,
         verses = emptyList(),
         activeHighlightTokens = emptyList(),
         errorMessage = null,
@@ -190,6 +192,7 @@ class ConcordanceViewModel(application: Application) : AndroidViewModel(applicat
     _uiState.update { state ->
       state.copy(
         selectedTerm = null,
+        selectedDefinition = null,
         activeHighlightTokens = emptyList(),
         verses = emptyList(),
         visibleVerseCount = ConcordanceUiState.PAGE_SIZE,
@@ -209,16 +212,20 @@ class ConcordanceViewModel(application: Application) : AndroidViewModel(applicat
     selectionJob =
       viewModelScope.launch {
         try {
-          val sortedVerses =
+          val (sortedVerses, definition) =
             withContext(Dispatchers.Default) {
-              ConcordanceIndexBuilder.filterVersesForExactWord(
-                index = currentIndex,
-                normalizedWord = term.normalizedTerm,
-              )
+              val verses =
+                ConcordanceIndexBuilder.filterVersesForExactWord(
+                  index = currentIndex,
+                  normalizedWord = term.normalizedTerm,
+                )
+              val resolved = ConcordanceDictionary.resolve(term = term, verses = verses)
+              verses to resolved
             }
           _uiState.update {
             it.copy(
               selectedTerm = term,
+              selectedDefinition = definition,
               activeHighlightTokens = listOf(term.normalizedTerm),
               exactWordHighlight = true,
               verses = sortedVerses,
@@ -258,6 +265,7 @@ class ConcordanceViewModel(application: Application) : AndroidViewModel(applicat
         searchQuery = "",
         matchingTerms = allTerms,
         selectedTerm = null,
+        selectedDefinition = null,
         activeHighlightTokens = emptyList(),
         exactWordHighlight = true,
         verses = emptyList(),
@@ -280,6 +288,7 @@ class ConcordanceViewModel(application: Application) : AndroidViewModel(applicat
             return@withContext QueryFilterResult(
               terms = currentIndex.terms,
               selectedTerm = null,
+              selectedDefinition = null,
               verses = emptyList(),
               highlightTokens = emptyList(),
               hasNoResults = false,
@@ -300,9 +309,11 @@ class ConcordanceViewModel(application: Application) : AndroidViewModel(applicat
                 index = currentIndex,
                 normalizedWord = targetTerm.normalizedTerm,
               )
+            val resolved = ConcordanceDictionary.resolve(term = targetTerm, verses = sorted)
             QueryFilterResult(
               terms = terms,
               selectedTerm = targetTerm,
+              selectedDefinition = resolved,
               verses = sorted,
               highlightTokens = listOf(targetTerm.normalizedTerm),
               hasNoResults = sorted.isEmpty(),
@@ -311,6 +322,7 @@ class ConcordanceViewModel(application: Application) : AndroidViewModel(applicat
             QueryFilterResult(
               terms = terms,
               selectedTerm = null,
+              selectedDefinition = null,
               verses = emptyList(),
               highlightTokens = emptyList(),
               hasNoResults = terms.isEmpty(),
@@ -322,6 +334,7 @@ class ConcordanceViewModel(application: Application) : AndroidViewModel(applicat
         it.copy(
           matchingTerms = result.terms,
           selectedTerm = result.selectedTerm,
+          selectedDefinition = result.selectedDefinition,
           verses = result.verses,
           activeHighlightTokens = result.highlightTokens,
           exactWordHighlight = true,
@@ -344,6 +357,7 @@ class ConcordanceViewModel(application: Application) : AndroidViewModel(applicat
   private data class QueryFilterResult(
     val terms: List<ConcordanceTermItem>,
     val selectedTerm: ConcordanceTermItem?,
+    val selectedDefinition: ConcordanceBiblicalDefinition?,
     val verses: List<ConcordanceVerseEntry>,
     val highlightTokens: List<String>,
     val hasNoResults: Boolean,

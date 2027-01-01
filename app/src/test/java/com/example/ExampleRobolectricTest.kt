@@ -6,9 +6,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ApplicationProvider
 import com.example.model.MoodEmotion
 import com.example.ui.MoodGenerationUiState
@@ -560,10 +563,15 @@ class ExampleRobolectricTest {
     }
     mainLooperShadow.idle()
     assertEquals("corazon", concordanceViewModel.uiState.value.selectedTerm?.normalizedTerm)
+    assertEquals("Corazón", concordanceViewModel.uiState.value.selectedDefinition?.wordDisplay)
+    assertTrue(
+      concordanceViewModel.uiState.value.selectedDefinition?.originalRootLine?.contains("kardía") == true
+    )
     assertTrue(concordanceViewModel.uiState.value.verses.isNotEmpty())
 
     concordanceViewModel.clearSelectedTerm()
     assertNull(concordanceViewModel.uiState.value.selectedTerm)
+    assertNull(concordanceViewModel.uiState.value.selectedDefinition)
 
     churchViewModel.closeConcordancia()
     assertFalse(churchViewModel.uiState.value.isConcordanciaOpen)
@@ -621,12 +629,19 @@ class ExampleRobolectricTest {
             uiState =
               uiState.copy(
                 selectedTerm = term,
+                selectedDefinition =
+                  com.example.bible.ConcordanceDictionary.resolve(term, sampleVerses),
                 activeHighlightTokens = listOf(term.normalizedTerm),
                 verses = sampleVerses,
               )
           },
           onClearSelectedTerm = {
-            uiState = uiState.copy(selectedTerm = null, verses = emptyList())
+            uiState =
+              uiState.copy(
+                selectedTerm = null,
+                selectedDefinition = null,
+                verses = emptyList(),
+              )
           },
           onLoadMoreVerses = {},
           onOpenVerseInBible = { _, _, _ -> },
@@ -638,16 +653,25 @@ class ExampleRobolectricTest {
     composeTestRule.waitForIdle()
     assertTrue(ensureCalled)
     composeTestRule.onNodeWithTag("concordancia_search_input").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("concordancia_definition_card").assertDoesNotExist()
     composeTestRule.onNodeWithTag("concordancia_term_paz").assertIsDisplayed().performClick()
 
     composeTestRule.waitForIdle()
     assertEquals("paz", selectedWord?.normalizedTerm)
     composeTestRule.onNodeWithTag("concordancia_selected_header").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("concordancia_definition_card").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("concordancia_definition_pill").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("concordancia_definition_title").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("concordancia_definition_description").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("concordancia_definition_root").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("concordancia_list").performScrollToNode(hasTestTag("concordancia_verse_43_14_27"))
     composeTestRule.onNodeWithTag("concordancia_verse_43_14_27").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("concordancia_list").performScrollToNode(hasTestTag("concordancia_change_word_button"))
     composeTestRule.onNodeWithTag("concordancia_change_word_button").performClick()
 
     composeTestRule.waitForIdle()
     assertNull(uiState.selectedTerm)
+    composeTestRule.onNodeWithTag("concordancia_definition_card").assertDoesNotExist()
 
     uiState = uiState.copy(errorMessage = "Error temporal de índice")
     composeTestRule.waitForIdle()
